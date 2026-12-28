@@ -526,7 +526,6 @@ static void Load_BRSR()
 			if (road.depot_facing >= DiagDirection::End || road.facility != UINT16_MAX || road.stop != UINT16_MAX ||
 					road.stop_kind != 0 || road.uphill != DiagDirection::Invalid || road.portal_mouth ||
 					road.one_way.Any() || road.roadtype >= ROADTYPE_END ||
-					RoadTypeIsTram(static_cast<RoadType>(road.roadtype)) ||
 					road.bits != (DiagDirToAxis(road.depot_facing) == Axis::X ? ROAD_X.base() : ROAD_Y.base())) SlErrorCorrupt("Invalid buried road depot");
 		} else if (road.depot_facing != DiagDirection::Invalid) {
 			SlErrorCorrupt("Invalid buried road depot facing");

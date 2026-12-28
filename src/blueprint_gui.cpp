@@ -962,7 +962,7 @@ static void RecomputePasteBlocked(TileIndex origin)
 		const int16_t level = _paste_preview_data.underground_level;
 		const bool buried = level != INT16_MIN && GetTileMaxZ(tile) > level;
 		const bool ok = buried ?
-				(RoadTypeIsTram(depot.roadtype) ? false : PreviewTest<Commands::BuildBuriedRoadDepot>(tile, level, depot.roadtype, depot.dir)) :
+				PreviewTest<Commands::BuildBuriedRoadDepot>(tile, level, depot.roadtype, depot.dir) :
 				PreviewTest<CMD_BUILD_ROAD_DEPOT>(tile, depot.roadtype, depot.dir);
 		if (!ok) block(depot.offset.x, depot.offset.y);
 	}

@@ -142,7 +142,7 @@ CommandCost CmdBuriedRoadStation(DoCommandFlags flags, TileIndex end, TileIndex 
 		RoadStopClassID spec_class, uint16_t spec_index, StationID join = StationID::Invalid());
 
 /** Draw the mouth of a surface road portal instead of the owned-land marker. */
-void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, [[maybe_unused]] uint8_t roadtype);
+void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, uint8_t roadtype);
 
 /**
  * Draw a layered road.

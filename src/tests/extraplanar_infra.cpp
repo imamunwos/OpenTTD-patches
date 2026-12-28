@@ -1029,7 +1029,7 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRoad - decks with curves and junc
 	CHECK(ramp->second.level == 2);
 	CHECK(ramp->second.uphill == DiagDirection::SE);
 	CHECK(CmdElevatedRoadRamp(DoCommandFlag::Execute, TileXY(15, 15), ROADTYPE_ROAD, 3, DiagDirection::SE).Failed());
-	CHECK(CmdElevatedRoadRamp({}, TileXY(20, 20), ROADTYPE_TRAM, 3, DiagDirection::SE).Failed());
+	CHECK(CmdElevatedRoadRamp({}, TileXY(20, 20), ROADTYPE_TRAM, 3, DiagDirection::SE).Succeeded());
 
 	/* Clearing the deck takes decks and ramps along, and nothing at another level. */
 	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, TileXY(15, 18), TileXY(10, 10), 2, false).Succeeded());

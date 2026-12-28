@@ -239,7 +239,7 @@ static void ConnectRoadToLayeredStructure(TileIndex tile, DiagDirection directio
 	if (!IsValidTile(next)) return;
 	const RoadBits towards = DiagDirToRoadBits(ReverseDiagDir(direction));
 	const auto it = _buried_roads.find({level, next});
-	if (it == _buried_roads.end() || it->second.HasFacility() || it->second.uphill != DiagDirection::Invalid ||
+	if (it == _buried_roads.end() || GetRoadTramType(static_cast<RoadType>(it->second.roadtype)) != GetRoadTramType(_cur_roadtype) || it->second.HasFacility() || it->second.uphill != DiagDirection::Invalid ||
 			static_cast<Owner>(it->second.owner) != _current_company || static_cast<RoadBits>(it->second.bits).Any(towards)) return;
 	Command<Commands::BuriedRoad>::Post(next, next, it->second.roadtype, towards.base(), level, false, DisallowedRoadDirections{});
 }
@@ -530,7 +530,7 @@ static DiagDirection GetElevatedRoadRampDirection(TileIndex tile)
 			return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
 		}
 		if (!IsNormalRoadTile(next) || int(GetTileMaxZ(next)) != level) return false;
-		const RoadBits bits = GetRoadBits(next, RoadTramType::Road);
+		const RoadBits bits = GetRoadBits(next, GetRoadTramType(_cur_roadtype));
 		return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
 	});
 }

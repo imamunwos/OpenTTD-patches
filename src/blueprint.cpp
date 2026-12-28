@@ -2268,7 +2268,7 @@ static void TrimBlueprintUndoRecord(BlueprintUndoRecord &record)
 	std::erase_if(bp.roads, [&](const BlueprintRoad &v) {
 		if (!on_map(v.offset)) return true;
 		const TileIndex t = target(v.offset);
-		if (!RoadTypeIsTram(v.roadtype) && IsBlueprintBuriedTarget(t, record.underground_level)) {
+		if (IsBlueprintBuriedTarget(t, record.underground_level)) {
 			const auto it = FindBlueprintBuriedRoad(record.underground_level, t);
 			if (it == _buried_roads.end() || it->second.owner != _local_company.base() || it->second.roadtype != static_cast<uint8_t>(v.roadtype)) return true;
 			const bool direction_left = v.previous_one_way && it->second.one_way == v.one_way && v.one_way != *v.previous_one_way;
@@ -2993,7 +2993,7 @@ CommandCost CmdPasteBlueprint(DoCommandFlags flags, TileIndex origin, const Blue
 	for (const BlueprintRoad &road : bp.roads) {
 		if (!tile_valid(road.offset) || road.bits.None()) continue;
 		const TileIndex tile = target_tile(road.offset);
-		if (!buried_target(tile) || RoadTypeIsTram(road.roadtype)) {
+		if (!buried_target(tile)) {
 			paste_road(road.offset, road.bits, road.roadtype);
 			continue;
 		}
@@ -3008,7 +3008,6 @@ CommandCost CmdPasteBlueprint(DoCommandFlags flags, TileIndex origin, const Blue
 		if (!tile_valid(depot.offset)) continue;
 		TileIndex tile = target_tile(depot.offset);
 		if (buried_target(tile)) {
-			if (RoadTypeIsTram(depot.roadtype)) continue;
 			BlueprintDoCommand<Commands::BuildBuriedRoadDepot>(state, flags, tile, data.underground_level, depot.roadtype, depot.dir);
 		} else {
 			BlueprintDoCommand<CMD_BUILD_ROAD_DEPOT>(state, flags, tile, depot.roadtype, depot.dir);
@@ -3601,7 +3600,7 @@ CommandCost CmdUndoBlueprintPaste(DoCommandFlags flags, TileIndex origin, const 
 	for (const BlueprintRoad &road : bp.roads) {
 		if (!tile_valid(road.offset)) continue;
 		TileIndex tile = target_tile(road.offset);
-		if (buried_target(tile) && !RoadTypeIsTram(road.roadtype)) {
+		if (buried_target(tile)) {
 			const auto it = FindBlueprintBuriedRoad(data.underground_level, tile);
 			if (it == _buried_roads.end() || it->second.roadtype != static_cast<uint8_t>(road.roadtype) || it->second.owner != _current_company.base()) continue;
 			const auto current_bits = static_cast<RoadBits>(it->second.bits);

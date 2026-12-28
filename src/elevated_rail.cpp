@@ -345,7 +345,7 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
  */
 CommandCost CmdElevatedRoadRamp(DoCommandFlags flags, TileIndex tile, RoadType type, int16_t level, DiagDirection uphill)
 {
-	if (!ValParamRoadType(type) || RoadTypeIsTram(type) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
+	if (!ValParamRoadType(type) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
 
 	bool on_ground;
 	CommandCost cost = PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);

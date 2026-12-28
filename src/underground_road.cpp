@@ -55,6 +55,7 @@
 #include "blueprint.h"
 #include "station_cmd.h"
 #include "road_cmd.h"
+#include "road_internal.h"
 #include "depot_base.h"
 #include "window_func.h"
 #include "town.h"
@@ -459,10 +460,23 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
 	const PaletteID land = elevated ? PAL_NONE : PALETTE_TO_BARE_LAND;
 	const RoadType road_rt = static_cast<RoadType>(road.roadtype);
 	const RoadTypeInfo *rti = road_rt == INVALID_ROADTYPE ? nullptr : GetRoadTypeInfo(road_rt);
-	if (rti != nullptr && rti->UsesOverlay()) {
+	const bool tram = rti != nullptr && RoadTypeIsTram(road_rt);
+	if (tram) {
+		/* Tram track lies on ballast instead of on a carriageway. */
+		if (elevated) draw_ground(road.uphill == DiagDirection::Invalid ? SPR_ELEVATED_DECK : SPR_ELEVATED_RAMP + to_underlying(road.uphill), PAL_NONE);
+		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
+		if (rti->UsesOverlay()) {
+			for (const RoadSpriteType part : {RoadSpriteType::Ground, RoadSpriteType::Overlay}) {
+				const SpriteID sprite = GetCustomRoadSprite(rti, ti->tile, part);
+				if (sprite != 0) draw_ground(sprite + offset, PAL_NONE);
+			}
+		} else {
+			draw_ground(SPR_TRAMWAY_TRAM + offset, PAL_NONE);
+		}
+	} else if (rti != nullptr && rti->UsesOverlay()) {
 		/* NewGRF roads draw a bare cut face and supply their own ground/overlay. */
 		if (elevated) draw_ground(ti->tileh == SLOPE_FLAT ? SPR_CONCRETE_GROUND : SPR_ROAD_PAVED_STRAIGHT_Y + offset, PAL_NONE);
-		else DrawGroundSprite(SPR_FLAT_GRASS_TILE + SlopeToSpriteOffset(ti->tileh), PALETTE_TO_BARE_LAND);
+		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		const SpriteID ground = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Ground);
 		if (ground != 0) draw_ground(ground + offset, land);
 		const SpriteID overlay = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Overlay);
@@ -501,7 +515,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
 		/* Ground first (pavement / paved straight), then the canopy sequence. */
 		SpriteID ground = span.ground.sprite;
 		PaletteID gpal = span.ground.pal;
-		if (GB(ground, 0, SPRITE_WIDTH) != 0) {
+		if (GB(ground, 0, SPRITE_WIDTH) != 0 && !tram) {
 			gpal = SpriteLayoutPaletteTransform(ground, gpal, palette);
 			draw_ground(ground, gpal);
 		}
@@ -511,7 +525,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
 		else draw_mode = {RoadStopDrawMode::Road, RoadStopDrawMode::Overlay};
 		const RoadType road_rt = static_cast<RoadType>(road.roadtype);
 		const RoadTypeInfo *road_rti = road_rt == INVALID_ROADTYPE ? nullptr : GetRoadTypeInfo(road_rt);
-		if (road_rti != nullptr && road_rti->UsesOverlay()) {
+		if (road_rti != nullptr && road_rti->UsesOverlay() && !tram) {
 			if (road.stop_kind == 1) {
 				if (draw_mode.Test(RoadStopDrawMode::Overlay)) {
 					const uint offset = road.stop_axis == 0 ? 1 : 0;
@@ -531,6 +545,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
 		}
 		DrawRailTileSeq(ti, &span, TransparencyOption::Buildings, 0, 0, palette);
 	}
+	if (elevated && rti != nullptr && HasRoadCatenaryDrawn(road_rt)) DrawRoadTypeCatenary(ti, road_rt, bits, static_cast<Owner>(road.owner));
 	if (road.one_way.Any() && IsStraightRoad(bits)) {
 		SpriteID oneway = rti == nullptr ? 0 : GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Oneway);
 		if (oneway == 0) oneway = SPR_ONEWAY_BASE;
@@ -547,7 +562,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
 }
 
 /** Draw the mouth of a surface road portal instead of the owned-land marker. */
-void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, [[maybe_unused]] uint8_t roadtype)
+void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, uint8_t roadtype)
 {
 	if (dir == DiagDirection::Invalid) return;
 	static constexpr std::array<SpriteBounds, 4> roof_bounds{{
@@ -558,6 +573,13 @@ void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, [[maybe_unused]] uint8
 	}};
 	const SpriteID image = SPR_TUNNEL_ENTRY_REAR_ROAD + to_underlying(dir) * 2;
 	DrawGroundSprite(image, PAL_NONE);
+	if (const RoadType rt = static_cast<RoadType>(roadtype); rt < ROADTYPE_END && RoadTypeIsTram(rt)) {
+		const RoadTypeInfo *rti = GetRoadTypeInfo(rt);
+		const SpriteID custom = rti->UsesOverlay() ? GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Tunnel) : 0;
+		if (custom != 0) DrawGroundSprite(custom + to_underlying(dir), PAL_NONE);
+		const uint offset = DiagDirToAxis(dir) == Axis::X ? 1 : 0;
+		DrawRoadOverlays(ti, PAL_NONE, nullptr, rti, offset, offset, custom == 0);
+	}
 	AddSortableSpriteToDraw(image + 1, PAL_NONE, *ti, roof_bounds[to_underlying(dir)]);
 }
 
@@ -584,7 +606,7 @@ static CommandCost EnsureNoVehicleOnBuriedRoad(const BuriedRoad &road)
 
 CommandCost CmdBuildBuriedRoadDepot(DoCommandFlags flags, TileIndex tile, int16_t level, RoadType type, DiagDirection dir)
 {
-	if (!IsValidTile(tile) || !ValParamRoadType(type) || RoadTypeIsTram(type) || !IsValidDiagDirection(dir) ||
+	if (!IsValidTile(tile) || !ValParamRoadType(type) || !IsValidDiagDirection(dir) ||
 			level < -16 || level > _settings_game.construction.map_height_limit || !Depot::CanAllocateItem()) return CMD_ERROR;
 	const RoadBits required = AxisToRoadBits(DiagDirToAxis(dir));
 	const bool elevated = IsElevatedLevel(level, tile);
@@ -701,7 +723,7 @@ bool ValidateBuriedRoadDepots()
 		if (d == nullptr || !d->IsBuried() || d->is_external_connection || d->xy != road.tile || d->buried_level != road.level) return false;
 		if (road.depot_facing >= DiagDirection::End || road.facility != UINT16_MAX || road.stop != UINT16_MAX || road.stop_kind != 0 ||
 				road.portal_mouth || road.uphill != DiagDirection::Invalid || road.one_way.Any() ||
-				road.roadtype >= ROADTYPE_END || RoadTypeIsTram(static_cast<RoadType>(road.roadtype)) ||
+				road.roadtype >= ROADTYPE_END ||
 				road.bits != AxisToRoadBits(DiagDirToAxis(road.depot_facing)).base()) return false;
 		/* A rail depot marker on the same tile and level would alias the identity. */
 		const auto rail = _buried_tracks.find({road.level, road.tile});
@@ -726,7 +748,7 @@ CommandCost CmdBuriedRoad(DoCommandFlags flags, TileIndex end, TileIndex start, 
 {
 	const RoadType rt = static_cast<RoadType>(type);
 	const RoadBits bits = static_cast<RoadBits>(piece);
-	if (!IsValidTile(start) || !IsValidTile(end) || !ValParamRoadType(rt) || RoadTypeIsTram(rt) ||
+	if (!IsValidTile(start) || !IsValidTile(end) || !ValParamRoadType(rt) || (RoadTypeIsTram(rt) && one_way.Any()) ||
 			bits.None() || !IsValidRoadBits(bits) || !IsValidDisallowedRoadDirections(one_way) || (remove && one_way.Any()) ||
 			level < -16 || level > _settings_game.construction.map_height_limit || !Company::IsValidID(_current_company)) return CMD_ERROR;
 
@@ -814,7 +836,7 @@ CommandCost CmdBuriedRoad(DoCommandFlags flags, TileIndex end, TileIndex start, 
 
 		if (road != nullptr) {
 			if (auto owner = CheckOwnership(static_cast<Owner>(road->owner)); owner.Failed()) return owner;
-			if (road->roadtype != type && !remove) return CMD_ERROR;
+			if (road->roadtype != type && !remove) return CommandCost(STR_ERROR_NO_SUITABLE_ROAD);
 			if (road->IsDepot() && (remove || updated != old || updated_one_way != old_one_way)) {
 				return CommandCost(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
 			}
@@ -1029,7 +1051,7 @@ CommandCost CmdBuildLongBuriedRoad(DoCommandFlags flags, TileIndex end, TileInde
 CommandCost CmdRoadUndergroundPortal(DoCommandFlags flags, TileIndex tile, uint8_t type, int16_t level)
 {
 	const RoadType rt = static_cast<RoadType>(type);
-	if (!Company::IsValidID(_current_company) || !ValParamRoadType(rt) || RoadTypeIsTram(rt) || !IsValidTile(tile) ||
+	if (!Company::IsValidID(_current_company) || !ValParamRoadType(rt) || !IsValidTile(tile) ||
 			!Object::CanAllocateItem()) return CMD_ERROR;
 	if (level != INT16_MIN && (level < -16 || level > _settings_game.construction.map_height_limit)) return CMD_ERROR;
 
@@ -1297,7 +1319,7 @@ CommandCost CmdBuriedRoadStation(DoCommandFlags flags, TileIndex end, TileIndex 
 	const RoadType rt = static_cast<RoadType>(type);
 	const RoadStopType stop_type = static_cast<RoadStopType>(stop_type_byte);
 	const DiagDirection dir = static_cast<DiagDirection>(direction_byte);
-	if (kind == 0 || kind > 2 || stop_type >= RoadStopType::End || !ValParamRoadType(rt) || RoadTypeIsTram(rt) ||
+	if (kind == 0 || kind > 2 || stop_type >= RoadStopType::End || !ValParamRoadType(rt) || (RoadTypeIsTram(rt) && kind != 1) ||
 			!IsValidDiagDirection(dir) || level < -16 || level > _settings_game.construction.map_height_limit ||
 			!IsValidTile(start) || !IsValidTile(end) || !Company::IsValidID(_current_company)) return CMD_ERROR;
 	if (spec_class.base() >= RoadStopClass::GetClassCount()) return CMD_ERROR;

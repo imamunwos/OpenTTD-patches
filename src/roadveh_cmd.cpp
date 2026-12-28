@@ -2139,7 +2139,9 @@ again:
 					case TRACKDIR_RVREV_SW: needed = ROAD_NE; break;
 					case TRACKDIR_RVREV_NW: needed = ROAD_SE; break;
 				}
+				const bool on_layer = v->buried_level != INT16_MIN || _unfinished_road_portals.contains(v->tile);
 				auto tile_turn_ok = [&]() -> bool {
+					if (on_layer) return false;
 					if (IsNormalRoadTile(tile)) {
 						return !HasRoadWorks(tile) && HasTileAnyRoadType(tile, v->compatible_roadtypes) && (needed & GetRoadBits(tile, RoadTramType::Tram)) != ROAD_NONE;
 					} else if (IsRoadCustomBridgeHeadTile(tile)) {
@@ -2159,7 +2161,7 @@ again:
 					 *   going to cause the tram to split up.
 					 * - Or the front of the tram can drive over the next tile.
 					 */
-				} else if (!v->IsFrontEngine() || !CanBuildTramTrackOnTile(v->owner, tile, v->roadtype, needed) || GetAnyRoadBits(v->tile, RoadTramType::Tram, false).Reset(needed).Any()) {
+				} else if (on_layer || !v->IsFrontEngine() || !CanBuildTramTrackOnTile(v->owner, tile, v->roadtype, needed) || GetAnyRoadBits(v->tile, RoadTramType::Tram, false).Reset(needed).Any()) {
 					/*
 					 * Taking the 'small' corner for trams only happens when:
 					 * - We are not the from vehicle of an articulated tram.
@@ -2170,8 +2172,11 @@ again:
 					 * the tram needs to start at an offset in the tram turning 'code'
 					 * for 'big' corners. It furthermore does not go to the next tile,
 					 * so that needs to be fixed too.
+					 *
+					 * On a deck or underground there is no loop beyond the end of the track.
 					 */
 					tile = v->tile;
+					tile_level = v->buried_level;
 					start_frame = RVC_TURN_AROUND_START_FRAME_SHORT_TRAM;
 				} else {
 					/* The company can build on the next tile, so wait till they do. */
@@ -2288,7 +2293,7 @@ again:
 		Trackdir dir;
 		uint turn_around_start_frame = RVC_TURN_AROUND_START_FRAME;
 
-		if (RoadTypeIsTram(v->roadtype) && !IsRoadDepotTile(v->tile) && HasExactlyOneBit(GetAnyRoadBits(v->tile, RoadTramType::Tram, false))) {
+		if (RoadTypeIsTram(v->roadtype) && v->buried_level == INT16_MIN && !IsRoadDepotTile(v->tile) && HasExactlyOneBit(GetAnyRoadBits(v->tile, RoadTramType::Tram, false))) {
 			/*
 			 * The tram is turning around with one tram 'roadbit'. This means that
 			 * it is using the 'big' corner 'drive data'. However, to support the
