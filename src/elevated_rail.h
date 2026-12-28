@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/** @file elevated_rail.h Railway on free-standing pillars above the terrain. */
+/** @file elevated_rail.h Railways and roads on free-standing pillars above the terrain. */
 
 #ifndef ELEVATED_RAIL_H
 #define ELEVATED_RAIL_H
 
 #include <climits>
+#include <functional>
 #include "command_func.h"
 #include "company_type.h"
 #include "direction_type.h"
@@ -17,9 +18,10 @@ static constexpr int ELEVATED_RAIL_NEVER_BELOW = INT_MAX;
 const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile);
 bool IsElevatedRailAbove(TileIndex tile);
 bool IsElevatedGroundRamp(TileIndex tile);
+const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile);
+bool IsElevatedLevel(int level, TileIndex tile);
 bool IsElevatedRailStep(const struct ExtraplanarRouteStep &step);
 int GetHighestElevatedRailLevel(TileIndex tile);
-bool IsElevatedPlatformLevel(int level, TileIndex tile);
 int GetElevatedFacilitySignHeight(const struct BaseStation *st);
 
 bool IsElevatedRailDrag(TileIndex start, TileIndex end, Track track, int level);
@@ -35,5 +37,7 @@ CommandCost CheckElevatedRampRemoval(TileIndex tile);
 void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner);
 
 void DrawElevatedRail(const TileInfo *ti);
+
+DiagDirection ChooseElevatedRampDirection(TileIndex tile, const std::function<bool(DiagDirection, int)> &reaches);
 
 #endif /* ELEVATED_RAIL_H */

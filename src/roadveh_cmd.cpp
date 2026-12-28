@@ -44,6 +44,7 @@
 #include "newgrf_roadstop.h"
 #include "tile_cmd.h"
 #include "underground_road.h"
+#include "elevated_rail.h"
 #include "buried_rail_depot.h"
 #include "slope_func.h"
 
@@ -66,20 +67,22 @@ static int UpdateRoadVehicleInclination(RoadVehicle *v, bool new_tile, bool upda
 	}
 
 	const int old_z = v->z_pos;
-	v->z_pos = (buried ? v->buried_level : GetTileZ(v->tile)) * int(TILE_HEIGHT);
-	if (buried) {
-		const auto it = FindBuriedRoadTile(v->buried_level, v->tile);
-		if (it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid) {
-			const BuriedRoad &road = it->second;
-			const Axis axis = DiagDirToAxis(road.uphill);
-			const int along = (axis == Axis::X ? v->x_pos : v->y_pos) & TILE_UNIT_MASK;
-			/* Sample the same physical grade in either direction, including while reversing.
-			 * Use the surface slope's rounding at the two tile boundaries. */
-			const int progress = road.uphill == AxisToDiagDir(axis) ? along + 1 : int(TILE_SIZE) - along;
-			const int low = GetBuriedRoadExitLevel(road, ReverseDiagDir(road.uphill));
-			const int high = GetBuriedRoadExitLevel(road, road.uphill);
-			v->z_pos = low * int(TILE_HEIGHT) + (high - low) * progress * int(TILE_HEIGHT) / int(TILE_SIZE);
-		}
+	int low = buried ? v->buried_level : GetTileZ(v->tile);
+	DiagDirection uphill = DiagDirection::Invalid;
+	if (!buried) {
+		if (const auto *ramp = FindElevatedRoadRamp(v->tile); ramp != nullptr) uphill = ramp->portal_inward;
+	} else if (const auto it = FindBuriedRoadTile(v->buried_level, v->tile); it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid) {
+		low = it->second.level;
+		uphill = it->second.uphill;
+	}
+	v->z_pos = low * int(TILE_HEIGHT);
+	if (uphill != DiagDirection::Invalid) {
+		const Axis axis = DiagDirToAxis(uphill);
+		const int along = (axis == Axis::X ? v->x_pos : v->y_pos) & TILE_UNIT_MASK;
+		/* Sample the same physical grade in either direction, including while reversing.
+		 * Use the surface slope's rounding at the two tile boundaries. */
+		const int progress = uphill == AxisToDiagDir(axis) ? along + 1 : int(TILE_SIZE) - along;
+		v->z_pos += progress * int(TILE_HEIGHT) / int(TILE_SIZE);
 	}
 	v->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
 	v->UpdateViewport(true, update_delta);
@@ -1575,7 +1578,7 @@ static bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
 	v->x_pos = x;
 	v->y_pos = y;
 	v->UpdatePosition();
-	v->UpdateInclination(true, true);
+	UpdateRoadVehicleInclination(v, true, true);
 
 	InvalidateWindowData(WindowClass::VehicleDepot, buried_depot != nullptr ? BuriedDepotWindowNumber(buried_depot->index) : v->tile.base());
 
@@ -1602,7 +1605,7 @@ static void RoadVehReleasePlacedPart(RoadVehicle *v)
 	v->x_pos = TileX(v->tile) * TILE_SIZE + rdp[RVC_DEFAULT_START_FRAME].x;
 	v->y_pos = TileY(v->tile) * TILE_SIZE + rdp[RVC_DEFAULT_START_FRAME].y;
 	v->UpdatePosition();
-	v->UpdateInclination(true, true);
+	UpdateRoadVehicleInclination(v, true, true);
 	v->UpdateIsDrawn();
 }
 

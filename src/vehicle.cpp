@@ -2229,7 +2229,7 @@ static bool IsRoadVehicleVisibleInCut(const Vehicle *v)
 {
 	if (!_underground_rail_view || v->type != VehicleType::Road) return false;
 	const int16_t level = RoadVehicle::From(v)->buried_level;
-	return level != INT16_MIN && level == _rail_slice_level;
+	return level == _rail_slice_level && IsRoadVehicleBelowGround(RoadVehicle::From(v));
 }
 
 static bool IsTrainVisibleInCut(const Vehicle *v)
@@ -2271,7 +2271,7 @@ void ViewportAddVehiclesIntl(DrawPixelInfo *dpi)
 				const bool inside_cut = IsTrainVisibleInCut(v);
 				const bool road_cut = IsRoadVehicleVisibleInCut(v);
 				/* Like a train on buried rail: a buried road vehicle is only shown at its own cut plane. */
-				const bool road_hidden = v->type == VehicleType::Road && RoadVehicle::From(v)->buried_level != INT16_MIN && !road_cut;
+				const bool road_hidden = v->type == VehicleType::Road && !road_cut && IsRoadVehicleBelowGround(RoadVehicle::From(v));
 				if (road_hidden) { v = v->hash_viewport_next; continue; }
 				if (inside_cut || road_cut || v->IsDrawn()) {
 					if (update_vehicles &&
@@ -2415,7 +2415,7 @@ Vehicle *CheckClickOnVehicle(const Viewport *vp, int x, int y)
 
 			while (v != nullptr) {
 				if (!v->vehstatus.Test(VehState::Unclickable) &&
-					((IsRoadVehicleVisibleInCut(v) || v->type != VehicleType::Road || RoadVehicle::From(v)->buried_level == INT16_MIN) &&
+					((IsRoadVehicleVisibleInCut(v) || v->type != VehicleType::Road || !IsRoadVehicleBelowGround(RoadVehicle::From(v))) &&
 					(IsTrainVisibleInCut(v) || IsRoadVehicleVisibleInCut(v) || (v->IsDrawn() && (!_underground_rail_view || v->z_pos <= _rail_slice_level * int(TILE_HEIGHT))))) &&
 					x >= v->coord.left && x <= v->coord.right &&
 					y >= v->coord.top && y <= v->coord.bottom) {

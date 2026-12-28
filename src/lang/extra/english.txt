@@ -3289,9 +3289,9 @@ STR_UNDERGROUND_ROUTE_INCOMPLETE :Connect a continuous unbranched track of the s
 ##override on
 STR_CONFIG_SETTING_DISTRIBUTION_PAX_HELPTEXT                    :"Symmetric" means that roughly the same number of passengers will go from a station A to a station B as from B to A. "Asymmetric" means that arbitrary numbers of passengers can go in either direction. "Manual" means that no automatic distribution will take place for passengers. In fixed final destination mode, groups retain their final station across transfers.
 ##override off
-STR_ERROR_ELEVATED_RAIL_OBSTRUCTED :An elevated railway can't be built above this
-STR_ERROR_ELEVATED_RAIL_TOO_LOW :The elevated railway is too low here
-STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :Elevated railway in the way
+STR_ERROR_ELEVATED_RAIL_OBSTRUCTED :Nothing can be built on pillars above this
+STR_ERROR_ELEVATED_RAIL_TOO_LOW :The elevated structure is too low here
+STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :Elevated structure in the way
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}Can't build ramp here...
-STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track must be below the selected height
-STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track is laid on pillars at the selected height, and the tunnel tool builds a ramp up to it.
+STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track or road must be below the selected height
+STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height, and the tunnel tool builds a ramp up to it.

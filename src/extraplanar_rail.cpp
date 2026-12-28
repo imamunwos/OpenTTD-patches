@@ -17,6 +17,7 @@
 #include "track_func.h"
 #include "train.h"
 #include "underground_rail.h"
+#include "underground_road.h"
 #include "underground_reservation.h"
 
 #include "safeguards.h"
@@ -114,7 +115,7 @@ std::optional<ExtraplanarPortalInfo> GetExtraplanarPortalInfo(TileIndex tile)
 			false,
 		};
 	}
-	if (const auto *head = FindExtraplanarBridgeHead(tile); head != nullptr && head->portal_inward != DiagDirection::Invalid) {
+	if (const auto *head = FindExtraplanarBridgeHead(tile); head != nullptr && head->portal_inward != DiagDirection::Invalid && !_unfinished_road_portals.contains(tile)) {
 		const bool is_ramp = head->kind == ExtraplanarInfraKind::BridgeHeadRamp;
 		const auto *rail = GetExtraplanarRailPieceExact(head->level, tile);
 		return ExtraplanarPortalInfo{
@@ -135,7 +136,7 @@ std::optional<ExtraplanarPortalInfo> GetExtraplanarPortalInfo(TileIndex tile)
 
 bool HasExtraplanarPortal(TileIndex tile)
 {
-	return IsValidTile(tile) && (_unfinished_portals.contains(tile) || FindExtraplanarBridgeHead(tile) != nullptr);
+	return IsValidTile(tile) && (_unfinished_portals.contains(tile) || (FindExtraplanarBridgeHead(tile) != nullptr && !_unfinished_road_portals.contains(tile)));
 }
 
 bool HasAnyExtraplanarPortals()

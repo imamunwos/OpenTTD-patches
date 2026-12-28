@@ -311,6 +311,30 @@ void CcRailDepot(const CommandCost &result, TileIndex tile, RailType railtype, D
 	}
 }
 
+/** Command callback for building a rail depot on a deck or underground, joining it to track at the same level like CcRailDepot(). */
+void CcBuriedRailDepot(const CommandCost &result, TileIndex tile, int16_t level, [[maybe_unused]] RailType railtype, DiagDirection dir)
+{
+	CcPlaySound_CONSTRUCTION_RAIL(result, tile);
+	if (result.Failed()) return;
+
+	tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+	if (!IsValidTile(tile)) return;
+	const auto *rail = GetExtraplanarRailPieceExact(level, tile);
+	if (rail == nullptr || rail->IsDepot() || rail->uphill != DiagDirection::Invalid || rail->facility != UINT16_MAX || rail->signals != 0) return;
+
+	const TrackBits present = static_cast<TrackBits>(rail->bits);
+	const auto place = [&](uint i) {
+		const Track track = _place_depot_extra_track[i][dir];
+		if ((present & DiagdirReachesTracks(_place_depot_extra_dir[i][dir])) == 0 || HasTrack(present, track)) return;
+		Command<Commands::BuriedTrack>::Post(tile, tile, _cur_railtype, track, level, false);
+	};
+	place(0);
+	const TileIndex opposite = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+	const auto *beyond = IsValidTile(opposite) ? GetExtraplanarRailPieceExact(level, opposite) : nullptr;
+	if (beyond == nullptr || !beyond->IsDepot()) place(1);
+	place(2);
+}
+
 /**
  * Place a rail waypoint.
  * @param tile Position to start dragging a waypoint.
@@ -708,21 +732,14 @@ int ClassifyUndergroundRailDrag(TileIndex start, TileIndex end, Track track, int
 
 /**
  * Choose the direction in which a new elevated ramp rises.
- * The ramp follows the terrain or adjoining track; in open space it rises towards the edge nearest to the cursor.
+ * @param tile Tile of the ramp.
+ * @param reaches Whether something at the given level on the neighbouring tile in this direction connects to the ramp.
+ * @return The direction of the terrain or of the only fitting neighbour, or in open space of the edge nearest to the cursor.
  */
-static DiagDirection GetElevatedRampDirection(TileIndex tile)
+DiagDirection ChooseElevatedRampDirection(TileIndex tile, const std::function<bool(DiagDirection, int)> &reaches)
 {
 	if (const DiagDirection slope = GetInclinedSlopeDirection(GetTileSlope(tile)); slope != DiagDirection::Invalid) return slope;
 
-	auto reaches = [&](DiagDirection dir, int level) {
-		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
-		if (!IsValidTile(next)) return false;
-		if (const auto *cell = FindElevatedRailCell(level, next); cell != nullptr) {
-			const auto *rail = GetExtraplanarRailPieceExact(cell->level, next);
-			return rail != nullptr && (static_cast<TrackBits>(rail->bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE;
-		}
-		return IsPlainRailTile(next) && int(GetTileMaxZ(next)) == level && (GetTrackBits(next) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE;
-	};
 	DiagDirection found = DiagDirection::Invalid;
 	uint matches = 0;
 	for (DiagDirection dir : EnumRange(DiagDirection::End)) {
@@ -735,6 +752,19 @@ static DiagDirection GetElevatedRampDirection(TileIndex tile)
 	const int x = _tile_fract_coords.x, y = _tile_fract_coords.y;
 	if (x + y < int(TILE_SIZE)) return x < y ? DiagDirection::NE : DiagDirection::NW;
 	return x < y ? DiagDirection::SE : DiagDirection::SW;
+}
+
+static DiagDirection GetElevatedRampDirection(TileIndex tile)
+{
+	return ChooseElevatedRampDirection(tile, [&](DiagDirection dir, int level) {
+		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+		if (!IsValidTile(next)) return false;
+		if (const auto *cell = FindElevatedRailCell(level, next); cell != nullptr) {
+			const auto *rail = GetExtraplanarRailPieceExact(cell->level, next);
+			return rail != nullptr && (static_cast<TrackBits>(rail->bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE;
+		}
+		return IsPlainRailTile(next) && int(GetTileMaxZ(next)) == level && (GetTrackBits(next) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE;
+	});
 }
 
 static void HandleAutodirPlacement()
@@ -945,7 +975,7 @@ struct BuildRailToolbarWindow : Window {
 			this->EnableWidget(WID_RAT_DEMOLISH);
 		}
 		/* These would act on the surface below the selected deck. */
-		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_DEMOLISH, WID_RAT_BUILD_DEPOT, WID_RAT_BUILD_BRIDGE, WID_RAT_CONVERT_RAIL);
+		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_BUILD_BRIDGE);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -1259,8 +1289,8 @@ struct BuildRailToolbarWindow : Window {
 				break;
 
 			case WID_RAT_BUILD_DEPOT:
-				if (_underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level) {
-					Command<Commands::BuildBuriedRailDepot>::Post(STR_ERROR_CAN_T_BUILD_TRAIN_DEPOT, CommandCallback::PlaySound_CONSTRUCTION_RAIL,
+				if (IsLayeredRailSelectionTile(tile)) {
+					Command<Commands::BuildBuriedRailDepot>::Post(STR_ERROR_CAN_T_BUILD_TRAIN_DEPOT, CommandCallback::BuriedRailDepot,
 							tile, int16_t(_rail_slice_level), _cur_railtype, _build_depot_direction);
 				} else {
 					Command<Commands::BuildRailDepot>::Post(STR_ERROR_CAN_T_BUILD_TRAIN_DEPOT, CommandCallback::RailDepot, tile, _cur_railtype, _build_depot_direction);
@@ -1382,7 +1412,7 @@ struct BuildRailToolbarWindow : Window {
 
 				case DDSP_CONVERT_RAIL:
 					if (_underground_rail_view) {
-						Command<Commands::ConvertBuriedRail>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, start_tile, _cur_railtype, int16_t(_rail_slice_level), INVALID_TRACK, _ctrl_pressed);
+						Command<Commands::ConvertBuriedRail>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, start_tile, _cur_railtype, int16_t(_rail_slice_level), INVALID_TRACK, _ctrl_pressed, _elevated_rail_mode);
 						break;
 					}
 					Command<Commands::ConvertRail>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, start_tile, _cur_railtype, _ctrl_pressed);
@@ -1391,7 +1421,7 @@ struct BuildRailToolbarWindow : Window {
 				case DDSP_CONVERT_RAIL_TRACK: {
 					Track track = (Track)(_thd.drawstyle & HT_DIR_MASK); // 0..5
 					if (_underground_rail_view) {
-						Command<Commands::ConvertBuriedRail>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, (_thd.drawstyle & HT_RAIL) ? end_tile : start_tile, _cur_railtype, int16_t(_rail_slice_level), track, false);
+						Command<Commands::ConvertBuriedRail>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, (_thd.drawstyle & HT_RAIL) ? end_tile : start_tile, _cur_railtype, int16_t(_rail_slice_level), track, false, _elevated_rail_mode);
 						break;
 					}
 					Command<Commands::ConvertRailTrack>::Post(STR_ERROR_CAN_T_CONVERT_RAIL, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, (_thd.drawstyle & HT_RAIL) ? end_tile : start_tile, track, _cur_railtype);

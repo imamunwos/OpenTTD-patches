@@ -104,7 +104,7 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Rail conversion changes only the
 	_buried_tracks[{-1, mouth}] = {mouth, -1, old_label, TRACK_BIT_X, company->index.base()};
 	const bool from_cut = GENERATE(false, true);
 	auto convert = [&](DoCommandFlags flags, Track track) {
-		return from_cut ? CmdConvertBuriedRail(flags, mouth, mouth, RAILTYPE_ELECTRIC, 0, track, false) :
+		return from_cut ? CmdConvertBuriedRail(flags, mouth, mouth, RAILTYPE_ELECTRIC, 0, track, false, false) :
 				CmdConvertRailTrack(flags, mouth, mouth, track, RAILTYPE_ELECTRIC);
 	};
 	CHECK(convert({}, TRACK_Y).Failed());
@@ -135,7 +135,7 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Rail ramp upgrade uses its store
 	_buried_tracks[{low - 2, tile}] = {tile, low - 2, old_label, TRACK_BIT_Y, company->index.base()};
 	_buried_tracks[{low, parallel}] = {parallel, low, old_label, TRACK_BIT_X, company->index.base()};
 	const auto level = static_cast<int16_t>(low + GENERATE(0, 1));
-	auto convert = [&](DoCommandFlags flags) { return CmdConvertBuriedRail(flags, tile, tile, RAILTYPE_ELECTRIC, level, TRACK_X, false); };
+	auto convert = [&](DoCommandFlags flags) { return CmdConvertBuriedRail(flags, tile, tile, RAILTYPE_ELECTRIC, level, TRACK_X, false, false); };
 	{
 		AutoRestoreBackup claims{_underground_reservations, UndergroundReservations{}};
 		REQUIRE(_underground_reservations.Restore(VehicleID{25}, {{tile, TRACKDIR_X_SW, low, low + 1}}, 0));
@@ -164,7 +164,7 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Road conversion preserves a grad
 	const auto generation = GetBuriedRoadLayoutGeneration();
 	const bool from_cut = GENERATE(false, true);
 	auto convert = [&](DoCommandFlags flags) {
-		return from_cut ? CmdConvertRoadAtLevel(flags, mouth, mouth, new_road, false, 0) : CmdConvertRoad(flags, mouth, mouth, new_road, false);
+		return from_cut ? CmdConvertRoadAtLevel(flags, mouth, mouth, new_road, false, 0, false) : CmdConvertRoad(flags, mouth, mouth, new_road, false);
 	};
 	const auto test = convert({});
 	REQUIRE(test.Succeeded());
@@ -176,8 +176,8 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Road conversion preserves a grad
 	CHECK(_unfinished_road_portals.at(mouth) == new_road);
 	CHECK(ramp.roadtype == ROADTYPE_ROAD);
 	CHECK(GetBuriedRoadLayoutGeneration() > generation);
-	CHECK(CmdConvertRoadAtLevel({}, mouth, mouth, ROADTYPE_TRAM, false, low + 1).Failed());
-	REQUIRE(CmdConvertRoadAtLevel(DoCommandFlag::Execute, mouth, mouth, new_road, false, low + 1).Succeeded());
+	CHECK(CmdConvertRoadAtLevel({}, mouth, mouth, ROADTYPE_TRAM, false, low + 1, false).Failed());
+	REQUIRE(CmdConvertRoadAtLevel(DoCommandFlag::Execute, mouth, mouth, new_road, false, low + 1, false).Succeeded());
 	CHECK(ramp.roadtype == new_road);
 	CHECK(ramp.level == low);
 	CHECK(ramp.uphill == DiagDirection::SW);
@@ -204,7 +204,7 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Native tunnel conversion convert
 	}
 	if (road) {
 		AddRoadTunnelBridgeInfrastructure(start, end);
-		auto convert = [&](DoCommandFlags flags) { return CmdConvertRoadAtLevel(flags, end, start, new_road, false, 0); };
+		auto convert = [&](DoCommandFlags flags) { return CmdConvertRoadAtLevel(flags, end, start, new_road, false, 0, false); };
 		const auto test = convert({});
 		REQUIRE(test.Succeeded());
 		CHECK(test.GetCost() == 6 * RoadConvertCost(ROADTYPE_ROAD, new_road));
@@ -227,7 +227,7 @@ TEST_CASE_METHOD(UndergroundConversionFixture, "Native tunnel conversion convert
 		_buried_tracks[{-1, middle}] = {middle, -1, old_label, TRACK_BIT_Y, company->index.base()};
 		const bool from_interior = GENERATE(false, true);
 		auto convert = [&](DoCommandFlags flags) {
-			return from_interior ? CmdConvertBuriedRail(flags, middle, middle, RAILTYPE_ELECTRIC, 0, TRACK_X, false) :
+			return from_interior ? CmdConvertBuriedRail(flags, middle, middle, RAILTYPE_ELECTRIC, 0, TRACK_X, false, false) :
 					CmdConvertRail(flags, end, start, RAILTYPE_ELECTRIC, false);
 		};
 		const auto test = convert({});

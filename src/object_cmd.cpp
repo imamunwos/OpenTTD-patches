@@ -814,7 +814,8 @@ static CommandCost ClearTile_Object(TileIndex tile, DoCommandFlags flags)
 
 	CommandCost cost(ExpensesType::Construction, spec->GetClearCost() * ta.w * ta.h / 5);
 	if (IsElevatedGroundRamp(tile)) {
-		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearRail] + _price[Price::ClearBridge]);
+		const bool road = _unfinished_road_portals.contains(tile);
+		cost = CommandCost(ExpensesType::Construction, _price[road ? Price::ClearRoad : Price::ClearRail] + _price[Price::ClearBridge]);
 		if (auto ret = CheckElevatedRampRemoval(tile); ret.Failed()) return ret;
 		if (auto ret = EnsureNoVehicleOnGround(tile); ret.Failed()) return ret;
 	} else if (_unfinished_portals.contains(tile)) {

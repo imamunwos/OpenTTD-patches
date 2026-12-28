@@ -1150,10 +1150,10 @@ TileIndex GetRailBridgeDeckBelowCursor()
 }
 
 /**
- * Pick the station or waypoint of an elevated railway at its displayed height.
- * @return The facility, or \c nullptr when the topmost deck below the cursor carries none.
+ * Pick the topmost elevated structure below the cursor at its displayed height.
+ * @return The structure, or \c nullptr when there is only the surface below the cursor.
  */
-BaseStation *GetElevatedRailFacilityBelowCursor()
+static const ExtraplanarInfraCell *GetElevatedCellBelowCursor()
 {
 	if (_elevated_rail_levels.empty() || IsInvisibilitySet(TransparencyOption::Bridges)) return nullptr;
 	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
@@ -1165,12 +1165,35 @@ BaseStation *GetElevatedRailFacilityBelowCursor()
 	for (int level = _underground_rail_view ? _rail_slice_level : int(MAX_TILE_HEIGHT); level > 0; --level) {
 		const Point p = InverseRemapCoords(sx, sy + level * int(TILE_HEIGHT * ZOOM_BASE));
 		if (!IsInsideMM(p.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(p.y, 0, Map::MaxY() * TILE_SIZE)) continue;
-		const TileIndex tile = TileVirtXY(p.x, p.y);
-		if (FindElevatedRailCell(level, tile) == nullptr) continue;
-		const auto *rail = GetExtraplanarRailPieceExact(level, tile);
-		return rail == nullptr || rail->facility == UINT16_MAX ? nullptr : BaseStation::GetIfValid(StationID{rail->facility});
+		if (const auto *cell = FindElevatedRailCell(level, TileVirtXY(p.x, p.y)); cell != nullptr) return cell;
 	}
 	return nullptr;
+}
+
+/**
+ * Pick the station or waypoint of an elevated railway or road at its displayed height.
+ * @return The facility, or \c nullptr when the topmost deck below the cursor carries none.
+ */
+BaseStation *GetElevatedFacilityBelowCursor()
+{
+	const auto *cell = GetElevatedCellBelowCursor();
+	if (cell == nullptr) return nullptr;
+	uint16_t facility = UINT16_MAX;
+	if (const auto *rail = GetExtraplanarRailPieceExact(cell->level, cell->tile); rail != nullptr) {
+		facility = rail->facility;
+	} else if (const auto road = _buried_roads.find({cell->level, cell->tile}); road != _buried_roads.end()) {
+		facility = road->second.facility;
+	}
+	return facility == UINT16_MAX ? nullptr : BaseStation::GetIfValid(StationID{facility});
+}
+
+/** Pick the depot on an elevated deck at its displayed height, or \c nullptr without one. */
+const Depot *GetElevatedDepotBelowCursor()
+{
+	const auto *cell = GetElevatedCellBelowCursor();
+	if (cell == nullptr) return nullptr;
+	const Depot *depot = FindBuriedRailDepot(cell->tile, cell->level);
+	return depot != nullptr ? depot : FindBuriedRoadDepot(cell->tile, cell->level);
 }
 
 Point GetTileBelowCursor()
@@ -5028,7 +5051,7 @@ static bool _previous_slice_enabled = false;
 static void FollowUndergroundLayer(const Vehicle *v)
 {
 	/* A road vehicle on buried road changes layer just like a train entering a tunnel. */
-	const bool road_inside = v != nullptr && v->type == VehicleType::Road && RoadVehicle::From(v)->buried_level != INT16_MIN;
+	const bool road_inside = v != nullptr && v->type == VehicleType::Road && IsRoadVehicleBelowGround(RoadVehicle::From(v));
 	const bool inside = (v != nullptr && v->type == VehicleType::Train && v->vehstatus.Test(VehState::Hidden) && IsTrainInsideRailTunnel(Train::From(v))) || road_inside;
 	if (!inside && !_following_underground) return;
 	if (inside && !_following_underground) {
@@ -6130,9 +6153,13 @@ static bool CheckClickOnLandscape(const Viewport *vp, int x, int y)
 			return true;
 		}
 	}
-	if (const BaseStation *st = GetElevatedRailFacilityBelowCursor(); st != nullptr) {
+	if (const BaseStation *st = GetElevatedFacilityBelowCursor(); st != nullptr) {
 		if (Waypoint::IsExpected(st)) ShowWaypointWindow(Waypoint::From(st));
 		else ShowStationViewWindow(st->index);
+		return true;
+	}
+	if (const Depot *depot = GetElevatedDepotBelowCursor(); depot != nullptr) {
+		if (!_ctrl_pressed) ShowBuriedDepotWindow(*depot);
 		return true;
 	}
 	Point pt = TranslateXYToTileCoord(vp, x, y);

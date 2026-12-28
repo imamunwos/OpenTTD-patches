@@ -152,6 +152,7 @@ void DrawUnfinishedPortal(TileInfo *ti, uint32_t label);
 std::pair<const BuriedTrack *, TrackBits> GetBuriedTrackForView(int level, TileIndex tile);
 void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces);
 void DrawBuriedSignals(const TileInfo *ti, const BuriedTrack &track, TrackBits pieces, const RailTypeInfo *rti);
+bool DrawBuriedRailDepot(const TileInfo *ti, const BuriedTrack &track, const RailTypeInfo *rti);
 
 extern bool _underground_rail_view;
 extern int _rail_slice_level; ///< Absolute elevation of the local cut plane, in terrain levels.

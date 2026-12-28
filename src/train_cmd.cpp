@@ -13813,6 +13813,7 @@ static void EnterBuriedWorkshop(Train &part, TileIndex tile)
 	part.track = TRACK_BIT_DEPOT;
 	part.flags.Reset(VehicleRailFlag::OnBuriedTrack);
 	part.flags.Set(VehicleRailFlag::ShelteredInBuriedDepot);
+	part.vehstatus.Set(VehState::Hidden); // Already so below the ground, but not on a deck.
 	part.Primary()->flags.Set(VehicleRailFlag::ConsistSpeedReduction);
 	part.UpdatePosition();
 	part.UpdateIsDrawn();
@@ -13883,6 +13884,7 @@ static void LeaveBuriedWorkshop(Train &part, const UndergroundRouteStep &step)
 	InvalidateVehicleDepotWindow(&part);
 	part.flags.Reset(VehicleRailFlag::ShelteredInBuriedDepot);
 	part.flags.Set(VehicleRailFlag::OnBuriedTrack);
+	part.vehstatus.Set(VehState::Hidden, ShouldExtraplanarHideVehicle(step.tile, step.entry_level));
 	part.track = TrackToTrackBits(TrackdirToTrack(step.direction));
 	const auto dir = TrackdirToDirection(step.direction);
 	part.direction = part.IsDrivingBackwards() ? ReverseDir(dir) : dir;

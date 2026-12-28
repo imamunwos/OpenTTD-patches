@@ -2241,7 +2241,10 @@ static CommandCost RemoveBuriedRailDepotImpl(DoCommandFlags flags, TileIndex til
 		}
 		DirtyBuriedPlatformPiece(tile, track);
 	}
-	if (rail.bits == 0) _buried_tracks.erase(it);
+	if (rail.bits == 0) {
+		_buried_tracks.erase(it);
+		RemoveElevatedRailCell(level, tile);
+	}
 	NotifyBuriedTrackLayoutChange();
 	MarkAllViewportMapLandscapesDirty();
 	if (_underground_rail_view) MarkWholeNonMapViewportsDirty();
@@ -2258,22 +2261,35 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 {
 	if (!IsValidTile(start) || !IsValidTile(end) || !Company::IsValidID(_current_company) || level < -16 || level > _settings_game.construction.map_height_limit) return CMD_ERROR;
 	std::vector<std::pair<int, TileIndex>> tiles;
-	std::vector<TileIndex> roads;
+	std::vector<std::pair<int16_t, TileIndex>> roads;
+	std::vector<TileIndex> ramps;
 	std::set<TileIndex> mouths;
 	std::map<std::pair<StationID, int16_t>, BuriedPlatformSelection> stations;
 	CommandCost cost(ExpensesType::Construction);
 	bool road_only = true;
+	const bool elevated = int(GetTileMaxZ(start)) <= level;
 	for (OrthogonalOrDiagonalTileIterator it(start, end, diagonal); *it != INVALID_TILE; ++it) {
 		const TileIndex t = *it;
-		if (int(GetTileMaxZ(t)) <= level) return CommandCost(STR_UNDERGROUND_CLEAR_MIXED);
-		const int z = GetUndergroundGround(level, t).second;
+		const auto *deck = elevated ? FindElevatedRailCell(level, t) : nullptr;
+		if (elevated && deck == nullptr) continue;
+		if (!elevated && int(GetTileMaxZ(t)) <= level) return CommandCost(STR_UNDERGROUND_CLEAR_MIXED);
+		if (deck != nullptr && deck->IsBridgeHead()) {
+			/* The foot of a ramp stands on the surface and goes with that tile. */
+			auto ret = Command<Commands::LandscapeClear>::Do({}, t);
+			if (ret.Failed()) return ret;
+			cost.AddCost(ret.GetCost());
+			ramps.push_back(t);
+			continue;
+		}
+		const int z = deck != nullptr ? deck->level : GetUndergroundGround(level, t).second;
 		const auto rail = FindBuriedTile(z, t);
 		if (rail == _buried_tracks.end() || rail->second.bits == 0) {
 			/* Buried road shares the bulldozer with railway; a tile holds either of the two. */
-			auto ret = ClearBuriedRoadAt({}, t, level);
+			const int16_t road_level = deck != nullptr ? deck->level : level;
+			auto ret = ClearBuriedRoadAt({}, t, road_level);
 			if (ret.Failed()) continue;
 			cost.AddCost(ret.GetCost());
-			roads.push_back(t);
+			roads.emplace_back(road_level, t);
 			continue;
 		}
 		road_only = false;
@@ -2304,9 +2320,10 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 			cost.AddCost(ret.GetCost());
 		}
 		cost.AddCost(CountBits(piece.bits) * _price[Price::ClearRail] + CountBits(piece.signals) * _price[Price::ClearSignals]);
+		if (elevated) cost.AddCost(_price[Price::ClearBridge]);
 		tiles.push_back(rail->first);
 	}
-	if (tiles.empty() && roads.empty() && stations.empty()) return CommandCost(road_only ? STR_ERROR_THERE_IS_NO_ROAD : STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
+	if (tiles.empty() && roads.empty() && ramps.empty() && stations.empty()) return CommandCost(road_only ? STR_ERROR_THERE_IS_NO_ROAD : STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
 
 	/* Expand once per station and actual rail level. Only the platform tracks are
 	 * removed; other track in the same slot need not be clear of trains. */
@@ -2346,8 +2363,9 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 			if (piece.depot != UINT16_MAX) DestroyBuriedDepotIdentity(DepotID{piece.depot});
 			else if (piece.facility != UINT16_MAX) RemoveBuriedFacility(flags, BaseStation::Get(StationID{piece.facility}), piece.level, {{piece.tile, GetBuriedPlatformTrackBits(piece)}}, true);
 			const auto [slope, height] = GetUndergroundGround(level, piece.tile);
-			if (piece.uphill == DiagDirection::Invalid || (piece.level == height && piece.uphill == GetInclinedSlopeDirection(slope))) {
+			if (elevated || piece.uphill == DiagDirection::Invalid || (piece.level == height && piece.uphill == GetInclinedSlopeDirection(slope))) {
 				_buried_tracks.erase(it);
+				if (elevated) RemoveElevatedRailCell(key.first, key.second);
 			} else {
 				/* Preserve legacy grades whose shape is stored separately from the cut. */
 				piece.bits = 0;
@@ -2357,7 +2375,8 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 			}
 			MarkTileDirtyByTile(key.second);
 		}
-		for (const TileIndex t : roads) ClearBuriedRoadAt(flags, t, level);
+		for (const auto &[road_level, t] : roads) ClearBuriedRoadAt(flags, t, road_level);
+		for (const TileIndex t : ramps) Command<Commands::LandscapeClear>::Do(flags, t);
 		NotifyBuriedTrackLayoutChange();
 		MarkAllViewportMapLandscapesDirty();
 	}
@@ -2553,9 +2572,9 @@ static CommandCost BuildBuriedFacility(DoCommandFlags flags, TileIndex tile, Til
 	const Track piece = AxisToTrack(axis);
 	const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(requested_type)->label);
 	std::map<VehicleID, size_t> affected_reservations;
-	const bool elevated = IsElevatedPlatformLevel(level, area.tile);
+	const bool elevated = IsElevatedLevel(level, area.tile);
 	for (TileIndex part : area) {
-		if (IsElevatedPlatformLevel(level, part) != elevated) return CommandCost(STR_ELEVATED_RAIL_MIXED_TRACK);
+		if (IsElevatedLevel(level, part) != elevated) return CommandCost(STR_ELEVATED_RAIL_MIXED_TRACK);
 		if (elevated) {
 			auto site = CheckElevatedPlatformSite(level, part, waypoint);
 			if (site.Failed()) return site;
@@ -2746,8 +2765,14 @@ static CommandCost BuildBuriedFacility(DoCommandFlags flags, TileIndex tile, Til
 
 CommandCost CmdBuildBuriedRailDepot(DoCommandFlags flags, TileIndex tile, int16_t level, RailType type, DiagDirection dir)
 {
-	if (!IsValidTile(tile) || !IsValidDiagDirection(dir) || level == INT16_MIN || level >= GetTileMaxZ(tile) ||
+	if (!IsValidTile(tile) || !IsValidDiagDirection(dir) || level == INT16_MIN ||
 			!ValParamRailType(type) || !Depot::CanAllocateItem()) return CMD_ERROR;
+	const bool elevated = IsElevatedLevel(level, tile);
+	if (elevated) {
+		if (auto site = CheckElevatedPlatformSite(level, tile, false); site.Failed()) return site;
+	} else if (level >= GetTileMaxZ(tile)) {
+		return CMD_ERROR;
+	}
 	const Track piece = DiagDirToDiagTrack(dir);
 	const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(type)->label);
 	auto it = _buried_tracks.find({level, tile});
@@ -2763,7 +2788,7 @@ CommandCost CmdBuildBuriedRailDepot(DoCommandFlags flags, TileIndex tile, int16_
 	const bool existing_tile = it != _buried_tracks.end();
 	if (it == _buried_tracks.end()) {
 		const auto [slope, height] = GetUndergroundGround(level, tile);
-		if (slope != SLOPE_FLAT || height != level) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+		if (!elevated && (slope != SLOPE_FLAT || height != level)) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
 		auto check = CmdBuriedTrack({}, tile, tile, type, piece, level, false);
 		if (check.Failed()) return check;
 		cost.AddCost(check.GetCost());
@@ -2786,6 +2811,10 @@ CommandCost CmdBuildBuriedRailDepot(DoCommandFlags flags, TileIndex tile, int16_
 	if (!flags.Test(DoCommandFlag::Execute)) return cost;
 
 	if (portal != INVALID_TILE) OpenLaidTunnelForSignals(flags, portal);
+	if (elevated && !existing_tile) {
+		if (IsTileType(tile, TileType::Trees)) Command<Commands::LandscapeClear>::Do(flags, tile);
+		AddElevatedRailCell(level, tile, ExtraplanarInfraKind::Viaduct, _current_company);
+	}
 	Depot *d = Depot::Create(tile);
 	d->buried_level = level;
 	auto &rail = _buried_tracks.try_emplace({level, tile}, new_track).first->second;
@@ -2835,7 +2864,7 @@ static CommandCost BuildBuriedDiagonalFacility(DoCommandFlags flags, TileIndex s
 		const BuriedTrack &rail = it->second;
 		if (!HasBit(rail.bits, p.GetTrack())) return CommandCost(STR_ERROR_DIAGONAL_STATION_NEEDS_TRACK);
 		if (rail.uphill != DiagDirection::Invalid) return CommandCost(STR_UNDERGROUND_GRADE_ERROR);
-		if (IsElevatedPlatformLevel(level, p.tile)) {
+		if (IsElevatedLevel(level, p.tile)) {
 			auto site = CheckElevatedPlatformSite(level, p.tile, false);
 			if (site.Failed()) return site;
 		}

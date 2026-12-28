@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/** @file elevated_rail.cpp Construction rules for railway on free-standing pillars above the terrain. */
+/** @file elevated_rail.cpp Construction rules for railways and roads on free-standing pillars above the terrain. */
 
 #include "stdafx.h"
 #include "elevated_rail.h"
@@ -20,6 +20,7 @@
 #include "object_map.h"
 #include "rail.h"
 #include "rail_map.h"
+#include "road_func.h"
 #include "road_map.h"
 #include "settings_type.h"
 #include "station_map.h"
@@ -70,6 +71,12 @@ bool IsElevatedGroundRamp(TileIndex tile)
 	if (!IsElevatedRailAbove(tile)) return false;
 	const auto *head = FindExtraplanarBridgeHead(tile);
 	return head != nullptr && head->IsElevated();
+}
+
+/** Find the elevated ramp by which a road leaves the surface of this tile. */
+const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile)
+{
+	return IsElevatedGroundRamp(tile) && _unfinished_road_portals.contains(tile) ? FindExtraplanarBridgeHead(tile) : nullptr;
 }
 
 /** Whether this piece of a train's route lies on an elevated railway. */
@@ -141,8 +148,8 @@ CommandCost CheckElevatedRailSite(DoCommandFlags flags, TileIndex tile, int low,
 	return CommandCost(ExpensesType::Construction);
 }
 
-/** Whether a facility at this level stands in the open air, or on an existing deck, instead of below the ground. */
-bool IsElevatedPlatformLevel(int level, TileIndex tile)
+/** Whether construction at this level stands in the open air, or on an existing deck, instead of below the ground. */
+bool IsElevatedLevel(int level, TileIndex tile)
 {
 	return QueryExtraplanarVoxel(level, tile).domain == ExtraplanarVoxelDomain::AerialEmpty || FindElevatedRailCell(level, tile) != nullptr;
 }
@@ -151,8 +158,10 @@ bool IsElevatedPlatformLevel(int level, TileIndex tile)
 bool IsElevatedPlatformBelow(int level, TileIndex tile)
 {
 	if (!IsElevatedRailAbove(tile)) return false;
-	const auto *rail = GetExtraplanarRailPieceExact(level - 1, tile);
-	return rail != nullptr && rail->facility != UINT16_MAX && FindElevatedRailCell(level - 1, tile) != nullptr;
+	if (FindElevatedRailCell(level - 1, tile) == nullptr) return false;
+	if (const auto *rail = GetExtraplanarRailPieceExact(level - 1, tile); rail != nullptr && rail->HasFacility()) return true;
+	const auto road = _buried_roads.find({level - 1, tile});
+	return road != _buried_roads.end() && road->second.HasFacility();
 }
 
 /**
@@ -177,7 +186,9 @@ int GetElevatedFacilitySignHeight(const BaseStation *st)
 	if (!IsValidTile(st->xy) || !IsElevatedRailAbove(st->xy)) return 0;
 	for (auto it = _elevated_rail_levels.at(st->xy).rbegin(); it != _elevated_rail_levels.at(st->xy).rend(); ++it) {
 		const auto *rail = GetExtraplanarRailPieceExact(*it, st->xy);
-		if (rail != nullptr && rail->facility == st->index.base()) return (*it - int(GetTileZ(st->xy))) * int(TILE_HEIGHT);
+		const auto road = _buried_roads.find({*it, st->xy});
+		if ((rail != nullptr && rail->facility == st->index.base()) ||
+				(road != _buried_roads.end() && road->second.facility == st->index.base())) return (*it - int(GetTileZ(st->xy))) * int(TILE_HEIGHT);
 	}
 	return 0;
 }
@@ -250,25 +261,19 @@ void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner)
 }
 
 /**
- * Build a ramp rising by one level, either from the ground or between two decks.
+ * Check, and on execution clear, the site of a ramp rising by one level.
  * @param flags Command flags.
  * @param tile Tile of the ramp.
- * @param type Rail type.
  * @param level Elevation of the upper end.
  * @param uphill Direction in which the ramp rises.
+ * @param[out] on_ground Whether the lower end stands on the surface, instead of joining another deck.
+ * @return Cost of the structure and of clearing its site, or an error.
  */
-CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, int16_t level, DiagDirection uphill)
+static CommandCost PrepareElevatedRampSite(DoCommandFlags flags, TileIndex tile, int level, DiagDirection uphill, bool &on_ground)
 {
-	const RailType rt = static_cast<RailType>(type);
-	const int max_level = std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
-	if (!Company::IsValidID(_current_company) || !ValParamRailType(rt) || !IsValidTile(tile) || !IsValidDiagDirection(uphill) ||
-			level < 1 || level > max_level) return CMD_ERROR;
-
 	const auto [slope, ground] = GetTileSlopeZ(tile);
-	const bool on_ground = ground == level - 1 && (slope == SLOPE_FLAT || slope == InclinedSlope(uphill));
-	const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(rt)->label);
-	const uint8_t bits = TrackToTrackBits(DiagDirToDiagTrack(uphill));
-	CommandCost cost(ExpensesType::Construction, RailBuildCost(rt) + ElevatedRailCost(tile, level));
+	on_ground = ground == level - 1 && (slope == SLOPE_FLAT || slope == InclinedSlope(uphill));
+	CommandCost cost(ExpensesType::Construction, ElevatedRailCost(tile, level));
 
 	if (on_ground) {
 		if (IsElevatedGroundRamp(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
@@ -284,8 +289,37 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 		if (site.Failed()) return site;
 		cost.AddCost(site.GetCost());
 	}
+	return cost;
+}
+
+/** Whether a ramp may be built with these basic parameters. */
+static bool IsValidElevatedRamp(TileIndex tile, int level, DiagDirection uphill)
+{
+	return Company::IsValidID(_current_company) && IsValidTile(tile) && IsValidDiagDirection(uphill) &&
+			level >= 1 && level <= std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
+}
+
+/**
+ * Build a railway ramp rising by one level, either from the ground or between two decks.
+ * @param flags Command flags.
+ * @param tile Tile of the ramp.
+ * @param type Rail type.
+ * @param level Elevation of the upper end.
+ * @param uphill Direction in which the ramp rises.
+ */
+CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, int16_t level, DiagDirection uphill)
+{
+	const RailType rt = static_cast<RailType>(type);
+	if (!ValParamRailType(rt) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
+
+	bool on_ground;
+	CommandCost cost = PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
+	if (cost.Failed()) return cost;
+	cost.AddCost(RailBuildCost(rt));
 
 	if (flags.Test(DoCommandFlag::Execute)) {
+		const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(rt)->label);
+		const uint8_t bits = TrackToTrackBits(DiagDirToDiagTrack(uphill));
 		if (on_ground) {
 			BuildObject(OBJECT_OWNED_LAND, tile, _current_company);
 			AddElevatedRailCell(level, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
@@ -296,7 +330,42 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 		}
 		NotifyBuriedTrackLayoutChange();
 		MarkAllViewportMapLandscapesDirty();
-		MarkTileDirtyByTile(tile, VMDF_NONE, level - ground);
+		MarkTileDirtyByTile(tile, VMDF_NONE, level - int(GetTileZ(tile)));
+	}
+	return cost;
+}
+
+/**
+ * Build a road ramp rising by one level, either from the ground or between two decks.
+ * @param flags Command flags.
+ * @param tile Tile of the ramp.
+ * @param type Road type.
+ * @param level Elevation of the upper end.
+ * @param uphill Direction in which the ramp rises.
+ */
+CommandCost CmdElevatedRoadRamp(DoCommandFlags flags, TileIndex tile, RoadType type, int16_t level, DiagDirection uphill)
+{
+	if (!ValParamRoadType(type) || RoadTypeIsTram(type) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
+
+	bool on_ground;
+	CommandCost cost = PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
+	if (cost.Failed()) return cost;
+	cost.AddCost(RoadBuildCost(type) * 2);
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		if (on_ground) {
+			/* The foot is a mouth like that of a tunnel, but it leads up to the deck. */
+			BuildObject(OBJECT_OWNED_LAND, tile, _current_company);
+			AddElevatedRailCell(level, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
+			_unfinished_road_portals.emplace(tile, static_cast<uint8_t>(type));
+		} else {
+			const int16_t low = level - 1;
+			AddElevatedRailCell(low, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
+			_buried_roads.emplace(std::make_pair(low, tile), BuriedRoad{tile, low, AxisToRoadBits(DiagDirToAxis(uphill)).base(),
+					static_cast<uint8_t>(_current_company.base()), static_cast<uint8_t>(type), uphill});
+		}
+		NotifyBuriedRoadLayoutChange();
+		MarkTileDirtyByTile(tile, VMDF_NONE, level - int(GetTileZ(tile)));
 	}
 	return cost;
 }

@@ -9,6 +9,7 @@
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
 #include "../core/pool_func.hpp"
+#include "../depot_base.h"
 #include "../economy_func.h"
 #include "../elevated_rail.h"
 #include "../engine_base.h"
@@ -17,6 +18,7 @@
 #include "../extraplanar_reservation.h"
 #include "../map_func.h"
 #include "../network/network.h"
+#include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
 #include "../order_base.h"
 #include "../order_func.h"
@@ -24,6 +26,8 @@
 #include "../rail.h"
 #include "../rail_cmd.h"
 #include "../rail_map.h"
+#include "../road.h"
+#include "../road_cmd.h"
 #include "../scope.h"
 #include "../settings_type.h"
 #include "../signal_func.h"
@@ -956,4 +960,150 @@ TEST_CASE_METHOD(ElevatedStationFixture, "ElevatedRail - E2E train calls at an e
 	CHECK(called);
 	CHECK(train->last_station_visited == dest->index);
 	CHECK(_underground_reservations.Claims().empty());
+}
+
+/** Adds two compatible road types. */
+class ElevatedRoadFixture : public ElevatedStationFixture {
+protected:
+	RoadType other_road;
+
+	ElevatedRoadFixture()
+	{
+		if (RoadStopClass::GetClassCount() == 0) RoadStopClass::Reset();
+		ResetRoadTypes();
+		other_road = AllocateRoadType(RoadTypeLabel{"TEST"}, RoadTramType::Road);
+		REQUIRE(other_road != INVALID_ROADTYPE);
+		for (const RoadType type : {ROADTYPE_ROAD, other_road}) {
+			const_cast<RoadTypeInfo *>(GetRoadTypeInfo(type))->powered_roadtypes = {ROADTYPE_ROAD, other_road};
+		}
+		company->avail_roadtypes = {ROADTYPE_ROAD, ROADTYPE_TRAM, other_road};
+		company->avail_railtypes = {RAILTYPE_RAIL, RAILTYPE_ELECTRIC};
+	}
+
+	~ElevatedRoadFixture()
+	{
+		_depot_pool.CleanPool();
+		_unfinished_road_portals.clear();
+		ResetRoadTypes();
+	}
+
+	CommandCost Lay(TileIndex start, TileIndex end, RoadBits bits, int16_t level, bool remove = false, DoCommandFlags flags = DoCommandFlag::Execute)
+	{
+		return CmdBuriedRoad(flags, end, start, ROADTYPE_ROAD, bits.base(), level, remove);
+	}
+
+	CommandCost Stop(TileIndex tile, int16_t level, uint8_t kind, DiagDirection dir, bool remove = false)
+	{
+		return CmdBuriedRoadStation(DoCommandFlag::Execute, tile, tile, level, kind, ROADTYPE_ROAD, to_underlying(RoadStopType::Bus), to_underlying(dir), remove,
+				ROADSTOP_CLASS_DFLT, 0, NEW_STATION);
+	}
+};
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRoad - decks with curves and junctions, ramps and headroom", "[elevated-road]")
+{
+	SetFlatMapHeight(1);
+	const TileIndex corner = TileXY(15, 10);
+	/* Level 1 is the ground itself, not a deck. */
+	CHECK(Lay(TileXY(10, 10), TileXY(14, 10), ROAD_X, 1).Failed());
+	REQUIRE(Lay(TileXY(10, 10), TileXY(14, 10), ROAD_X, 2).Succeeded());
+	REQUIRE(Lay(corner, corner, DiagDirToRoadBits(DiagDirection::NE) | DiagDirToRoadBits(DiagDirection::SE), 2).Succeeded());
+	REQUIRE(Lay(TileXY(15, 11), TileXY(15, 14), ROAD_Y, 2).Succeeded());
+	for (uint x = 10; x <= 15; ++x) CHECK(FindElevatedRailCell(2, TileXY(x, 10)) != nullptr);
+	CHECK(IsTileType(corner, TileType::Clear));
+
+	/* The curve grows into a crossroads and shrinks again. */
+	REQUIRE(Lay(corner, corner, ROAD_ALL, 2).Succeeded());
+	CHECK(FindBuriedRoadTile(2, corner)->second.bits == ROAD_ALL.base());
+	REQUIRE(Lay(corner, corner, DiagDirToRoadBits(DiagDirection::SW) | DiagDirToRoadBits(DiagDirection::NW), 2, true).Succeeded());
+	CHECK(FindElevatedRailCell(2, corner) != nullptr);
+
+	/* Rails can cross above or below but not on the same deck. */
+	CHECK(CmdBuriedTrack({}, TileXY(12, 11), TileXY(12, 9), RAILTYPE_RAIL, TRACK_Y, 2, false).Failed());
+	CHECK(CmdBuriedTrack({}, TileXY(12, 11), TileXY(12, 9), RAILTYPE_RAIL, TRACK_Y, 4, false).Succeeded());
+
+	/* A ramp to the next deck occupies its tile and leads to the higher level. */
+	REQUIRE(CmdElevatedRoadRamp(DoCommandFlag::Execute, TileXY(15, 15), ROADTYPE_ROAD, 3, DiagDirection::SE).Succeeded());
+	REQUIRE(Lay(TileXY(15, 16), TileXY(15, 18), ROAD_Y, 3).Succeeded());
+	const auto ramp = FindBuriedRoadTile(3, TileXY(15, 15));
+	REQUIRE(ramp != _buried_roads.end());
+	CHECK(ramp->second.level == 2);
+	CHECK(ramp->second.uphill == DiagDirection::SE);
+	CHECK(CmdElevatedRoadRamp(DoCommandFlag::Execute, TileXY(15, 15), ROADTYPE_ROAD, 3, DiagDirection::SE).Failed());
+	CHECK(CmdElevatedRoadRamp({}, TileXY(20, 20), ROADTYPE_TRAM, 3, DiagDirection::SE).Failed());
+
+	/* Clearing the deck takes decks and ramps along, and nothing at another level. */
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, TileXY(15, 18), TileXY(10, 10), 2, false).Succeeded());
+	CHECK(FindElevatedRailCell(2, corner) == nullptr);
+	CHECK(FindBuriedRoadTile(2, TileXY(15, 15)) == _buried_roads.end());
+	CHECK(FindBuriedRoadTile(3, TileXY(15, 17)) != _buried_roads.end());
+	REQUIRE(Lay(TileXY(15, 16), TileXY(15, 18), ROAD_Y, 3, true).Succeeded());
+	CHECK(_buried_roads.empty());
+	CHECK_FALSE(IsElevatedRailAbove(TileXY(15, 17)));
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRoad - stops, depots, conversion and bankruptcy", "[elevated-road]")
+{
+	SetFlatMapHeight(1);
+	REQUIRE(Lay(TileXY(10, 10), TileXY(20, 10), ROAD_X, 2).Succeeded());
+	REQUIRE(Lay(TileXY(10, 10), TileXY(20, 10), ROAD_X, 6).Succeeded());
+
+	REQUIRE(Stop(TileXY(12, 10), 2, 1, DiagDirection::NE).Succeeded());
+	REQUIRE(Stop(TileXY(14, 9), 2, 2, DiagDirection::SE).Succeeded());
+	CHECK(FindBuriedRoadTile(2, TileXY(12, 10))->second.facility != UINT16_MAX);
+	CHECK(FindElevatedRailCell(2, TileXY(14, 9)) != nullptr);
+	/* There is no room for a road right above the shelter. */
+	CHECK(Lay(TileXY(12, 10), TileXY(12, 10), ROAD_Y, 3).Failed());
+	CHECK(Lay(TileXY(17, 10), TileXY(17, 10), ROAD_Y, 4, false, {}).Succeeded());
+
+	REQUIRE(CmdBuildBuriedRoadDepot(DoCommandFlag::Execute, TileXY(16, 9), 2, ROADTYPE_ROAD, DiagDirection::SE).Succeeded());
+	REQUIRE(FindBuriedRoadDepot(TileXY(16, 9), 2) != nullptr);
+	CHECK(FindElevatedRailCell(2, TileXY(16, 9)) != nullptr);
+
+	/* Conversion of one deck leaves the other alone. */
+	REQUIRE(CmdConvertRoadAtLevel(DoCommandFlag::Execute, TileXY(20, 10), TileXY(10, 10), other_road, false, 2, true).Succeeded());
+	for (uint x = 10; x <= 20; ++x) {
+		CHECK(FindBuriedRoadTile(2, TileXY(x, 10))->second.roadtype == other_road);
+		CHECK(FindBuriedRoadTile(6, TileXY(x, 10))->second.roadtype == ROADTYPE_ROAD);
+	}
+
+	/* Save games keep the records; the loader rebuilds the rest without changing the road. */
+	const auto roads = _buried_roads.size();
+	RebuildBuriedRoadFacilities();
+	CHECK(_buried_roads.size() == roads);
+	CHECK(FindBuriedRoadTile(2, TileXY(12, 10))->second.facility != UINT16_MAX);
+
+	REQUIRE(CmdRemoveBuriedRoadDepot(DoCommandFlag::Execute, TileXY(16, 9), 2, false).Succeeded());
+	CHECK(FindElevatedRailCell(2, TileXY(16, 9)) == nullptr);
+	REQUIRE(Stop(TileXY(14, 9), 2, 2, DiagDirection::SE, true).Succeeded());
+
+	/* The decks go with the company. */
+	ChangeOwnerOfBuriedRoads(_current_company, INVALID_OWNER);
+	ChangeOwnerOfElevatedRail(_current_company, INVALID_OWNER);
+	CHECK(_buried_roads.empty());
+	CHECK_FALSE(IsElevatedRailAbove(TileXY(12, 10)));
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRail - depots, conversion and clearing on a deck", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const TileIndex depot = TileXY(9, 10);
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(20, 10), TileXY(10, 10), RAILTYPE_RAIL, TRACK_X, 2, false).Succeeded());
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(20, 10), TileXY(10, 10), RAILTYPE_RAIL, TRACK_X, 5, false).Succeeded());
+	REQUIRE(CmdBuildBuriedRailDepot(DoCommandFlag::Execute, depot, 2, RAILTYPE_RAIL, DiagDirection::SW).Succeeded());
+	CHECK(FindElevatedRailCell(2, depot) != nullptr);
+	CHECK(Depot::GetNumItems() == 1);
+
+	REQUIRE(CmdConvertBuriedRail(DoCommandFlag::Execute, TileXY(20, 10), depot, RAILTYPE_ELECTRIC, 2, INVALID_TRACK, false, true).Succeeded());
+	const uint32_t electric = FlattenNewGRFLabel(GetRailTypeInfo(RAILTYPE_ELECTRIC)->label);
+	for (uint x = 10; x <= 20; ++x) {
+		CHECK(GetExtraplanarRailPieceExact(2, TileXY(x, 10))->label == electric);
+		CHECK(GetExtraplanarRailPieceExact(5, TileXY(x, 10))->label != electric);
+	}
+
+	REQUIRE(CmdRemoveBuriedRailDepot(DoCommandFlag::Execute, depot, 2, false).Succeeded());
+	CHECK(FindElevatedRailCell(2, depot) == nullptr);
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, TileXY(20, 10), TileXY(10, 10), 2, false).Succeeded());
+	CHECK(GetExtraplanarRailPieceExact(2, TileXY(15, 10)) == nullptr);
+	CHECK(GetExtraplanarRailPieceExact(5, TileXY(15, 10)) != nullptr);
+	CHECK(FindElevatedRailCell(5, TileXY(15, 10)) != nullptr);
 }

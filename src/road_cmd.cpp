@@ -3250,9 +3250,10 @@ static void ConvertRoadTypeOwner(TileIndex tile, uint num_pieces, Owner owner, R
  * @param to_type new roadtype to convert to.
  * @param diagonal Whether a diagonal or orthogonal area is to be converted.
  * @param level The selected cut plane, or INT16_MIN in the ground view.
+ * @param elevated Whether to convert only the decks above the ground at this level.
  * @return the cost of this operation or an error
  */
-static CommandCost ConvertRoadArea(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal, int16_t level)
+static CommandCost ConvertRoadArea(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal, int16_t level, bool elevated = false)
 {
 	TileIndex area_end = tile;
 
@@ -3270,9 +3271,11 @@ static CommandCost ConvertRoadArea(DoCommandFlags flags, TileIndex tile, TileInd
 
 	OrthogonalOrDiagonalTileIterator iter(area_start, area_end, diagonal);
 	for (; (tile = *iter) != INVALID_TILE; ++iter) {
-		const bool surface = IsSurfaceTileVisibleAtLevel(tile, level);
+		const auto *deck = elevated ? FindElevatedRailCell(level, tile) : nullptr;
+		if (elevated && deck == nullptr) continue;
+		const bool surface = deck != nullptr ? FindElevatedRoadRamp(tile) == deck : IsSurfaceTileVisibleAtLevel(tile, level);
 		if (!surface || _unfinished_road_portals.contains(tile)) {
-			const auto ret = ConvertUndergroundRoadType(flags, tile, surface ? INT16_MIN : level, to_type);
+			const auto ret = ConvertUndergroundRoadType(flags, tile, surface ? INT16_MIN : deck != nullptr ? deck->level : level, to_type);
 			if (ret.has_value()) {
 				if (ret->Failed()) {
 					error = *ret;
@@ -3506,10 +3509,10 @@ CommandCost CmdConvertRoad(DoCommandFlags flags, TileIndex tile, TileIndex start
 	return ConvertRoadArea(flags, tile, start, to_type, diagonal, INT16_MIN);
 }
 
-CommandCost CmdConvertRoadAtLevel(DoCommandFlags flags, TileIndex tile, TileIndex start, RoadType to_type, bool diagonal, int16_t level)
+CommandCost CmdConvertRoadAtLevel(DoCommandFlags flags, TileIndex tile, TileIndex start, RoadType to_type, bool diagonal, int16_t level, bool elevated)
 {
 	if (level < -16 || level > _settings_game.construction.map_height_limit || !IsValidTile(start) || !IsValidTile(tile)) return CMD_ERROR;
-	return ConvertRoadArea(flags, tile, start, to_type, diagonal, level);
+	return ConvertRoadArea(flags, tile, start, to_type, diagonal, level, elevated);
 }
 
 /** TileTypeProcs definitions for TileType::Road tiles. */

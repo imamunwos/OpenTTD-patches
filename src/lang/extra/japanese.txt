@@ -197,9 +197,9 @@ STR_INTRO_TOOLTIP_NEWGRF_SETTINGS                               :{BLACK}NewGRF�
 STR_INTRO_TOOLTIP_AI_SETTINGS                                   :{BLACK}AI設定を表示
 STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}ゲームスクリプト設定を表示
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
-STR_ERROR_ELEVATED_RAIL_OBSTRUCTED :この上に高架線路は建設できません
-STR_ERROR_ELEVATED_RAIL_TOO_LOW :高架線路の高さが足りません
-STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :高架線路が邪魔です
+STR_ERROR_ELEVATED_RAIL_OBSTRUCTED :この上に高架は建設できません
+STR_ERROR_ELEVATED_RAIL_TOO_LOW :高架の高さが足りません
+STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :高架が邪魔です
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}ここにスロープを建設できません...
-STR_ELEVATED_RAIL_MIXED_TRACK :高架線路は、選んだ高さより低い土地の上にだけ敷けます
-STR_ELEVATED_RAIL_TOOLTIP :{BLACK}高架の建設を切り替えます。線路は選んだ高さの柱の上に敷かれ、トンネルのボタンでその高さまで上がるスロープを建設します。
+STR_ELEVATED_RAIL_MIXED_TRACK :高架の線路や道路は、選んだ高さより低い土地の上にだけ敷けます
+STR_ELEVATED_RAIL_TOOLTIP :{BLACK}高架の建設を切り替えます。線路や道路は選んだ高さの柱の上に敷かれ、トンネルのボタンでその高さまで上がるスロープを建設します。

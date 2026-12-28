@@ -1705,6 +1705,8 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 				}
 				/* A ramp between two decks is stored at its lower end. */
 				z = voxel.infra->level;
+				/* The deck of a road carries no rails: there are no level crossings above the ground. */
+				if (voxel.infra->IsElevated() && !_buried_tracks.contains({z, t})) return CommandCost(remove ? STR_ERROR_THERE_IS_NO_RAILROAD_TRACK : STR_ERROR_UNDERGROUND_NO_CROSSING);
 				if (remove && IsElevatedGroundRamp(t) && voxel.infra->IsBridgeHead()) {
 					/* The foot of the ramp stands on the surface and goes with that tile. */
 					auto removal = CheckElevatedRampRemoval(t);
@@ -1813,19 +1815,19 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 	return cost;
 }
 
-static CommandCost ConvertRailArea(DoCommandFlags flags, TileIndex end, TileIndex start, RailType to_type, bool diagonal, int16_t level);
-static CommandCost ConvertRailStretch(DoCommandFlags flags, TileIndex end, TileIndex start, Track track, RailType to_type, int16_t level);
+static CommandCost ConvertRailArea(DoCommandFlags flags, TileIndex end, TileIndex start, RailType to_type, bool diagonal, int16_t level, bool elevated = false);
+static CommandCost ConvertRailStretch(DoCommandFlags flags, TileIndex end, TileIndex start, Track track, RailType to_type, int16_t level, bool elevated = false);
 
 /** Resolve the selection independently for each tile, including exposed mouths. */
-CommandCost CmdConvertBuriedRail(DoCommandFlags flags, TileIndex end, TileIndex start, uint8_t type, int16_t level, Track track, bool diagonal)
+CommandCost CmdConvertBuriedRail(DoCommandFlags flags, TileIndex end, TileIndex start, uint8_t type, int16_t level, Track track, bool diagonal, bool elevated)
 {
 	const int max_level = std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
 	if (!IsValidTile(start) || !IsValidTile(end) || !Company::IsValidID(_current_company) ||
 			level < -16 || level > max_level) return CMD_ERROR;
 	const auto rt = static_cast<RailType>(type);
-	if (track == INVALID_TRACK) return ConvertRailArea(flags, end, start, rt, diagonal, level);
+	if (track == INVALID_TRACK) return ConvertRailArea(flags, end, start, rt, diagonal, level, elevated);
 	if (!IsValidTrack(track)) return CMD_ERROR;
-	return ConvertRailStretch(flags, end, start, track, rt, level);
+	return ConvertRailStretch(flags, end, start, track, rt, level, elevated);
 }
 
 CommandCost CmdBuildRailroadTrack(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, BuildRailTrackFlags build_flags, bool fail_on_obstacle)
@@ -3211,15 +3213,17 @@ static CommandCost CheckBuriedRailConversionOccupancy(TileIndex tile, int floor,
 }
 
 /** Handle a layered piece, or remap a native span's selected interior to its mouth. */
-static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flags, TileIndex &tile, Track &track, RailType to_type, int16_t level)
+static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flags, TileIndex &tile, Track &track, RailType to_type, int16_t level, bool elevated)
 {
-	const bool surface = IsSurfaceTileVisibleAtLevel(tile, level);
+	const CommandCost no_track(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
+	const auto *deck = elevated ? FindElevatedRailCell(level, tile) : nullptr;
+	if (elevated && deck == nullptr) return no_track;
+	const bool surface = !elevated && IsSurfaceTileVisibleAtLevel(tile, level);
 	const auto mouth = surface ? _unfinished_portals.find(tile) : _unfinished_portals.end();
 	if (surface && mouth == _unfinished_portals.end()) return std::nullopt;
-	const int floor = surface ? GetTileZ(tile) : GetUndergroundGround(level, tile).second;
-	auto buried = surface ? _buried_tracks.find({floor, tile}) : FindBuriedTile(floor, tile);
+	const int floor = deck != nullptr ? deck->level : surface ? GetTileZ(tile) : GetUndergroundGround(level, tile).second;
+	auto buried = surface || elevated ? _buried_tracks.find({floor, tile}) : FindBuriedTile(floor, tile);
 	BuriedTrack *rail = buried == _buried_tracks.end() ? nullptr : &buried->second;
-	const CommandCost no_track(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
 	TrackBits bits;
 	if (surface) {
 		if (!IsTileType(tile, TileType::Object) || !IsObjectType(tile, OBJECT_OWNED_LAND)) return CMD_ERROR;
@@ -3251,6 +3255,10 @@ static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flag
 	if (auto ret = CheckOwnership(owner, tile); ret.Failed()) return ret;
 	const int physical_floor = surface ? floor : rail->level;
 	if (auto ret = CheckBuriedRailConversionOccupancy(tile, physical_floor, bits); ret.Failed()) return ret;
+	if (deck != nullptr && deck->IsBridgeHead()) {
+		/* The foot of a ramp is stored at its upper end, but trains also book its lower end. */
+		if (auto ret = CheckBuriedRailConversionOccupancy(tile, physical_floor - 1, bits); ret.Failed()) return ret;
+	}
 	if (surface) {
 		for (const Train *part : VehiclesOnTile<VehicleType::Train>(tile)) {
 			if (TileVirtXY(part->x_pos, part->y_pos) == tile && part->z_pos == floor * int(TILE_HEIGHT)) {
@@ -3262,7 +3270,8 @@ static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flag
 		const auto label = FlattenNewGRFLabel(GetRailTypeInfo(to_type)->label);
 		if (surface) mouth->second = label;
 		if (rail != nullptr) rail->label = label;
-		MarkTileDirtyByTile(tile, VMDF_NOT_MAP_MODE, 0, physical_floor);
+		if (elevated) MarkTileDirtyByTile(tile, VMDF_NONE, physical_floor - int(GetTileZ(tile)));
+		else MarkTileDirtyByTile(tile, VMDF_NOT_MAP_MODE, 0, physical_floor);
 	}
 	return CommandCost(ExpensesType::Construction, CountBits(bits) * RailConvertCost(from_type, to_type));
 }
@@ -3312,9 +3321,10 @@ static void ConvertLaidRailMirrors(const std::vector<BuriedTrack *> &mirrors, Ra
  * @param totype new railtype to convert to.
  * @param diagonal build diagonally or not.
  * @param level The selected cut plane, or INT16_MIN in the ground view.
+ * @param elevated Whether to convert only the decks above the ground at this level.
  * @return the cost of this operation or an error
  */
-static CommandCost ConvertRailArea(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal, int16_t level)
+static CommandCost ConvertRailArea(DoCommandFlags flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal, int16_t level, bool elevated)
 {
 	TileIndex area_end = tile;
 
@@ -3332,7 +3342,7 @@ static CommandCost ConvertRailArea(DoCommandFlags flags, TileIndex tile, TileInd
 	OrthogonalOrDiagonalTileIterator iter(area_start, area_end, diagonal);
 	for (; (tile = *iter) != INVALID_TILE; ++iter) {
 		Track any_track = INVALID_TRACK;
-		if (const auto ret = ConvertSelectedLayeredRail(flags, tile, any_track, totype, level); ret.has_value()) {
+		if (const auto ret = ConvertSelectedLayeredRail(flags, tile, any_track, totype, level, elevated); ret.has_value()) {
 			if (ret->Succeeded()) {
 				found_convertible_track = changed_layered_rail = true;
 				cost.AddCost(ret->GetCost());
@@ -3625,9 +3635,10 @@ CommandCost CmdConvertRail(DoCommandFlags flags, TileIndex tile, TileIndex area_
  * @param start_track track-orientation, valid values: 0-5 (Track enum)
  * @param totype railroad type normal/maglev (0 = normal, 1 = mono, 2 = maglev)
  * @param level The selected cut plane, or INT16_MIN in the ground view.
+ * @param elevated Whether to convert only the decks above the ground at this level.
  * @return the cost of this operation or an error
  */
-static CommandCost ConvertRailStretch(DoCommandFlags flags, TileIndex end_tile, TileIndex cursor, Track start_track, RailType totype, int16_t level)
+static CommandCost ConvertRailStretch(DoCommandFlags flags, TileIndex end_tile, TileIndex cursor, Track start_track, RailType totype, int16_t level, bool elevated)
 {
 	if (!ValParamRailType(totype) || !IsValidTrack(start_track)) return CMD_ERROR;
 	if (cursor >= Map::Size()) return CMD_ERROR;
@@ -3658,7 +3669,7 @@ static CommandCost ConvertRailStretch(DoCommandFlags flags, TileIndex end_tile, 
 	do {
 		TileIndex tile = cursor;
 		Track track = TrackdirToTrack(trackdir);
-		if (const auto converted = ConvertSelectedLayeredRail(flags, tile, track, totype, level); converted.has_value()) {
+		if (const auto converted = ConvertSelectedLayeredRail(flags, tile, track, totype, level, elevated); converted.has_value()) {
 			if (converted->Succeeded()) {
 				found_convertible_track = changed_layered_rail = true;
 				cost.AddCost(converted->GetCost());
@@ -5855,6 +5866,24 @@ void DrawBuriedSignals(const TileInfo *ti, const BuriedTrack &track, TrackBits p
 	}
 }
 
+/**
+ * Draw the building of a layered depot, without the track leading into it.
+ * @return Whether that track is visible from the viewer's side.
+ */
+bool DrawBuriedRailDepot(const TileInfo *ti, const BuriedTrack &track, const RailTypeInfo *rti)
+{
+	/* Use the physical door and owner, never the tile type or company of
+	 * the surface at the workshop's coordinates. */
+	if (track.depot_facing >= DiagDirection::End) return false;
+	const auto dir = track.depot_facing;
+	const bool invisible = IsInvisibilitySet(TransparencyOption::Buildings);
+	const auto &layout = invisible ? _depot_invisible_gfx_table[dir] : _depot_gfx_table[dir];
+	const int sprite = GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Depot);
+	const int relocation = sprite != 0 ? sprite - SPR_RAIL_DEPOT_SE_1 : rti->GetRailtypeSpriteOffset();
+	DrawRailTileSeq(ti, &layout, TransparencyOption::Buildings, relocation, 0, GetCompanyPalette(static_cast<Owner>(track.owner)));
+	return layout.ground.sprite != SPR_FLAT_GRASS_TILE;
+}
+
 void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 {
 	if (pieces == TRACK_BIT_NONE) return;
@@ -5870,17 +5899,8 @@ void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 	if (track.depot != UINT16_MAX) {
 		const auto *workshop = Depot::GetIfValid(DepotID{track.depot});
 		if (workshop == nullptr) return;
-		/* Use the physical door and owner, never the tile type or company of
-		 * the surface above the workshop. */
-		if (track.depot_facing >= DiagDirection::End) return;
-		const auto dir = track.depot_facing;
-		const bool invisible = IsInvisibilitySet(TransparencyOption::Buildings);
-		const auto &layout = invisible ? _depot_invisible_gfx_table[dir] : _depot_gfx_table[dir];
-		const int sprite = GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Depot);
-		const int relocation = sprite != 0 ? sprite - SPR_RAIL_DEPOT_SE_1 : rti->GetRailtypeSpriteOffset();
-		DrawRailTileSeq(ti, &layout, TransparencyOption::Buildings, relocation, 0, GetCompanyPalette(static_cast<Owner>(track.owner)));
+		if (!DrawBuriedRailDepot(ti, track, rti)) return;
 		/* On the open side use the regular underground track and PBS overlay. */
-		if (layout.ground.sprite == SPR_FLAT_GRASS_TILE) return;
 		depot = true;
 	} else if (track.facility != UINT16_MAX) {
 		if (auto *st = BaseStation::GetIfValid(StationID{track.facility})) {

@@ -45,6 +45,7 @@
 #include "terraform_cmd.h"
 #include "underground_rail.h"
 #include "underground_road.h"
+#include "elevated_rail.h"
 #include "tunnelbridge_cmd.h"
 #include "dropdown_common_type.h"
 #include "dropdown_func.h"
@@ -278,6 +279,17 @@ bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_t
 			if (_underground_rail_view) {
 				bool buried = false, surface = false, confirm = false;
 				for (OrthogonalOrDiagonalTileIterator it(start_tile, end_tile, _ctrl_pressed); *it != INVALID_TILE; ++it) {
+					if (_elevated_rail_mode) {
+						/* Only the decks at this height are selected, never what stands below them. */
+						if (int(GetTileMaxZ(*it)) > _rail_slice_level) { surface = true; continue; }
+						buried = true;
+						const auto *deck = FindElevatedRailCell(_rail_slice_level, *it);
+						if (deck == nullptr) continue;
+						const auto rail = _buried_tracks.find({deck->level, *it});
+						const auto road = _buried_roads.find({deck->level, *it});
+						if ((rail != _buried_tracks.end() && rail->second.HasFacility()) || (road != _buried_roads.end() && road->second.HasFacility())) confirm = true;
+						continue;
+					}
 					if (int(GetTileMaxZ(*it)) <= _rail_slice_level) { surface = true; continue; }
 					buried = true;
 					const auto rail = FindBuriedTile(GetUndergroundGround(_rail_slice_level, *it).second, *it);

@@ -49,6 +49,7 @@
 #include "rail_gui.h"
 #include "underground_road.h"
 #include "underground_road_cmd.h"
+#include "elevated_rail.h"
 #include "underground_rail.h"
 #include "newgrf_station.h"
 #include "core/backup_type.hpp"
@@ -223,6 +224,56 @@ void ConnectRoadToStructure(TileIndex tile, DiagDirection direction)
 		if (GetRoadBits(tile, GetRoadTramType(_cur_roadtype)).Any()) {
 			Command<Commands::BuildRoad>::Post(tile, DiagDirToRoadBits(ReverseDiagDir(direction)), _cur_roadtype, {}, TownID::Invalid(), BuildRoadFlags::None);
 		}
+	}
+}
+
+/**
+ * If required, connects a new structure on a deck or underground to a road at the same level by building the missing road bit.
+ * @param tile Tile containing the structure to connect.
+ * @param direction Direction to check.
+ * @param level Level of the boundary between the two tiles.
+ */
+static void ConnectRoadToLayeredStructure(TileIndex tile, DiagDirection direction, int16_t level)
+{
+	const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(direction));
+	if (!IsValidTile(next)) return;
+	const RoadBits towards = DiagDirToRoadBits(ReverseDiagDir(direction));
+	const auto it = _buried_roads.find({level, next});
+	if (it == _buried_roads.end() || it->second.HasFacility() || it->second.uphill != DiagDirection::Invalid ||
+			static_cast<Owner>(it->second.owner) != _current_company || static_cast<RoadBits>(it->second.bits).Any(towards)) return;
+	Command<Commands::BuriedRoad>::Post(next, next, it->second.roadtype, towards.base(), level, false, DisallowedRoadDirections{});
+}
+
+/** Command callback for building a road depot on a deck or underground. */
+void CcBuriedRoadDepot(const CommandCost &result, TileIndex tile, int16_t level, [[maybe_unused]] RoadType rt, DiagDirection dir)
+{
+	CcPlaySound_CONSTRUCTION_OTHER(result, tile);
+	if (result.Succeeded()) ConnectRoadToLayeredStructure(tile, dir, level);
+}
+
+/** Command callback for building a road stop on a deck or underground. */
+void CcBuriedRoadStop(const CommandCost &result, TileIndex end, TileIndex start, int16_t level, uint8_t kind, [[maybe_unused]] uint8_t type,
+		[[maybe_unused]] uint8_t stop_type, uint8_t direction, bool remove, [[maybe_unused]] RoadStopClassID spec_class, [[maybe_unused]] uint16_t spec_index, [[maybe_unused]] StationID join)
+{
+	CcPlaySound_CONSTRUCTION_OTHER(result, end);
+	if (result.Failed() || remove) return;
+	const DiagDirection dir = static_cast<DiagDirection>(direction);
+	for (TileIndex tile : TileArea(start, end)) {
+		ConnectRoadToLayeredStructure(tile, dir, level);
+		if (kind == 1) ConnectRoadToLayeredStructure(tile, ReverseDiagDir(dir), level);
+	}
+}
+
+/** Command callback for building a ramp of an elevated road. */
+void CcElevatedRoadRamp(const CommandCost &result, TileIndex tile, [[maybe_unused]] RoadType rt, int16_t level, DiagDirection uphill)
+{
+	CcPlaySound_CONSTRUCTION_OTHER(result, tile);
+	if (result.Failed()) return;
+	ConnectRoadToLayeredStructure(tile, uphill, level);
+	if (FindElevatedRoadRamp(tile) != nullptr && GetRoadPortalLevel(tile) == level) {
+		ConnectRoadToStructure(tile, ReverseDiagDir(uphill));
+	} else {
+		ConnectRoadToLayeredStructure(tile, ReverseDiagDir(uphill), level - 1);
 	}
 }
 
@@ -461,6 +512,29 @@ static bool RoadToolbar_CtrlChanged(Window *w)
 	return false;
 }
 
+/**
+ * Choose the direction in which a new elevated road ramp rises.
+ * The ramp follows the terrain or adjoining road; in open space it rises towards the edge nearest to the cursor.
+ */
+static DiagDirection GetElevatedRoadRampDirection(TileIndex tile)
+{
+	return ChooseElevatedRampDirection(tile, [&](DiagDirection dir, int level) {
+		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+		if (!IsValidTile(next)) return false;
+		const RoadBits towards = DiagDirToRoadBits(ReverseDiagDir(dir));
+		if (const auto *cell = FindElevatedRailCell(level, next); cell != nullptr) {
+			const auto road = _buried_roads.find({cell->level, next});
+			if (road == _buried_roads.end()) return false;
+			/* The missing half of a dead end is laid together with the ramp. */
+			const RoadBits bits = static_cast<RoadBits>(road->second.bits);
+			return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
+		}
+		if (!IsNormalRoadTile(next) || int(GetTileMaxZ(next)) != level) return false;
+		const RoadBits bits = GetRoadBits(next, RoadTramType::Road);
+		return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
+	});
+}
+
 /** Road toolbar window handler. */
 struct BuildRoadToolbarWindow : Window {
 	RoadType roadtype = INVALID_ROADTYPE; ///< Road type to build.
@@ -529,6 +603,8 @@ struct BuildRoadToolbarWindow : Window {
 			WID_ROT_BUILD_WAYPOINT,
 			WID_ROT_BUS_STATION,
 			WID_ROT_TRUCK_STATION);
+		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_ROT_BUILD_BRIDGE, WID_ROT_BUILD_WAYPOINT);
+		else this->SetWidgetDisabledState(WID_ROT_BUILD_BRIDGE, false);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildBusStation, TransportType::Road);
 			CloseWindowById(WindowClass::BuildTruckStation, TransportType::Road);
@@ -793,10 +869,16 @@ struct BuildRoadToolbarWindow : Window {
 		return !_underground_rail_view && _settings_client.gui.allow_legacy_rail_tunnels && !_ctrl_pressed;
 	}
 
-	/** 1 exposed surface, 0 buried, -1 mixed; mirrors ClassifyUndergroundRailDrag. */
+	/** 1 exposed surface, 0 buried or elevated, -1 mixed; mirrors ClassifyUndergroundRailDrag. */
 	int ClassifyUndergroundRoadArea(TileIndex start, TileIndex end) const
 	{
 		if (!IsValidTile(start)) return -1;
+		if (_elevated_rail_mode) {
+			for (TileIndex tile : TileArea(start, end)) {
+				if (!IsValidTile(tile) || (int(GetTileMaxZ(tile)) >= _rail_slice_level && FindElevatedRailCell(_rail_slice_level, tile) == nullptr)) return -1;
+			}
+			return 0;
+		}
 		const bool exposed = GetTileMaxZ(start) <= _rail_slice_level;
 		for (TileIndex tile : TileArea(start, end)) {
 			if (!IsValidTile(tile) || (GetTileMaxZ(tile) <= _rail_slice_level) != exposed) return -1;
@@ -823,7 +905,7 @@ struct BuildRoadToolbarWindow : Window {
 		auto place = [=](bool test, StationID join) {
 			if (test) return BuriedStopCommand::Do(CommandFlagsToDCFlags(GetCommandFlags<Commands::BuriedRoadStation>()),
 					end, start, level, kind, roadtype, type, dir, false, cls, spec, join).Succeeded();
-			return BuriedStopCommand::Post(error, end, start, level, kind, roadtype, type, dir, false, cls, spec, join);
+			return BuriedStopCommand::Post(error, CommandCallback::BuriedRoadStop, end, start, level, kind, roadtype, type, dir, false, cls, spec, join);
 		};
 		ShowSelectStationIfNeeded(TileArea(start, end), std::move(place), level);
 	}
@@ -857,8 +939,8 @@ struct BuildRoadToolbarWindow : Window {
 				break;
 
 			case WID_ROT_DEPOT:
-				if (_underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level) {
-					Command<Commands::BuildBuriedRoadDepot>::Post(GetRoadTypeInfo(this->roadtype)->strings.err_depot, CommandCallback::PlaySound_CONSTRUCTION_OTHER,
+				if (IsLayeredRailSelectionTile(tile)) {
+					Command<Commands::BuildBuriedRoadDepot>::Post(GetRoadTypeInfo(this->roadtype)->strings.err_depot, CommandCallback::BuriedRoadDepot,
 							tile, int16_t(_rail_slice_level), _cur_roadtype, _road_depot_orientation);
 				} else {
 					Command<Commands::BuildRoadDepot>::Post(GetRoadTypeInfo(this->roadtype)->strings.err_depot, CommandCallback::RoadDepot,
@@ -883,7 +965,10 @@ struct BuildRoadToolbarWindow : Window {
 				break;
 
 			case WID_ROT_BUILD_TUNNEL:
-				if (this->UseLegacyTunnelPlacement()) {
+				if (_elevated_rail_mode) {
+					Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
+							tile, _cur_roadtype, int16_t(_rail_slice_level), GetElevatedRoadRampDirection(tile));
+				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRoadTunnel,
 							tile, TransportType::Road, _cur_roadtype);
 				} else {
@@ -986,7 +1071,7 @@ struct BuildRoadToolbarWindow : Window {
 				case DDSP_PLACE_AUTOROAD: {
 					/* A drag that ends on a road portal means "connect the surface road to
 					 * the mouth". The mouth keeps its own tile; the road stops in front of it. */
-					if (start_tile != end_tile && _unfinished_road_portals.contains(end_tile) &&
+					if (!_elevated_rail_mode && start_tile != end_tile && _unfinished_road_portals.contains(end_tile) &&
 							!_unfinished_road_portals.contains(start_tile) && (!_underground_rail_view || GetTileMaxZ(start_tile) <= _rail_slice_level)) {
 						const DiagDirection back = DiagdirBetweenTiles(end_tile, start_tile);
 						if (back != DiagDirection::Invalid) end_tile = TileAddByDiagDir(end_tile, back);
@@ -994,7 +1079,7 @@ struct BuildRoadToolbarWindow : Window {
 					if (_underground_rail_view) {
 						const int terrain = this->ClassifyUndergroundRoadArea(start_tile, end_tile);
 						if (terrain < 0) {
-							ShowErrorMessage(GetEncodedString(STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
+							ShowErrorMessage(GetEncodedString(_elevated_rail_mode ? STR_ELEVATED_RAIL_MIXED_TRACK : STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
 							break;
 						}
 						if (terrain == 0) {
@@ -1061,7 +1146,7 @@ struct BuildRoadToolbarWindow : Window {
 					if (_underground_rail_view) {
 						const int terrain = this->ClassifyUndergroundRoadArea(start_tile, end_tile);
 						if (terrain < 0) {
-							ShowErrorMessage(GetEncodedString(STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
+							ShowErrorMessage(GetEncodedString(_elevated_rail_mode ? STR_ELEVATED_RAIL_MIXED_TRACK : STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
 							break;
 						}
 						if (terrain == 0) {
@@ -1100,7 +1185,7 @@ struct BuildRoadToolbarWindow : Window {
 					if (_underground_rail_view) {
 						const int terrain = this->ClassifyUndergroundRoadArea(start_tile, end_tile);
 						if (terrain < 0) {
-							ShowErrorMessage(GetEncodedString(STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
+							ShowErrorMessage(GetEncodedString(_elevated_rail_mode ? STR_ELEVATED_RAIL_MIXED_TRACK : STR_UNDERGROUND_MIXED_ROAD), {}, WarningLevel::Error);
 							break;
 						}
 						if (terrain == 0) {
@@ -1125,7 +1210,7 @@ struct BuildRoadToolbarWindow : Window {
 				case DDSP_CONVERT_ROAD: {
 					const StringID error = GetRoadTypeInfo(this->roadtype)->strings.err_convert_road;
 					if (_underground_rail_view) {
-						Command<Commands::ConvertRoadAtLevel>::Post(error, CommandCallback::PlaySound_CONSTRUCTION_OTHER, end_tile, start_tile, _cur_roadtype, _ctrl_pressed, int16_t(_rail_slice_level));
+						Command<Commands::ConvertRoadAtLevel>::Post(error, CommandCallback::PlaySound_CONSTRUCTION_OTHER, end_tile, start_tile, _cur_roadtype, _ctrl_pressed, int16_t(_rail_slice_level), _elevated_rail_mode);
 					} else {
 						Command<Commands::ConvertRoad>::Post(error, CommandCallback::PlaySound_CONSTRUCTION_OTHER, end_tile, start_tile, _cur_roadtype, _ctrl_pressed);
 					}
@@ -1141,7 +1226,9 @@ struct BuildRoadToolbarWindow : Window {
 			Command<Commands::BuildTunnel>::Do(DoCommandFlag::Auto, tile, TransportType::Road, _cur_roadtype);
 			VpSetPresizeRange(tile, _build_tunnel_endtile == INVALID_TILE ? tile : _build_tunnel_endtile);
 		} else {
-			const bool valid = Command<Commands::RoadUndergroundPortal>::Do(DoCommandFlag::Auto, tile, static_cast<uint8_t>(_cur_roadtype),
+			const bool valid = _elevated_rail_mode ?
+					Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(_rail_slice_level), GetElevatedRoadRampDirection(tile)).Succeeded() :
+					Command<Commands::RoadUndergroundPortal>::Do(DoCommandFlag::Auto, tile, static_cast<uint8_t>(_cur_roadtype),
 					static_cast<int16_t>(_underground_rail_view ? _rail_slice_level : INT16_MIN)).Succeeded();
 			/* A hover preview belongs to the placement tool, not to an error window. */
 			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
@@ -1350,6 +1437,10 @@ void CcBuildRoadUndergroundPortal(const CommandCost &result, TileIndex tile, [[m
 	const int height = level == INT16_MIN ? int(GetTileZ(tile)) : int(level);
 	SetUndergroundRailView(true, std::clamp(height, -16, int(_settings_game.construction.map_height_limit)));
 	ShowUndergroundView(true);
+	if (const DiagDirection inward = GetRoadPortalDirection(tile); inward != DiagDirection::Invalid) {
+		ConnectRoadToStructure(tile, ReverseDiagDir(inward));
+		ConnectRoadToLayeredStructure(tile, inward, GetRoadPortalLevel(tile));
+	}
 }
 
 /**

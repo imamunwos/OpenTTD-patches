@@ -3954,11 +3954,17 @@ void DrawBridgeMiddle(const TileInfo *ti)
 static constexpr BridgeType ELEVATED_RAIL_BRIDGE_TYPE = 1;
 
 /** Draw the pillars below an elevated deck down to the terrain. */
-static void DrawElevatedRailPillars(const TileInfo *ti, const RailTypeInfo *rti, Axis axis, int z)
+static void DrawElevatedPillars(const TileInfo *ti, uint8_t bridge_offset, Axis axis, int z)
 {
-	const PalSpriteID *psid = &GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_MIDDLE_ODD)[rti->bridge_offset];
+	const PalSpriteID *psid = &GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_MIDDLE_ODD)[bridge_offset];
 	if (axis != Axis::X) psid += 4;
 	DrawBridgePillars(psid[2], ti, axis, true, ti->x + (axis == Axis::X ? 0 : 12), ti->y + (axis == Axis::X ? 12 : 0), z - BRIDGE_Z_START);
+}
+
+/** Separate a deck from whatever stands below it. */
+static void SeparateElevatedDeck(const TileInfo *ti, int z)
+{
+	AddSortableSpriteToDraw(SPR_EMPTY_BOUNDING_BOX, PAL_NONE, ti->x, ti->y, z - TILE_HEIGHT + BB_Z_SEPARATOR, {{}, {TILE_SIZE, TILE_SIZE, 1}, {}});
 }
 
 /** Draw a level elevated tile: a bridge deck for a single straight track, a plain slab for stations and everything else. */
@@ -3972,8 +3978,7 @@ static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, Tr
 			rti->base_sprites.single_s, rti->base_sprites.single_w, rti->base_sprites.single_e};
 	static constexpr uint overlay_offsets[] = {RTO_X, RTO_Y, RTO_N, RTO_S, RTO_W, RTO_E};
 
-	/* Separate the deck from whatever stands below it. */
-	AddSortableSpriteToDraw(SPR_EMPTY_BOUNDING_BOX, PAL_NONE, ti->x, ti->y, z - TILE_HEIGHT + BB_Z_SEPARATOR, {{}, {TILE_SIZE, TILE_SIZE, 1}, {}});
+	SeparateElevatedDeck(ti, z);
 
 	const PalSpriteID *psid = &GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_MIDDLE_ODD)[rti->bridge_offset];
 	if (axis != Axis::X) psid += 4;
@@ -4013,7 +4018,7 @@ static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, Tr
 			AddSortableSpriteToDraw(psid[1].sprite, psid[1].pal, ti->x + 12, ti->y, z_bridge, {{3, 0, BRIDGE_Z_START}, {1, TILE_SIZE, 40}, {-3, 0, -BRIDGE_Z_START}}, transparent);
 		}
 	}
-	DrawElevatedRailPillars(ti, rti, axis, z);
+	DrawElevatedPillars(ti, rti->bridge_offset, axis, z);
 }
 
 /** Draw a ramp whose lower end lies at the height of the given tile info. */
@@ -4044,8 +4049,43 @@ static void DrawElevatedRailRamp(const TileInfo &ramp, const RailTypeInfo *rti, 
 	EndSpriteCombine();
 }
 
+/** Position of the road sprites in the sprite tables of bridges. */
+static constexpr uint8_t ROAD_BRIDGE_OFFSET = 8;
+
+/** Draw one piece of elevated road, with its shape and height in the given tile info. */
+static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const ExtraplanarInfraCell &cell)
+{
+	if (IsInvisibilitySet(TransparencyOption::Bridges)) return;
+	const bool ground_ramp = cell.kind == ExtraplanarInfraKind::BridgeHeadRamp;
+	BuriedRoad road{};
+	if (ground_ramp) {
+		/* The foot is a mouth on the surface without a road record of its own. */
+		const auto mouth = _unfinished_road_portals.find(cell.tile);
+		if (mouth == _unfinished_road_portals.end()) return;
+		road = {cell.tile, cell.level, AxisToRoadBits(DiagDirToAxis(cell.portal_inward)).base(), cell.owner.base(), mouth->second, cell.portal_inward};
+	} else {
+		const auto it = _buried_roads.find({cell.level, cell.tile});
+		if (it == _buried_roads.end()) return;
+		road = it->second;
+	}
+
+	if (road.uphill != DiagDirection::Invalid && (!ground_ramp || ti->tileh == SLOPE_FLAT)) {
+		const uint dir = to_underlying(road.uphill);
+		const PalSpriteID &head = GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_HEAD)[ROAD_BRIDGE_OFFSET + (6 - dir) % 4 + 4];
+		AddSortableSpriteToDraw(head.sprite, head.pal, deck, {{}, {TILE_SIZE, TILE_SIZE, 0}, {}}, IsTransparencySet(TransparencyOption::Bridges));
+	} else if (road.uphill == DiagDirection::Invalid) {
+		SeparateElevatedDeck(ti, deck.z);
+	}
+	if (road.uphill != DiagDirection::Invalid) deck.tileh = InclinedSlope(road.uphill);
+	DrawBuriedRoad(&deck, road, true);
+	if (!ground_ramp) {
+		const Axis axis = static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y;
+		DrawElevatedPillars(ti, ROAD_BRIDGE_OFFSET, axis, deck.z);
+	}
+}
+
 /**
- * Draw every elevated railway above a tile, from the lowest deck upwards.
+ * Draw every elevated railway and road above a tile, from the lowest deck upwards.
  * @param ti Surface tile, with its real slope and height.
  */
 void DrawElevatedRail(const TileInfo *ti)
@@ -4059,7 +4099,13 @@ void DrawElevatedRail(const TileInfo *ti)
 		const int low = ground_ramp ? level - 1 : level;
 		if (_underground_rail_view && low + ramp > _rail_slice_level) continue;
 		const auto *rail = GetExtraplanarRailPieceExact(level, ti->tile);
-		if (rail == nullptr) continue;
+		TileInfo deck = *ti;
+		deck.z = low * int(TILE_HEIGHT);
+		deck.tileh = SLOPE_FLAT;
+		if (rail == nullptr) {
+			DrawElevatedRoad(ti, deck, cell);
+			continue;
+		}
 		const RailType rt = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(rail->label));
 		if (rt == INVALID_RAILTYPE) continue;
 		const RailTypeInfo *rti = GetRailTypeInfo(rt);
@@ -4067,17 +4113,16 @@ void DrawElevatedRail(const TileInfo *ti)
 		const TrackBits reserved = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation ?
 				_underground_reservations.GetReservedTracks(ti->tile, level) & tracks : TRACK_BIT_NONE;
 
-		TileInfo deck = *ti;
-		deck.z = low * int(TILE_HEIGHT);
-		deck.tileh = SLOPE_FLAT;
 		if (!IsInvisibilitySet(TransparencyOption::Bridges)) {
 			if (ramp) {
 				DrawElevatedRailRamp(deck, rti, cell.portal_inward, ground_ramp && ti->tileh != SLOPE_FLAT, reserved != TRACK_BIT_NONE);
-				if (!ground_ramp) DrawElevatedRailPillars(ti, rti, DiagDirToAxis(cell.portal_inward), deck.z);
+				if (!ground_ramp) DrawElevatedPillars(ti, rti->bridge_offset, DiagDirToAxis(cell.portal_inward), deck.z);
 			} else {
-				DrawElevatedRailDeck(ti, rti, tracks, reserved, deck.z, rail->facility != UINT16_MAX);
+				DrawElevatedRailDeck(ti, rti, tracks, reserved, deck.z, rail->HasFacility());
 			}
+			if (rail->IsDepot()) DrawBuriedRailDepot(&deck, *rail, rti);
 		}
+		if (rail->IsDepot()) continue;
 		if (ramp) deck.tileh = InclinedSlope(cell.portal_inward);
 		if (rail->facility != UINT16_MAX && !IsInvisibilitySet(TransparencyOption::Bridges) && !IsInvisibilitySet(TransparencyOption::Buildings)) {
 			if (auto *st = BaseStation::GetIfValid(StationID{rail->facility}); st == nullptr) {
