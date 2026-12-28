@@ -1,0 +1,259 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/** @file elevated_rail.cpp Construction rules for railway on free-standing pillars above the terrain. */
+
+#include "stdafx.h"
+#include "elevated_rail.h"
+
+#include <algorithm>
+#include <vector>
+#include "bridge_map.h"
+#include "command_func.h"
+#include "company_base.h"
+#include "company_func.h"
+#include "depot_map.h"
+#include "economy_func.h"
+#include "landscape_cmd.h"
+#include "window_type.h"
+#include "object.h"
+#include "object_base.h"
+#include "object_map.h"
+#include "rail.h"
+#include "rail_map.h"
+#include "road_map.h"
+#include "settings_type.h"
+#include "station_map.h"
+#include "track_func.h"
+#include "tunnelbridge_cmd.h"
+#include "tunnelbridge_map.h"
+#include "underground_rail.h"
+#include "underground_reservation.h"
+#include "underground_road.h"
+#include "viewport_func.h"
+#include "water_map.h"
+
+#include "table/strings.h"
+
+#include "safeguards.h"
+
+/** Whether an elevated railway of any kind, including a ramp standing on the ground, uses this tile. */
+bool IsElevatedRailAbove(TileIndex tile)
+{
+	return !_elevated_rail_levels.empty() && _elevated_rail_levels.contains(tile);
+}
+
+/** Highest rail elevation on this tile, or INT_MIN without an elevated railway. */
+int GetHighestElevatedRailLevel(TileIndex tile)
+{
+	const auto it = _elevated_rail_levels.find(tile);
+	if (it == _elevated_rail_levels.end()) return INT_MIN;
+	const int level = *it->second.rbegin();
+	const auto *cell = FindExtraplanarInfraCell(level, tile);
+	return level + (cell != nullptr && cell->kind == ExtraplanarInfraKind::ViaductRamp);
+}
+
+/** Find the elevated structure touching this elevation. A ramp between two decks touches both of them. */
+const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile)
+{
+	if (!IsElevatedRailAbove(tile)) return nullptr;
+	if (const auto *cell = FindExtraplanarInfraCell(level, tile); cell != nullptr && cell->IsElevated()) return cell;
+	const auto *below = FindExtraplanarInfraCell(level - 1, tile);
+	if (below != nullptr && below->kind == ExtraplanarInfraKind::ViaductRamp) return below;
+	/* A ground ramp is stored at its upper end. */
+	const auto *above = FindExtraplanarInfraCell(level + 1, tile);
+	return above != nullptr && above->IsElevated() && above->kind == ExtraplanarInfraKind::BridgeHeadRamp ? above : nullptr;
+}
+
+/** Whether the surface of this tile carries the foot of an elevated railway. */
+bool IsElevatedGroundRamp(TileIndex tile)
+{
+	if (!IsElevatedRailAbove(tile)) return false;
+	const auto *head = FindExtraplanarBridgeHead(tile);
+	return head != nullptr && head->IsElevated();
+}
+
+/** Whether this piece of a train's route lies on an elevated railway. */
+bool IsElevatedRailStep(const ExtraplanarRouteStep &step)
+{
+	return FindElevatedRailCell(std::max(step.entry_level, step.exit_level), step.tile) != nullptr;
+}
+
+/**
+ * Lowest rail elevation permitted by whatever stands on the surface.
+ * @return The elevation, or INT_MAX when the structure must not be built over.
+ */
+static int GetLowestElevatedRailLevel(TileIndex tile)
+{
+	const int top = GetTileMaxZ(tile);
+	switch (GetTileType(tile)) {
+		case TileType::Clear:
+		case TileType::Trees:
+			return top + 1;
+
+		case TileType::Water:
+			return IsWater(tile) || IsCoast(tile) ? top + 1 : INT_MAX;
+
+		case TileType::Railway:
+			return IsRailDepot(tile) ? top + 2 : top + 1;
+
+		case TileType::Road:
+			return IsRoadDepot(tile) ? top + 2 : top + 1;
+
+		case TileType::TunnelBridge:
+			return IsTunnel(tile) ? top + 1 : GetBridgeHeight(tile) + 1;
+
+		case TileType::Station:
+			return HasStationRail(tile) || IsAnyRoadStop(tile) || IsRoadWaypoint(tile) ? top + 2 : INT_MAX;
+
+		case TileType::Object:
+			if (IsElevatedGroundRamp(tile)) return top + 2;
+			return IsObjectType(tile, OBJECT_OWNED_LAND) ? top + 1 : INT_MAX;
+
+		default:
+			return INT_MAX;
+	}
+}
+
+/**
+ * Check, and where needed clear, the space for a new elevated piece.
+ * @param flags Command flags. Trees below the deck are removed on execution.
+ * @param tile Tile to build over.
+ * @param low Lowest rail elevation of the piece.
+ * @param high Highest rail elevation of the piece.
+ * @return Cost of clearing the space, or an error.
+ */
+CommandCost CheckElevatedRailSite(DoCommandFlags flags, TileIndex tile, int low, int high)
+{
+	if (!IsValidTile(tile)) return CMD_ERROR;
+	const int lowest = GetLowestElevatedRailLevel(tile);
+	if (lowest == INT_MAX) return CommandCost(STR_ERROR_ELEVATED_RAIL_OBSTRUCTED);
+	if (low < lowest) return CommandCost(STR_ERROR_ELEVATED_RAIL_TOO_LOW);
+	if (high > int(GetTileZ(tile)) + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
+	for (int level = low; level <= high; ++level) {
+		if (FindElevatedRailCell(level, tile) != nullptr || FindExtraplanarInfraCell(level, tile) != nullptr) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+	}
+	if (IsBridgeAbove(tile)) {
+		const int bridge = GetBridgeHeight(GetNorthernBridgeEnd(tile));
+		if (bridge >= low && bridge <= high) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	}
+	if (IsTileType(tile, TileType::Trees)) return Command<Commands::LandscapeClear>::Do(flags, tile);
+	return CommandCost(ExpensesType::Construction);
+}
+
+/**
+ * Check a new surface structure against the elevated railway above it.
+ * @param tile Tile of the new structure.
+ * @param clearance Levels needed between the highest corner and the rails.
+ */
+CommandCost CheckBuildBelowElevatedRail(TileIndex tile, int clearance)
+{
+	if (!IsElevatedRailAbove(tile)) return CommandCost();
+	if (clearance == ELEVATED_RAIL_NEVER_BELOW || IsElevatedGroundRamp(tile) ||
+			*_elevated_rail_levels.at(tile).begin() < int(GetTileMaxZ(tile)) + clearance) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+	return CommandCost();
+}
+
+/** Check whether the terrain below an elevated railway can take this new shape. */
+CommandCost CheckElevatedRailTerraform(TileIndex tile, int z_min, int z_max)
+{
+	if (!IsElevatedRailAbove(tile)) return CommandCost();
+	/* Whatever stands on the ground keeps the headroom it had. */
+	const int lowest = GetLowestElevatedRailLevel(tile);
+	const int headroom = lowest == INT_MAX ? 1 : lowest - int(GetTileMaxZ(tile));
+	if (IsElevatedGroundRamp(tile) || *_elevated_rail_levels.at(tile).begin() < z_max + headroom) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+	if (GetHighestElevatedRailLevel(tile) > z_min + _settings_game.construction.max_bridge_height) return CommandCost(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND);
+	return CommandCost();
+}
+
+/** Price of one deck tile together with the pillars down to the ground. */
+Money ElevatedRailCost(TileIndex tile, int level)
+{
+	return _price[Price::BuildBridge] * std::max(1, level - int(GetTileZ(tile)));
+}
+
+/** Refuse to remove a ground ramp which a train is using or has reserved. */
+CommandCost CheckElevatedRampRemoval(TileIndex tile)
+{
+	const auto *head = FindExtraplanarBridgeHead(tile);
+	if (head == nullptr) return CMD_ERROR;
+	if (_underground_reservations.GetReservedTracks(tile, head->level) != TRACK_BIT_NONE) return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
+	const auto rail = _buried_tracks.find({head->level, tile});
+	if (rail != _buried_tracks.end() && rail->second.signals != 0) return CommandCost(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
+	return CommandCost();
+}
+
+/** Forget the rail and structure of a ground ramp whose surface tile is being cleared. */
+void RemoveElevatedGroundRamp(TileIndex tile)
+{
+	const auto *head = FindExtraplanarBridgeHead(tile);
+	if (head == nullptr) return;
+	const int level = head->level;
+	_buried_tracks.erase({level, tile});
+	RemoveElevatedRailCell(level, tile);
+	NotifyBuriedTrackLayoutChange();
+}
+
+void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner)
+{
+	std::vector<std::pair<int, TileIndex>> removed;
+	for (auto &[key, cell] : _extraplanar_infra) {
+		if (!cell.IsElevated() || cell.owner != old_owner) continue;
+		if (new_owner == INVALID_OWNER) {
+			removed.push_back(key);
+		} else {
+			cell.owner = new_owner;
+		}
+	}
+	for (const auto &[level, tile] : removed) RemoveElevatedRailCell(level, tile);
+}
+
+/**
+ * Build a ramp rising by one level, either from the ground or between two decks.
+ * @param flags Command flags.
+ * @param tile Tile of the ramp.
+ * @param type Rail type.
+ * @param level Elevation of the upper end.
+ * @param uphill Direction in which the ramp rises.
+ */
+CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, int16_t level, DiagDirection uphill)
+{
+	const RailType rt = static_cast<RailType>(type);
+	const int max_level = std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
+	if (!Company::IsValidID(_current_company) || !ValParamRailType(rt) || !IsValidTile(tile) || !IsValidDiagDirection(uphill) ||
+			level < 1 || level > max_level) return CMD_ERROR;
+
+	const auto [slope, ground] = GetTileSlopeZ(tile);
+	const bool on_ground = ground == level - 1 && (slope == SLOPE_FLAT || slope == InclinedSlope(uphill));
+	const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(rt)->label);
+	const uint8_t bits = TrackToTrackBits(DiagDirToDiagTrack(uphill));
+	CommandCost cost(ExpensesType::Construction, RailBuildCost(rt) + ElevatedRailCost(tile, level));
+
+	if (on_ground) {
+		if (IsElevatedGroundRamp(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
+		if (HasTileWaterGround(tile) || !Object::CanAllocateItem()) return CommandCost(STR_ERROR_CAN_T_BUILD_ON_WATER);
+		if (IsElevatedRailAbove(tile) && *_elevated_rail_levels.at(tile).begin() <= level) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+		if (IsBridgeAbove(tile) && GetBridgeHeight(GetNorthernBridgeEnd(tile)) <= level) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+		CommandCost clear = Command<Commands::LandscapeClear>::Do(flags, tile);
+		if (clear.Failed()) return clear;
+		cost.AddCost(clear.GetCost());
+	} else {
+		if (int(GetTileMaxZ(tile)) >= level - 1) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+		CommandCost site = CheckElevatedRailSite(flags, tile, level - 1, level);
+		if (site.Failed()) return site;
+		cost.AddCost(site.GetCost());
+	}
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		if (on_ground) {
+			BuildObject(OBJECT_OWNED_LAND, tile, _current_company);
+			AddElevatedRailCell(level, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
+			_buried_tracks[{level, tile}] = {tile, level, label, bits, static_cast<uint8_t>(_current_company.base())};
+		} else {
+			AddElevatedRailCell(level - 1, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
+			_buried_tracks[{level - 1, tile}] = {tile, static_cast<int16_t>(level - 1), label, bits, static_cast<uint8_t>(_current_company.base()), uphill};
+		}
+		NotifyBuriedTrackLayoutChange();
+		MarkAllViewportMapLandscapesDirty();
+		MarkTileDirtyByTile(tile, VMDF_NONE, level - ground);
+	}
+	return cost;
+}

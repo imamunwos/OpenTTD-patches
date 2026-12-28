@@ -8,6 +8,7 @@
 #include <cmath>
 #include "company_func.h"
 #include "direction_func.h"
+#include "elevated_rail.h"
 #include "extraplanar_infra.h"
 #include "infrastructure_func.h"
 #include "rail.h"
@@ -247,6 +248,7 @@ bool ShouldExtraplanarHideVehicle(TileIndex tile, int level)
 	if (const auto *cell = FindExtraplanarInfraCell(level, tile); cell != nullptr && cell->IsBridge()) {
 		return false;
 	}
+	if (FindElevatedRailCell(level, tile) != nullptr) return false;
 	return true;
 }
 

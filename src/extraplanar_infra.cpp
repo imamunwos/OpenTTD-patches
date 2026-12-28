@@ -16,6 +16,7 @@
 
 ExtraplanarInfraMap _extraplanar_infra;
 ExtraplanarBridgeSpanMap _extraplanar_bridge_spans;
+std::map<TileIndex, std::set<int16_t>> _elevated_rail_levels;
 static std::map<TileIndex, int16_t> _extraplanar_bridge_head_levels;
 static uint32_t _next_extraplanar_bridge_span_id = 1;
 
@@ -24,6 +25,7 @@ void ClearExtraplanarInfra()
 	_extraplanar_infra.clear();
 	_extraplanar_bridge_spans.clear();
 	_extraplanar_bridge_head_levels.clear();
+	_elevated_rail_levels.clear();
 	_next_extraplanar_bridge_span_id = 1;
 }
 
@@ -137,6 +139,36 @@ bool RemoveExtraplanarBridgeSpan(uint32_t span_id)
 	return true;
 }
 
+bool AddElevatedRailCell(int level, TileIndex tile, ExtraplanarInfraKind kind, Owner owner, DiagDirection inward)
+{
+	ExtraplanarInfraCell cell{};
+	cell.tile = tile;
+	cell.level = static_cast<int16_t>(level);
+	cell.kind = kind;
+	cell.owner = owner;
+	cell.bridge_type = MAX_BRIDGES; // Not a bridge type: the structure sets no speed limit.
+	cell.portal_inward = inward;
+	if (cell.IsBridgeHead() && _extraplanar_bridge_head_levels.contains(tile)) return false;
+	if (!_extraplanar_infra.emplace(std::make_pair(level, tile), cell).second) return false;
+	if (cell.IsBridgeHead()) _extraplanar_bridge_head_levels.emplace(tile, cell.level);
+	_elevated_rail_levels[tile].insert(cell.level);
+	return true;
+}
+
+bool RemoveElevatedRailCell(int level, TileIndex tile)
+{
+	const auto it = _extraplanar_infra.find({level, tile});
+	if (it == _extraplanar_infra.end() || !it->second.IsElevated()) return false;
+	if (it->second.IsBridgeHead()) _extraplanar_bridge_head_levels.erase(tile);
+	_extraplanar_infra.erase(it);
+	const auto levels = _elevated_rail_levels.find(tile);
+	if (levels != _elevated_rail_levels.end()) {
+		levels->second.erase(static_cast<int16_t>(level));
+		if (levels->second.empty()) _elevated_rail_levels.erase(levels);
+	}
+	return true;
+}
+
 const ExtraplanarInfraCell *FindExtraplanarInfraCell(int level, TileIndex tile)
 {
 	if (!IsValidTile(tile)) return nullptr;
@@ -205,6 +237,11 @@ ExtraplanarVoxelQuery QueryExtraplanarVoxel(int level, TileIndex tile)
 
 	result.rail = FindExtraplanarRailPieceConst(level, tile);
 	result.infra = FindExtraplanarInfraCell(level, tile);
+	/* A ramp between two decks also occupies the level of its upper end. */
+	if (result.infra == nullptr) {
+		const auto *below = FindExtraplanarInfraCell(level - 1, tile);
+		if (below != nullptr && below->kind == ExtraplanarInfraKind::ViaductRamp) result.infra = below;
+	}
 
 	/* Explicit bridge infra (deck or bridgehead) takes precedence at its elevation. */
 	if (result.infra != nullptr && result.infra->IsBridge()) {
@@ -212,6 +249,7 @@ ExtraplanarVoxelQuery QueryExtraplanarVoxel(int level, TileIndex tile)
 		result.infra_kind = result.infra->kind;
 		result.can_build_rail = true;
 		result.max_speed = result.infra->bridge_type < MAX_BRIDGES ? GetBridgeSpec(result.infra->bridge_type)->speed : 0;
+		if (result.infra->kind == ExtraplanarInfraKind::ViaductRamp) result.restricted_track_dir = result.infra->portal_inward;
 		if (result.infra->IsBridgeHead()) {
 			result.portal = GetExtraplanarPortalInfo(tile);
 			if (result.infra->kind == ExtraplanarInfraKind::BridgeHeadRamp) {

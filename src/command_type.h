@@ -808,6 +808,7 @@ enum class Commands : uint16_t {
 	BuriedTrack,                            ///< Lay or remove track on a selected underground level.
 	UndergroundGrade,                       ///< Shape a tile between two neighbouring underground levels.
 	UndergroundPortal,                      ///< Build one entrance on a surface slope.
+	ElevatedRamp,                           ///< Build a ramp of an elevated railway, rising by one level.
 	LevelUnderground,                       ///< Terraform corners on a cut plane.
 	BuriedSignal,                           ///< Build or remove signals on hand-laid underground track.
 	BuriedFacility,                         ///< Place a station or waypoint on underground railway.

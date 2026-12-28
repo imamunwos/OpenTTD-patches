@@ -8,6 +8,7 @@
 /** @file water_cmd.cpp Handling of water tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "blueprint.h"
 #include "landscape.h"
 #include "landscape_cmd.h"
@@ -136,6 +137,7 @@ CommandCost CmdBuildShipDepot(DoCommandFlags flags, TileIndex tile, Axis axis, b
 	}
 
 	for (TileIndex t : {tile, tile2}) {
+		if (CommandCost ret = CheckBuildBelowElevatedRail(t, ELEVATED_RAIL_NEVER_BELOW); ret.Failed()) return ret;
 		if (IsBridgeAbove(t)) {
 			DiagDirection dir = AxisToDiagDir(axis);
 			if (t == tile) dir = ReverseDiagDir(dir);

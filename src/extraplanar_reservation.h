@@ -166,7 +166,7 @@ class ExtraplanarReservations {
 		size_t end;
 		bool requires_surface;
 	};
-	std::optional<BlockPlan> PlanBlock(VehicleID owner, const std::vector<ExtraplanarRouteStep> &route, size_t from);
+	std::optional<BlockPlan> PlanBlock(VehicleID owner, const std::vector<ExtraplanarRouteStep> &route, size_t from, bool join_ramps);
 	bool TryReserveInitial(VehicleID owner, const std::vector<ExtraplanarRouteStep> &route, TileIndex *required_outlet, bool depot_departure);
 	bool JoinRequiredOutlet(VehicleID owner, size_t outlet);
 	void RollbackBlock(VehicleID owner, Claim &path, size_t previous_end);

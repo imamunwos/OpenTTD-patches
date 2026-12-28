@@ -10,6 +10,7 @@
 #include "../core/backup_type.hpp"
 #include "../core/pool_func.hpp"
 #include "../economy_func.h"
+#include "../elevated_rail.h"
 #include "../engine_base.h"
 #include "../extraplanar_infra.h"
 #include "../extraplanar_rail.h"
@@ -34,6 +35,8 @@
 #include "../underground_rail.h"
 #include "../underground_road.h"
 #include "../vehicle_func.h"
+
+#include <set>
 
 #include "../safeguards.h"
 
@@ -295,6 +298,7 @@ protected:
 	AutoRestoreBackup<CompanyID> current{_current_company, AutoRestoreBackupNoNewValueTag{}};
 	AutoRestoreBackup<CompanyID> local{_local_company, AutoRestoreBackupNoNewValueTag{}};
 	AutoRestoreBackup<uint8_t> max_height{_settings_game.construction.map_height_limit, 15};
+	AutoRestoreBackup<uint8_t> max_bridge{_settings_game.construction.max_bridge_height, uint8_t{12}};
 	AutoRestoreBackup<uint8_t> length_limit{_settings_game.vehicle.max_train_length, uint8_t{8}};
 	AutoRestoreBackup<uint8_t> backoff{_settings_game.pf.path_backoff_interval, 20};
 	AutoRestoreBackup<uint8_t> pbs_wait{_settings_game.pf.wait_for_pbs_path, 20};
@@ -437,9 +441,10 @@ TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ExtraplanarBridge - CmdBuriedTrac
 	const uint32_t span_id = AddExtraplanarBridgeSpan(span);
 	REQUIRE(span_id != 0);
 
-	/* Unsupported empty air rejects rail construction. */
+	/* Open air has no structure to carry a signal, and nothing to remove. */
 	const TileIndex empty_air = TileXY(12, 12);
-	CHECK(CmdBuriedTrack(DoCommandFlag::Execute, empty_air, empty_air, RAILTYPE_RAIL, TRACK_X, 4, false).Failed());
+	CHECK(CmdBuriedTrack(DoCommandFlag::Execute, empty_air, empty_air, RAILTYPE_RAIL, TRACK_X, 4, true).Failed());
+	CHECK(CmdBuriedSignal(DoCommandFlag::Execute, empty_air, empty_air, 4, TRACK_X, to_underlying(SignalType::Path), to_underlying(SignalVariant::Electric), 1, false, 0, false, {}).Failed());
 
 	/* BridgeDeck accepts all 6 tracks (mid-bridge junctions/crossovers) with rail-only billing (no tunnel excavation). */
 	const TileIndex deck = TileXY(12, 10);
@@ -679,5 +684,137 @@ TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ExtraplanarBridge - mid-bridge PB
 	CHECK(both_on_bridge_concurrently);
 	CHECK(leader->last_station_visited == dest_a->index);
 	CHECK(follower->last_station_visited == dest_b->index);
+	CHECK(_underground_reservations.Claims().empty());
+}
+
+TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ElevatedRail - track brings its own deck and respects what is around it", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const auto lay = [](TileIndex end, TileIndex start, Track track, int16_t level, bool remove = false) {
+		return CmdBuriedTrack(DoCommandFlag::Execute, end, start, RAILTYPE_RAIL, track, level, remove);
+	};
+	const TileIndex tile = TileXY(12, 10);
+
+	/* Curves and junctions stand on their own, right above a surface railway. */
+	MakeRailNormal(tile, _current_company, TRACK_BIT_Y, RAILTYPE_RAIL);
+	REQUIRE(lay(TileXY(14, 10), TileXY(10, 10), TRACK_X, 2).Succeeded());
+	REQUIRE(lay(tile, tile, TRACK_UPPER, 2).Succeeded());
+	REQUIRE(lay(tile, tile, TRACK_Y, 2).Succeeded());
+	CHECK(GetExtraplanarRailPieceExact(2, tile)->bits == (TRACK_BIT_X | TRACK_BIT_Y | TRACK_BIT_UPPER));
+	CHECK(IsPlainRailTile(tile));
+	CHECK(IsElevatedRailAbove(tile));
+	CHECK_FALSE(ShouldExtraplanarHideVehicle(tile, 2));
+	CHECK(GetExtraplanarBridgeSpeedLimit(2, tile) == 0);
+
+	/* A second railway crosses on the next level. */
+	REQUIRE(lay(TileXY(12, 12), TileXY(12, 8), TRACK_Y, 3).Succeeded());
+	CHECK(GetHighestElevatedRailLevel(tile) == 3);
+
+	/* The ground itself is no elevated level, and the height is limited. */
+	CHECK(lay(TileXY(20, 20), TileXY(20, 20), TRACK_X, 1).Failed());
+	{
+		AutoRestoreBackup<uint8_t> limit{_settings_game.construction.max_bridge_height, uint8_t{4}};
+		CHECK(lay(TileXY(20, 20), TileXY(20, 20), TRACK_X, 6).GetErrorMessage() == STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
+		CHECK(lay(TileXY(20, 20), TileXY(20, 20), TRACK_X, 5).Succeeded());
+	}
+
+	/* Structures below need headroom, tall ones are refused. */
+	CHECK(CheckBuildBelowElevatedRail(tile, 1).Succeeded());
+	CHECK(CheckBuildBelowElevatedRail(tile, 2).Failed());
+	CHECK(CheckBuildBelowElevatedRail(TileXY(20, 20), 2).Succeeded());
+	CHECK(CheckBuildBelowElevatedRail(TileXY(20, 20), ELEVATED_RAIL_NEVER_BELOW).Failed());
+	CHECK(CheckElevatedRailTerraform(tile, 1, 1).Succeeded());
+	CHECK(CheckElevatedRailTerraform(tile, 1, 2).Failed());
+
+	/* A test run changes nothing. */
+	REQUIRE(CmdBuriedTrack({}, TileXY(30, 30), TileXY(30, 30), RAILTYPE_RAIL, TRACK_X, 3, false).Succeeded());
+	CHECK_FALSE(IsElevatedRailAbove(TileXY(30, 30)));
+
+	/* The deck disappears together with its last track, one level at a time. */
+	REQUIRE(lay(TileXY(12, 12), TileXY(12, 8), TRACK_Y, 3, true).Succeeded());
+	CHECK(GetHighestElevatedRailLevel(tile) == 2);
+	REQUIRE(lay(tile, tile, TRACK_Y, 2, true).Succeeded());
+	REQUIRE(lay(tile, tile, TRACK_UPPER, 2, true).Succeeded());
+	CHECK(IsElevatedRailAbove(tile));
+	REQUIRE(lay(TileXY(14, 10), TileXY(10, 10), TRACK_X, 2, true).Succeeded());
+	CHECK_FALSE(IsElevatedRailAbove(tile));
+	CHECK(FindExtraplanarInfraCell(2, tile) == nullptr);
+	CHECK(IsPlainRailTile(tile));
+}
+
+TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ElevatedRail - ramps between decks occupy both levels", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const TileIndex ramp = TileXY(12, 10);
+	REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, ramp, RAILTYPE_RAIL, 3, DiagDirection::SW).Succeeded());
+	CHECK(FindElevatedRailCell(2, ramp) != nullptr);
+	CHECK(FindElevatedRailCell(3, ramp) == FindElevatedRailCell(2, ramp));
+	CHECK(FindElevatedRailCell(4, ramp) == nullptr);
+	CHECK(GetHighestElevatedRailLevel(ramp) == 3);
+	CHECK_FALSE(ShouldExtraplanarHideVehicle(ramp, 3));
+
+	/* Neither end takes a second structure or a turn. */
+	CHECK(CmdElevatedRamp(DoCommandFlag::Execute, ramp, RAILTYPE_RAIL, 4, DiagDirection::SW).Failed());
+	for (int16_t level : {2, 3}) {
+		CHECK(CmdBuriedTrack(DoCommandFlag::Execute, ramp, ramp, RAILTYPE_RAIL, TRACK_Y, level, false).Failed());
+		CHECK(CmdBuriedTrack(DoCommandFlag::Execute, ramp, ramp, RAILTYPE_RAIL, TRACK_UPPER, level, false).Failed());
+	}
+	CHECK(CmdBuriedTrack(DoCommandFlag::Execute, ramp, ramp, RAILTYPE_RAIL, TRACK_X, 3, true).Succeeded());
+	CHECK_FALSE(IsElevatedRailAbove(ramp));
+	CHECK(_buried_tracks.empty());
+}
+
+TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ElevatedRail - E2E train climbs two levels, turns, and descends over a surface railway", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const auto lay = [](uint x0, uint y0, uint x1, uint y1, Track track, int16_t level) {
+		REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(x1, y1), TileXY(x0, y0), RAILTYPE_RAIL, track, level, false).Succeeded());
+	};
+	const auto ramp = [](uint x, uint y, int16_t level, DiagDirection uphill, bool on_ground) {
+		const TileIndex tile = TileXY(x, y);
+		if (on_ground) {
+			AddElevatedRailCell(level, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
+			_buried_tracks[{level, tile}] = {tile, level, FlattenNewGRFLabel(GetRailTypeInfo(RAILTYPE_RAIL)->label), static_cast<uint8_t>(TrackToTrackBits(DiagDirToDiagTrack(uphill))), _current_company.base()};
+		} else {
+			REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, tile, RAILTYPE_RAIL, level, uphill).Succeeded());
+		}
+	};
+
+	for (uint x = 6; x <= 9; ++x) MakeRailNormal(TileXY(x, 10), _current_company, TRACK_BIT_X, RAILTYPE_RAIL);
+	/* Up to level 3, a dead-end branch, then a curve onto the Y axis. */
+	ramp(10, 10, 2, DiagDirection::SW, true);
+	lay(11, 10, 11, 10, TRACK_X, 2);
+	ramp(12, 10, 3, DiagDirection::SW, false);
+	lay(13, 10, 18, 10, TRACK_X, 3);
+	lay(15, 10, 15, 10, TRACK_RIGHT, 3);
+	lay(15, 11, 15, 11, TRACK_LEFT, 3);
+	/* The curve leads back to the X axis one row further. */
+	lay(16, 11, 18, 11, TRACK_X, 3);
+	ramp(19, 11, 3, DiagDirection::NE, false);
+	lay(20, 11, 20, 11, TRACK_X, 2);
+	ramp(21, 11, 2, DiagDirection::NE, true);
+	for (uint x = 22; x <= 26; ++x) MakeRailNormal(TileXY(x, 11), _current_company, TRACK_BIT_X, RAILTYPE_RAIL);
+	for (uint y = 8; y <= 14; ++y) MakeRailNormal(TileXY(17, y), _current_company, TRACK_BIT_Y, RAILTYPE_RAIL);
+	Station *dest = BuildSurfaceStation(TileXY(26, 11));
+
+	Train *train = SpawnTrain(7, 10, 1, dest->index, 120);
+	std::set<TileIndex> visited;
+	int highest = 0;
+	bool ever_hidden = false;
+	for (int tick = 0; tick < 3000 && train->last_station_visited != dest->index; ++tick) {
+		const int before = train->z_pos;
+		REQUIRE(train->Tick());
+		CHECK(std::abs(train->z_pos - before) <= 2);
+		CHECK(GetMissingTrainConsistFlags(train) == VehicleRailFlags{});
+		ever_hidden |= train->vehstatus.Test(VehState::Hidden);
+		highest = std::max(highest, int(train->z_pos));
+		visited.insert(TileVirtXY(train->x_pos, train->y_pos));
+	}
+	INFO("train at " << train->x_pos << "," << train->y_pos << "," << train->z_pos);
+	CHECK_FALSE(ever_hidden);
+	CHECK(highest == 3 * int(TILE_HEIGHT));
+	for (auto [x, y] : {std::pair{10u, 10u}, {12u, 10u}, {15u, 10u}, {15u, 11u}, {17u, 11u}, {19u, 11u}, {21u, 11u}}) CHECK(visited.contains(TileXY(x, y)));
+	CHECK(train->last_station_visited == dest->index);
+	CHECK(train->z_pos == int(TILE_HEIGHT));
 	CHECK(_underground_reservations.Claims().empty());
 }

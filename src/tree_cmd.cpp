@@ -8,6 +8,7 @@
 /** @file tree_cmd.cpp Handling of tree tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "clear_map.h"
 #include "landscape.h"
 #include "landscape_cmd.h"
@@ -79,10 +80,10 @@ static bool CanPlantTreesOnTile(TileIndex tile, bool allow_desert)
 	switch (GetTileType(tile)) {
 		case TileType::Water:
 			/* Consistency with normal rocky tiles, coast with rocks is not eligible for trees. */
-			return !IsBridgeAbove(tile) && GetWaterTileType(tile) == WaterTileType::Coast && !IsSlopeWithOneCornerRaised(GetTileSlope(tile));
+			return !IsBridgeAbove(tile) && !IsElevatedRailAbove(tile) && GetWaterTileType(tile) == WaterTileType::Coast && !IsSlopeWithOneCornerRaised(GetTileSlope(tile));
 
 		case TileType::Clear:
-			return !IsBridgeAbove(tile) && !IsClearGround(tile, ClearGround::Fields) && !IsClearGround(tile, ClearGround::Rocks) &&
+			return !IsBridgeAbove(tile) && !IsElevatedRailAbove(tile) && !IsClearGround(tile, ClearGround::Fields) && !IsClearGround(tile, ClearGround::Rocks) &&
 			       (allow_desert || !IsClearGround(tile, ClearGround::Desert));
 
 		default: return false;
@@ -742,7 +743,7 @@ struct CmdPlantTreeHelper {
 				[[fallthrough]];
 
 			case TileType::Clear: {
-				if (IsTreeDisallowedByArcticPerfectMode(tile) || IsBridgeAbove(tile)) {
+				if (IsTreeDisallowedByArcticPerfectMode(tile) || IsBridgeAbove(tile) || IsElevatedRailAbove(tile)) {
 					this->msg = STR_ERROR_SITE_UNSUITABLE;
 					break;
 				}

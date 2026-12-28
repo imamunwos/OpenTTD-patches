@@ -35,6 +35,7 @@ enum RailToolbarWidgets : WidgetID {
 	WID_RAT_SLICE_INPUT, WID_RAT_SLICE_TYPE, WID_RAT_SLICE_GROUP, WID_RAT_SURFACE_GROUP, WID_RAT_CONVERT_GROUP,
 	WID_RAT_CONVERT_RAIL_TRACK, ///< Convert other rail to this type (track).
 	WID_RAT_VIEW_SURFACE,
+	WID_RAT_ELEVATED, ///< Toggle construction above the surface.
 	WID_RAT_PICK_HEIGHT, ///< Pick a tile or portal to open the underground view at its elevation.
 };
 

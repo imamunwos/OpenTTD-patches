@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "extraplanar_rail.h"
 #include "extraplanar_reservation.h"
+#include "elevated_rail.h"
 
 #include <algorithm>
 #include <map>
@@ -1434,11 +1435,29 @@ std::vector<UndergroundRouteStep> PlanBuriedRailDepotDeparture(const Train &trai
 	return route;
 }
 
+/** On an elevated railway, choose the ramp again at every signal like a train on the
+ * surface does. The platform reached through the planned ramp may still be occupied. */
+static bool ReplanBlockedElevatedRamp(const Train *train)
+{
+	const auto &claim = _underground_reservations.Claims().at(train->index);
+	if (train->cur_speed != 0 || claim.end == 0 || train->tick_counter % BURIED_SUFFIX_REPLAN_TICKS != 0 || !train->current_order.IsBaseStationOrder() ||
+			HasBuriedStationDestination(train) || !IsBuriedPortalExit(claim.route.back()) || !IsElevatedGroundRamp(claim.route.back().tile)) return false;
+	const auto from = claim.route[claim.end - 1];
+	std::vector<UndergroundRouteStep> route;
+	const auto exit = PlanUndergroundExitFrom(train, train->GetMovingFront()->tile, route, &from, nullptr, nullptr, false, true);
+	if (exit == INVALID_TILE || exit == claim.route.back().tile) return false;
+	const auto exit_info = GetExtraplanarPortalInfo(exit);
+	if (!exit_info.has_value()) return false;
+	if (route.empty() || route.back().tile != exit) route.push_back(MakeExtraplanarPortalStep(*exit_info, true));
+	return _underground_reservations.TryReplaceUnreservedSuffixAndExtend(train->index, route);
+}
+
 /** Retry a denied signal or a held opposing route without replacing a booked piece. */
 bool ReplanBlockedUndergroundSignal(const Train *train)
 {
 	const auto &claim = _underground_reservations.Claims().at(train->index);
 	if (claim.end >= claim.route.size()) return false;
+	if (ReplanBlockedElevatedRamp(train)) return true;
 	const auto pending = std::span(claim.route).subspan(claim.end);
 	const bool can_detour = train->cur_speed == 0 && (HasBuriedStationDestination(train) || train->current_order.IsType(OT_GOTO_DEPOT));
 	const bool opposing = can_detour && HasOpposingBuriedReservation(train, pending);

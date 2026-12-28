@@ -8,6 +8,7 @@
 /** @file road_cmd.cpp Commands related to road tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "underground_rail.h"
 #include "underground_road.h"
 #include "blueprint.h"
@@ -1828,6 +1829,7 @@ CommandCost CmdBuildRoadDepot(DoCommandFlags flags, TileIndex tile, RoadType rt,
 		if (cost.Failed()) return cost;
 	}
 
+	if (CommandCost ret = CheckBuildBelowElevatedRail(tile, 2); ret.Failed()) return ret;
 	if (IsBridgeAbove(tile)) {
 		CommandCost ret = IsDepotBridgeAboveOK(tile, TransportType::Road, dir, GetBridgeAboveInfo(tile));
 		if (ret.Failed()) return ret;

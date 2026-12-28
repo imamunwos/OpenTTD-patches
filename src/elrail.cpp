@@ -53,6 +53,7 @@
  */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "station_map.h"
 #include "viewport_func.h"
 #include "train.h"
@@ -337,6 +338,11 @@ static BuriedCatenaryRail GetBuriedCatenaryRail(const BuriedTrack &rail, TrackBi
 	BuriedCatenaryRail geometry{rail.tile, tracks,
 			rail.uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(rail.uphill), rail.level * int(TILE_HEIGHT)};
 	/* Diagonal platforms use the unobstructed stock layout. */
+	if (const auto *cell = FindExtraplanarInfraCell(rail.level, rail.tile); cell != nullptr && cell->kind == ExtraplanarInfraKind::BridgeHeadRamp) {
+		/* A ramp from the surface is stored at its upper end. */
+		geometry.slope = InclinedSlope(cell->portal_inward);
+		geometry.z -= TILE_HEIGHT;
+	}
 	if (rail.facility == UINT16_MAX || rail.platform_bits != 0) return geometry;
 	const BaseStation *station = BaseStation::GetIfValid(StationID{rail.facility});
 	if (station == nullptr) return geometry;
@@ -355,9 +361,12 @@ static std::optional<BuriedCatenaryRail> GetBuriedCatenaryNeighbour(const Buried
 	const DiagDirection edge = ReverseDiagDir(direction);
 	if ((home.tracks & DiagdirReachesTracks(edge)) == TRACK_BIT_NONE || (!home.pylons && !home.wires)) return std::nullopt;
 	const TileIndex tile = AddTileIndexDiffCWrap(home.tile, TileIndexDiffCByDiagDir(direction));
-	if (!IsValidTile(tile) || IsSurfaceTileVisibleAtLevel(tile, _rail_slice_level)) return std::nullopt;
+	if (!IsValidTile(tile)) return std::nullopt;
+	const int edge_level = home.EdgeZ(direction) / int(TILE_HEIGHT);
+	const bool elevated = FindElevatedRailCell(edge_level, home.tile) != nullptr;
+	if (elevated ? FindElevatedRailCell(edge_level, tile) == nullptr : IsSurfaceTileVisibleAtLevel(tile, _rail_slice_level)) return std::nullopt;
 
-	const auto [track, pieces] = GetBuriedTrackForView(GetUndergroundGround(_rail_slice_level, tile).second, tile);
+	const auto [track, pieces] = GetBuriedTrackForView(elevated ? edge_level : GetUndergroundGround(_rail_slice_level, tile).second, tile);
 	/* Portal roofs are separate sprites; they never place a shared pylon. */
 	if (track == nullptr || track->portal_mouth || (pieces & DiagdirReachesTracks(direction)) == TRACK_BIT_NONE) return std::nullopt;
 	const RailType type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(track->label));

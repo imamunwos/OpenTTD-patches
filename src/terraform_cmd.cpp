@@ -8,6 +8,7 @@
 /** @file terraform_cmd.cpp Commands related to terraforming. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "blueprint.h"
 #include "command_func.h"
 #include "tunnel_map.h"
@@ -269,6 +270,10 @@ CommandCost CmdTerraformLand(DoCommandFlags flags, TileIndex tile, Slope slope, 
 						err.SetTile(t);
 						return err;
 					}
+				}
+				if (CommandCost ret = CheckElevatedRailTerraform(t, z_min, z_max); ret.Failed()) {
+					ret.SetTile(t);
+					return ret;
 				}
 				/* Check if tunnel would take damage */
 				if (direction == -1 && IsTunnelInWay(t, z_min, ITIWF_IGNORE_CHUNNEL)) {

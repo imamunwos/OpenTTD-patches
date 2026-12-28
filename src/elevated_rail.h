@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/** @file elevated_rail.h Railway on free-standing pillars above the terrain. */
+
+#ifndef ELEVATED_RAIL_H
+#define ELEVATED_RAIL_H
+
+#include <climits>
+#include "command_func.h"
+#include "company_type.h"
+#include "direction_type.h"
+#include "extraplanar_infra.h"
+#include "tile_cmd.h"
+
+/** Clearance argument for surface structures which can never stand below an elevated railway. */
+static constexpr int ELEVATED_RAIL_NEVER_BELOW = INT_MAX;
+
+const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile);
+bool IsElevatedRailAbove(TileIndex tile);
+bool IsElevatedGroundRamp(TileIndex tile);
+bool IsElevatedRailStep(const struct ExtraplanarRouteStep &step);
+int GetHighestElevatedRailLevel(TileIndex tile);
+
+bool IsElevatedRailDrag(TileIndex start, TileIndex end, Track track, int level);
+CommandCost CheckElevatedRailSite(DoCommandFlags flags, TileIndex tile, int low, int high);
+CommandCost CheckBuildBelowElevatedRail(TileIndex tile, int clearance);
+CommandCost CheckElevatedRailTerraform(TileIndex tile, int z_min, int z_max);
+Money ElevatedRailCost(TileIndex tile, int level);
+
+void RemoveElevatedGroundRamp(TileIndex tile);
+CommandCost CheckElevatedRampRemoval(TileIndex tile);
+void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner);
+
+void DrawElevatedRail(const TileInfo *ti);
+
+#endif /* ELEVATED_RAIL_H */

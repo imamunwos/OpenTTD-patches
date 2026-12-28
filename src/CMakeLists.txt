@@ -230,6 +230,8 @@ add_files(
     error_gui.cpp
     event_logs.cpp
     event_logs.h
+    elevated_rail.cpp
+    elevated_rail.h
     extraplanar_infra.cpp
     extraplanar_infra.h
     extraplanar_rail.cpp

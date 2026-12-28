@@ -50,6 +50,7 @@
 #include "pathfinder/water_regions.h"
 #include "landscape_cmd.h"
 #include "underground_rail.h"
+#include "elevated_rail.h"
 #include "extraplanar_infra.h"
 #include "underground_road.h"
 #include "rail_cmd.h"
@@ -1512,6 +1513,19 @@ int ClassifyUndergroundRailDrag(TileIndex start, TileIndex end, Track track, int
 	}
 }
 
+/** Whether every tile of a drag has room for elevated track, or already carries it, at this level. */
+bool IsElevatedRailDrag(TileIndex start, TileIndex end, Track track, int level)
+{
+	Trackdir td = TrackToTrackdir(track);
+	if (start != end && ValidateAutoDrag(&td, start, end).Failed()) return false;
+	for (TileIndex tile = start; ; ) {
+		if (!IsValidTile(tile) || (int(GetTileMaxZ(tile)) >= level && FindElevatedRailCell(level, tile) == nullptr)) return false;
+		if (tile == end) return true;
+		tile += ToTileIndexDiff(_trackdelta[td]);
+		if (!IsDiagonalTrackdir(td)) td = GetOtherTrackdir(td);
+	}
+}
+
 /** Drag from the start tile towards the high (raise) or low (lower) end. */
 CommandCost CmdUndergroundGrade(DoCommandFlags flags, TileIndex tile, TileIndex towards, int16_t level, int8_t step)
 {
@@ -1582,8 +1596,8 @@ static CommandCost CmdBuriedSignalImpl(DoCommandFlags flags, TileIndex end, Tile
 		if (!IsValidTile(tile)) return CMD_ERROR;
 		const auto voxel = QueryExtraplanarVoxel(level, tile);
 		if (level > _settings_game.construction.map_height_limit && voxel.domain != ExtraplanarVoxelDomain::AerialBridge) return CMD_ERROR;
-		if (!remove && voxel.infra_kind == ExtraplanarInfraKind::BridgeHeadRamp) return CommandCost(STR_ERROR_CAN_T_BUILD_SIGNALS_HERE);
-		const auto it = voxel.domain == ExtraplanarVoxelDomain::AerialBridge ? _buried_tracks.find({level, tile}) : FindBuriedTile(level, tile);
+		if (!remove && (voxel.infra_kind == ExtraplanarInfraKind::BridgeHeadRamp || voxel.infra_kind == ExtraplanarInfraKind::ViaductRamp)) return CommandCost(STR_ERROR_CAN_T_BUILD_SIGNALS_HERE);
+		const auto it = voxel.domain == ExtraplanarVoxelDomain::AerialBridge ? _buried_tracks.find({voxel.infra->level, tile}) : FindBuriedTile(level, tile);
 		if (it == _buried_tracks.end() || !HasBit(it->second.bits, TrackdirToTrack(td))) return CommandCost(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
 		auto &rail = it->second;
 		if (auto cost = CheckOwnership(static_cast<Owner>(rail.owner)); cost.Failed()) return cost;
@@ -1666,19 +1680,36 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 	std::vector<std::tuple<TileIndex, uint8_t, Track, int, DiagDirection, bool>> changes;
 	uint new_tiles = 0;
 	uint removed_tiles = 0;
+	CommandCost structure_cost(ExpensesType::Construction);
 	for (TileIndex t = start;;) {
 		const Track added_track = TrackdirToTrack(td);
 		const uint8_t bit = TrackToTrackBits(added_track);
 		if (!IsValidTile(t)) return CMD_ERROR;
 		const auto voxel = QueryExtraplanarVoxel(level, t);
-		const bool is_aerial_bridge = voxel.domain == ExtraplanarVoxelDomain::AerialBridge;
+		const bool new_viaduct = !remove && voxel.domain == ExtraplanarVoxelDomain::AerialEmpty;
+		const bool is_aerial_bridge = voxel.domain == ExtraplanarVoxelDomain::AerialBridge || new_viaduct;
 		int z = level;
 		DiagDirection dir = DiagDirection::Invalid;
 		BuriedTrackMap::iterator it;
 		if (is_aerial_bridge) {
-			if (auto owner = CheckOwnership(voxel.infra->owner); owner.Failed()) return owner;
-			if (!remove && !CanExtraplanarVoxelAcceptTrack(voxel, added_track)) {
-				return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+			if (new_viaduct) {
+				/* Track in free air brings its own deck and pillars. */
+				CommandCost site = CheckElevatedRailSite(DoCommandFlags{flags}.Reset(DoCommandFlag::Execute), t, level, level);
+				if (site.Failed()) return site;
+				structure_cost.AddCost(site.GetCost());
+				structure_cost.AddCost(ElevatedRailCost(t, level));
+			} else {
+				if (auto owner = CheckOwnership(voxel.infra->owner); owner.Failed()) return owner;
+				if (!remove && !CanExtraplanarVoxelAcceptTrack(voxel, added_track)) {
+					return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+				}
+				/* A ramp between two decks is stored at its lower end. */
+				z = voxel.infra->level;
+				if (remove && IsElevatedGroundRamp(t) && voxel.infra->IsBridgeHead()) {
+					/* The foot of the ramp stands on the surface and goes with that tile. */
+					auto removal = CheckElevatedRampRemoval(t);
+					if (removal.Failed()) return removal;
+				}
 			}
 			it = _buried_tracks.find({z, t});
 		} else {
@@ -1739,6 +1770,19 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 	if (changes.empty()) return CommandCost(remove ? STR_ERROR_THERE_IS_NO_RAILROAD_TRACK : STR_ERROR_ALREADY_BUILT);
 	if (flags.Test(DoCommandFlag::Execute)) {
 		for (auto [t, bits, added_track, z, uphill, is_aerial_bridge] : changes) {
+			if (is_aerial_bridge) {
+				const auto *cell = FindExtraplanarInfraCell(z, t);
+				if (cell == nullptr) {
+					if (IsTileType(t, TileType::Trees)) Command<Commands::LandscapeClear>::Do(flags, t);
+					AddElevatedRailCell(z, t, ExtraplanarInfraKind::Viaduct, _current_company);
+				} else if (bits == 0 && cell->IsElevated()) {
+					if (cell->IsBridgeHead()) {
+						Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Reset(DoCommandFlag::Auto), t);
+						continue;
+					}
+					RemoveElevatedRailCell(z, t);
+				}
+			}
 			auto it = is_aerial_bridge ? _buried_tracks.find({z, t}) : FindBuriedTile(z, t);
 			if (it == _buried_tracks.end()) {
 				_buried_tracks[{z, t}] = {t, static_cast<int16_t>(z), label, bits, static_cast<uint8_t>(_current_company.base()), uphill};
@@ -1765,6 +1809,7 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 	} else {
 		cost.AddCost(TunnelExcavationCost(new_tiles));
 	}
+	cost.AddCost(structure_cost.GetCost());
 	return cost;
 }
 
@@ -1863,6 +1908,7 @@ CommandCost CmdBuildTrainDepot(DoCommandFlags flags, TileIndex tile, RailType ra
 		if (cost.Failed()) return cost;
 	}
 
+	if (CommandCost ret = CheckBuildBelowElevatedRail(tile, 2); ret.Failed()) return ret;
 	if (IsBridgeAbove(tile)) {
 		CommandCost ret = IsDepotBridgeAboveOK(tile, TransportType::Rail, dir, GetBridgeAboveInfo(tile));
 		if (ret.Failed()) return ret;
@@ -5789,6 +5835,26 @@ extern const TileTypeProcs _tile_type_rail_procs = {
 	.terraform_tile_proc = TerraformTile_Rail,
 };
 
+/** Draw the signals of a layered rail piece at the elevation given by the tile info. */
+void DrawBuriedSignals(const TileInfo *ti, const BuriedTrack &track, TrackBits pieces, const RailTypeInfo *rti)
+{
+	static constexpr SignalOffsets images[] = {SIGNAL_TO_SOUTHWEST,SIGNAL_TO_SOUTHEAST,SIGNAL_TO_WEST,SIGNAL_TO_WEST,SIGNAL_TO_NORTH,SIGNAL_TO_NORTH,
+			SIGNAL_TO_NORTH,SIGNAL_TO_NORTH,SIGNAL_TO_NORTHEAST,SIGNAL_TO_NORTHWEST,SIGNAL_TO_EAST,SIGNAL_TO_EAST,SIGNAL_TO_SOUTH,SIGNAL_TO_SOUTH};
+	for (Trackdir td : SetTrackdirBitIterator(static_cast<TrackdirBits>(track.signals))) {
+		const Track tr = TrackdirToTrack(td);
+		if (!HasTrack(pieces, tr)) continue;
+		const uint8_t aspect = _underground_reservations.GetSignalAspect(track.tile, track.level, td);
+		const bool green = aspect != 0;
+		const auto type = HasBit(track.one_way,tr) ? SignalType::PathOneWay : SignalType::Path;
+		const SignalVariant variant = HasBit(track.semaphore, tr) ? SignalVariant::Semaphore : SignalVariant::Electric;
+		const auto custom = GetCustomSignalSprite(rti, ti->tile, type, variant, aspect, { CSSC_TRACK }, track.signal_styles[tr], GetBuriedSignalProgram(track, tr), ti->z).sprite;
+		const SpriteID sprite = custom.sprite != 0 ? custom.sprite + images[td] : SPR_SIGNALS_BASE - 16 + to_underlying(type) * 16 + HasBit(track.semaphore,tr) * 64 + images[td] * 2 + green + 64;
+		uint x,y;
+		GetSignalXYByTrackdir(track.tile, td, false, x, y);
+		AddSortableSpriteToDraw(sprite, custom.sprite != 0 ? custom.pal : PAL_NONE, x, y, ti->z + GetPartialPixelZ(x & 15,y & 15,ti->tileh), {{},{1,1,10},{}});
+	}
+}
+
 void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 {
 	if (pieces == TRACK_BIT_NONE) return;
@@ -5825,23 +5891,7 @@ void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 			}
 		}
 	}
-	if (!depot && track.signals != 0) {
-		static constexpr SignalOffsets images[] = {SIGNAL_TO_SOUTHWEST,SIGNAL_TO_SOUTHEAST,SIGNAL_TO_WEST,SIGNAL_TO_WEST,SIGNAL_TO_NORTH,SIGNAL_TO_NORTH,
-				SIGNAL_TO_NORTH,SIGNAL_TO_NORTH,SIGNAL_TO_NORTHEAST,SIGNAL_TO_NORTHWEST,SIGNAL_TO_EAST,SIGNAL_TO_EAST,SIGNAL_TO_SOUTH,SIGNAL_TO_SOUTH};
-		for (Trackdir td : SetTrackdirBitIterator(static_cast<TrackdirBits>(track.signals))) {
-			const Track tr = TrackdirToTrack(td);
-			if (!HasTrack(pieces, tr)) continue;
-			const uint8_t aspect = _underground_reservations.GetSignalAspect(track.tile, track.level, td);
-			const bool green = aspect != 0;
-			const auto type = HasBit(track.one_way,tr) ? SignalType::PathOneWay : SignalType::Path;
-			const SignalVariant variant = HasBit(track.semaphore, tr) ? SignalVariant::Semaphore : SignalVariant::Electric;
-			const auto custom = GetCustomSignalSprite(rti, ti->tile, type, variant, aspect, { CSSC_TRACK }, track.signal_styles[tr], GetBuriedSignalProgram(track, tr), ti->z).sprite;
-			const SpriteID sprite = custom.sprite != 0 ? custom.sprite + images[td] : SPR_SIGNALS_BASE - 16 + to_underlying(type) * 16 + HasBit(track.semaphore,tr) * 64 + images[td] * 2 + green + 64;
-			uint x,y;
-			GetSignalXYByTrackdir(track.tile, td, false, x, y);
-			AddSortableSpriteToDraw(sprite, custom.sprite != 0 ? custom.pal : PAL_NONE, x, y, ti->z + GetPartialPixelZ(x & 15,y & 15,ti->tileh), {{},{1,1,10},{}});
-		}
-	}
+	if (!depot && track.signals != 0) DrawBuriedSignals(ti, track, pieces, rti);
 	if (!depot) DrawBuriedRailCatenary(ti, track, pieces, rt);
 	if (rti->UsesOverlay()) {
 		DrawTrackBitsOverlay(ti, pieces, rti, RailGroundType::Barren, false, Corner::Invalid, Corner::Invalid, true);

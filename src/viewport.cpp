@@ -61,6 +61,7 @@
  */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "external_city.h"
 #include "clear_map.h"
 #include "rain_overlay.h"
@@ -1040,6 +1041,12 @@ Viewport *IsPtInWindowViewport(const Window *w, int x, int y)
 	return nullptr;
 }
 
+/** Whether the elevated construction tools address this tile at the selected height instead of its surface. */
+bool IsElevatedRailSelectionTile(TileIndex tile)
+{
+	return _elevated_rail_mode && _underground_rail_view && IsValidTile(tile) && int(GetTileMaxZ(tile)) <= _rail_slice_level;
+}
+
 /**
  * Translate screen coordinate in a viewport to underlying tile coordinate.
  *
@@ -1076,7 +1083,7 @@ Point TranslateXYToTileCoord(const Viewport *vp, int x, int y, bool clamp_to_map
 		}
 		Point cut = InverseRemapCoords(sx, sy + _rail_slice_level * int(TILE_HEIGHT * ZOOM_BASE));
 		if (IsInsideMM(cut.x, 0, Map::MaxX() * TILE_SIZE) && IsInsideMM(cut.y, 0, Map::MaxY() * TILE_SIZE) &&
-				GetTileMaxZ(TileVirtXY(cut.x, cut.y)) > _rail_slice_level) return cut;
+				(GetTileMaxZ(TileVirtXY(cut.x, cut.y)) > _rail_slice_level || IsElevatedRailSelectionTile(TileVirtXY(cut.x, cut.y)))) return cut;
 	}
 	return InverseRemapCoords2(
 			ScaleByZoom(x - vp->left, vp->zoom) + vp->virtual_left,
@@ -1619,6 +1626,11 @@ static StringSpriteToDraw &AddStringToDraw(ViewportDrawerDynamic *vdd, int x, in
  */
 void DrawSelectionSprite(SpriteID image, PaletteID pal, const TileInfo *ti, int z_offset, FoundationPart foundation_part, int extra_offs_x, int extra_offs_y, const SubSprite *sub)
 {
+	if (IsElevatedRailSelectionTile(ti->tile) && ti->z == _rail_slice_level * int(TILE_HEIGHT)) {
+		AddSortableSpriteToDraw(image, pal, ti->x, ti->y, ti->z + z_offset, {{0, 0, 1 - z_offset}, {TILE_SIZE, TILE_SIZE, 0}, {extra_offs_x, extra_offs_y, z_offset - 1}}, false, sub);
+		return;
+	}
+
 	if (_vd.foundation[foundation_part] == -1) {
 		/* draw on real ground */
 		AddTileSpriteToDraw(image, pal, ti->x, ti->y, ti->z + z_offset, sub, extra_offs_x, extra_offs_y);
@@ -2158,6 +2170,11 @@ static void ViewportAddLandscape()
 					if (min_visible_height < bridge_height + MAX_TILE_EXTENT_TOP) tile_visible = true;
 				}
 
+				if (!tile_visible && !cut && (IsElevatedRailAbove(_cur_ti.tile) || IsElevatedRailSelectionTile(_cur_ti.tile))) {
+					const int top = std::max(GetHighestElevatedRailLevel(_cur_ti.tile), _elevated_rail_mode ? _rail_slice_level : 0) - int(GetTileZ(_cur_ti.tile));
+					if (min_visible_height < ZOOM_BASE * int(TILE_HEIGHT) * top + MAX_TILE_EXTENT_TOP) tile_visible = true;
+				}
+
 				/* Would a higher bridge on a more southern tile be visible?
 				 * If yes, we need to loop over more rows to possibly find one. */
 				if (min_visible_height < potential_bridge_height + MAX_TILE_EXTENT_TOP) last_row = false;
@@ -2227,7 +2244,14 @@ static void ViewportAddLandscape()
 					if (portal) DrawGroundSprite(SPR_FLAT_BARE_LAND, PAL_NONE);
 					_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti, { min_visible_height, no_ground_tiles });
 				}
-				if (_cur_ti.tile != INVALID_TILE && min_visible_height <= 0) {
+				if (!cut && _cur_ti.tile != INVALID_TILE) DrawElevatedRail(&_cur_ti);
+				if (_cur_ti.tile != INVALID_TILE && !cut && IsElevatedRailSelectionTile(_cur_ti.tile)) {
+					/* The tools work on the deck, so that is where the selection belongs. */
+					TileInfo deck = _cur_ti;
+					deck.z = plane;
+					deck.tileh = SLOPE_FLAT;
+					DrawTileSelection(&deck);
+				} else if (_cur_ti.tile != INVALID_TILE && min_visible_height <= 0) {
 					DrawTileSelection(&_cur_ti);
 					DrawTileZoning(&_cur_ti);
 				}
@@ -4714,6 +4738,7 @@ static void ViewportDoDrawPhase2(Viewport *vp, ViewportDrawerDynamic *vdd)
 
 bool _underground_rail_view = false;
 int _rail_slice_level = 0;
+bool _elevated_rail_mode = false;
 
 void SetUndergroundRailView(bool enabled, int level)
 {
@@ -4974,7 +4999,7 @@ static void FollowUndergroundLayer(const Vehicle *v)
 {
 	/* A road vehicle on buried road changes layer just like a train entering a tunnel. */
 	const bool road_inside = v != nullptr && v->type == VehicleType::Road && RoadVehicle::From(v)->buried_level != INT16_MIN;
-	const bool inside = (v != nullptr && v->type == VehicleType::Train && IsTrainInsideRailTunnel(Train::From(v))) || road_inside;
+	const bool inside = (v != nullptr && v->type == VehicleType::Train && v->vehstatus.Test(VehState::Hidden) && IsTrainInsideRailTunnel(Train::From(v))) || road_inside;
 	if (!inside && !_following_underground) return;
 	if (inside && !_following_underground) {
 		_previous_slice_enabled = _underground_rail_view;

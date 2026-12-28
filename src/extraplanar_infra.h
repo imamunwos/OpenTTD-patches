@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "bridge.h"
@@ -24,6 +25,8 @@ enum class ExtraplanarInfraKind : uint8_t {
 	BridgeDeck,        ///< Elevated bridge middle span deck (unrestricted track/junctions/signals).
 	BridgeHeadFlat,    ///< Elevated bridgehead flush with terrain (unrestricted portal, allows junctions).
 	BridgeHeadRamp,    ///< Elevated sloped bridgehead rising 1 level onto deck (restricted to normal inward track).
+	Viaduct,           ///< Free-standing deck on its own pillars, built together with its track (unrestricted tracks).
+	ViaductRamp,       ///< Free-standing ramp from this level to the next one (restricted to normal inward track).
 };
 
 /** Metadata for a straight elevated extraplanar bridge shell (decoupled from track/rail). */
@@ -51,11 +54,16 @@ struct ExtraplanarInfraCell {
 	BridgePieces bridge_piece = BRIDGE_PIECE_MIDDLE_ODD;
 	DiagDirection portal_inward = DiagDirection::Invalid; ///< Direction entering the bridge from surface (heads only).
 
+	/** Whether this piece belongs to an elevated railway instead of a bridge span. */
+	bool IsElevated() const { return this->IsBridge() && this->span_id == 0; }
+
 	bool IsBridge() const
 	{
 		return this->kind == ExtraplanarInfraKind::BridgeDeck ||
 				this->kind == ExtraplanarInfraKind::BridgeHeadFlat ||
-				this->kind == ExtraplanarInfraKind::BridgeHeadRamp;
+				this->kind == ExtraplanarInfraKind::BridgeHeadRamp ||
+				this->kind == ExtraplanarInfraKind::Viaduct ||
+				this->kind == ExtraplanarInfraKind::ViaductRamp;
 	}
 
 	bool IsBridgeHead() const
@@ -91,6 +99,13 @@ using ExtraplanarBridgeSpanMap = std::map<uint32_t, ExtraplanarBridgeSpan>;
 
 extern ExtraplanarInfraMap _extraplanar_infra;
 extern ExtraplanarBridgeSpanMap _extraplanar_bridge_spans;
+/** Levels of the elevated railway structures stored for each tile, for quick queries from the surface. */
+extern std::map<TileIndex, std::set<int16_t>> _elevated_rail_levels;
+
+/** Add one piece of elevated railway structure. The caller has checked the space. */
+bool AddElevatedRailCell(int level, TileIndex tile, ExtraplanarInfraKind kind, Owner owner, DiagDirection inward = DiagDirection::Invalid);
+/** Remove one piece of elevated railway structure, leaving bridge spans alone. */
+bool RemoveElevatedRailCell(int level, TileIndex tile);
 
 void ClearExtraplanarInfra();
 

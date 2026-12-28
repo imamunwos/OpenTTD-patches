@@ -8,6 +8,7 @@
 /** @file town_cmd.cpp Handling of town tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
 #include "road.h"
@@ -2899,6 +2900,7 @@ static inline CommandCost CanBuildHouseHere(TileIndex tile, TownID town, CanBuil
 
 	/* building under a bridge? */
 	if (IsBridgeAbove(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	if (CommandCost ret = CheckBuildBelowElevatedRail(tile, ELEVATED_RAIL_NEVER_BELOW); ret.Failed()) return ret;
 
 	/* We might be replacing an existing house, otherwise check if we can clear land. */
 	if (!(flags.Test(CanBuildHouseHereFlag::Replace) && GetTileType(tile) == TileType::House)) {
@@ -3925,7 +3927,7 @@ static CommandCost TownActionBuildStatue(Town *t, DoCommandFlags flags)
 		/* Statues can be build on slopes, just like houses. Only the steep slopes is a no go. */
 		if (IsSteepSlope(GetTileSlope(tile))) continue;
 		/* Don't build statues under bridges. */
-		if (IsBridgeAbove(tile)) continue;
+		if (IsBridgeAbove(tile) || IsElevatedRailAbove(tile)) continue;
 
 		/* A clear-able open space is always preferred. */
 		if ((IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees)) && CheckClearTile(tile)) {

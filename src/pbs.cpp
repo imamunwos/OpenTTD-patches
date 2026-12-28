@@ -411,7 +411,7 @@ bool TryClearDetachedRailBridgeReservation(TileIndex tile)
 		const auto out = TrackdirToExitdir(ReverseTrackdir(into));
 		const auto delta = TileIndexDiffCByDiagDir(out);
 		const TileIndex approach = TileAddWrap(tile, delta.x, delta.y);
-		if (!IsValidTile(approach) || _unfinished_portals.contains(approach) ||
+		if (!IsValidTile(approach) || HasExtraplanarPortal(approach) ||
 				(GetReservedTrackbits(approach) & DiagdirReachesTracks(out)) != TRACK_BIT_NONE ||
 				TunnelBridgeIsFree(tile, other_end, nullptr, TBIFM_ACROSS_ONLY).Failed() ||
 				GetTrainForReservation(tile, track) != nullptr) return false;
@@ -674,7 +674,7 @@ static PBSTileInfo FollowReservation(Owner o, RailTypes rts, TileIndex tile, Tra
 	 * are on the same tile. The reservation on the next tile
 	 * is not ours in this case, so exit. */
 	const bool buried_origin = v != nullptr && v->lookahead && v->lookahead->flags.Test(TrainReservationLookAheadFlag::BuriedExitApproach) &&
-			_unfinished_portals.contains(tile) && v->lookahead->reservation_end_tile == tile && v->lookahead->reservation_end_trackdir == trackdir;
+			HasExtraplanarPortal(tile) && v->lookahead->reservation_end_tile == tile && v->lookahead->reservation_end_trackdir == trackdir;
 	if (!buried_origin && !(flags & FRF_TB_EXIT_FREE) && !HasReservedTracks(tile, TrackToTrackBits(TrackdirToTrack(trackdir)))) return PBSTileInfo(tile, trackdir, false);
 
 	RailType rt = INVALID_RAILTYPE;

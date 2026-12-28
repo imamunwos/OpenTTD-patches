@@ -8,6 +8,7 @@
 /** @file industry_cmd.cpp Handling of industry tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "external_city.h"
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
@@ -1542,7 +1543,7 @@ static CommandCost CheckIfIndustryTilesAreFree(TileIndex tile, const IndustryTil
 		} else {
 			CommandCost ret = EnsureNoVehicleOnGround(cur_tile);
 			if (ret.Failed()) return ret;
-			if (IsBridgeAbove(cur_tile)) return CommandCost(STR_ERROR_SITE_UNSUITABLE);
+			if (IsBridgeAbove(cur_tile) || IsElevatedRailAbove(cur_tile)) return CommandCost(STR_ERROR_SITE_UNSUITABLE);
 
 			const IndustryTileSpec *its = GetIndustryTileSpec(gfx);
 

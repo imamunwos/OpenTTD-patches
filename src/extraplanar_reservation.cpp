@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "extraplanar_reservation.h"
+#include "elevated_rail.h"
 
 #include <algorithm>
 #include <string>
@@ -372,6 +373,7 @@ bool ExtraplanarReservations::CanAppendTo(VehicleID owner, std::span<const Extra
 			if (other == owner) continue;
 			for (size_t i = booked.end; i < booked.route.size(); ++i) {
 				const auto &blocking = booked.route[i];
+				if (IsElevatedRailStep(blocking)) continue;
 				if (step.direction == ReverseTrackdir(blocking.direction) && step.ConflictsWith(blocking)) {
 					return reject("opposing-route", step, index, blocking, other, "planned", i);
 				}
@@ -383,8 +385,9 @@ bool ExtraplanarReservations::CanAppendTo(VehicleID owner, std::span<const Extra
 
 /** Find a legal block end without publishing any track or slot changes.
  * Crossing a rejected waiting position still requires permission to pass its
- * signal and the ability to reserve every piece to the next stopping point. */
-std::optional<ExtraplanarReservations::BlockPlan> ExtraplanarReservations::PlanBlock(VehicleID owner, const std::vector<ExtraplanarRouteStep> &route, size_t from)
+ * signal and the ability to reserve every piece to the next stopping point.
+ * Without join_ramps, the caller itself reserves the surface beyond an elevated ramp. */
+std::optional<ExtraplanarReservations::BlockPlan> ExtraplanarReservations::PlanBlock(VehicleID owner, const std::vector<ExtraplanarRouteStep> &route, size_t from, bool join_ramps)
 {
 	const Train *train = Train::GetIfValid(owner);
 	const auto reject = [&](std::string_view reason, size_t index) -> std::optional<BlockPlan> {
@@ -437,6 +440,11 @@ std::optional<ExtraplanarReservations::BlockPlan> ExtraplanarReservations::PlanB
 		}
 		if (!ReserveBuriedSignalProgram(owner, step)) return reject("signal-program", end);
 		end = next;
+	}
+	/* The foot of an elevated ramp is ordinary open track, not a stopping point.
+	 * As on a bridge, the block includes the surface up to the next safe position. */
+	if (join_ramps && train != nullptr && end == route.size() && end > from + 1 && IsExtraplanarPortalExit(route.back()) && IsElevatedGroundRamp(route.back().tile)) {
+		return BlockPlan{end - 1, true};
 	}
 	return BlockPlan{end, false};
 }
@@ -493,7 +501,7 @@ bool ExtraplanarReservations::TryReserveInitial(VehicleID owner, const std::vect
 		if (train == nullptr || !this->Free(route, 0, 1) || !StageExtraplanarSignalPass(train, route[1])) return false;
 		from = 1;
 	}
-	const auto plan = this->PlanBlock(owner, route, from);
+	const auto plan = this->PlanBlock(owner, route, from, required_outlet == nullptr);
 	if (!plan) return false;
 	/* Do not publish a depot-only block or a deferred surface request. */
 	if (depot_departure && (plan->end < 2 || plan->requires_surface)) return false;
@@ -503,6 +511,8 @@ bool ExtraplanarReservations::TryReserveInitial(VehicleID owner, const std::vect
 		if (claim.end == claim.route.size() && plan->end == route.size()) continue;
 		for (size_t i = claim.first; i < claim.route.size(); ++i) {
 			const auto &piece = claim.route[i];
+			/* A plan does not hold elevated track. Each block there is booked to a safe position. */
+			if (i >= claim.end && IsElevatedRailStep(piece)) continue;
 			if (std::ranges::any_of(route, [&](const auto &step) {
 				return step.direction == ReverseTrackdir(piece.direction) && step.ConflictsWith(piece);
 			})) return false;
@@ -542,7 +552,7 @@ bool ExtraplanarReservations::TryReserveFollowingPortal(VehicleID owner, const s
 {
 	if (route.empty()) return false;
 	TraceRestrictSlotReservation slots(owner);
-	const auto plan = this->PlanBlock(owner, route, 0);
+	const auto plan = this->PlanBlock(owner, route, 0, required_outlet == nullptr);
 	if (!plan || !this->Append(owner, route, true)) return false;
 	auto &claim = this->claims.at(owner);
 	const size_t end = claim.end + plan->end;
@@ -583,7 +593,7 @@ bool ExtraplanarReservations::ExtendAtSignal(VehicleID owner)
 		this->DebugBlockRejection(owner, "signal-program", start, claim.end);
 		return false;
 	}
-	const auto plan = this->PlanBlock(owner, claim.route, claim.end);
+	const auto plan = this->PlanBlock(owner, claim.route, claim.end, true);
 	if (!plan) return false;
 	if (outlet && !ReserveBuriedSignalProgram(owner, start)) {
 		this->DebugBlockRejection(owner, "outlet-signal", start, claim.end);

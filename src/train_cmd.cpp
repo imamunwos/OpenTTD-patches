@@ -1712,7 +1712,7 @@ bool ReserveBuriedExitAhead(Train *train, const UndergroundRouteStep *here, cons
 /** A physical signal at an outlet authorises entry to the surface block. */
 bool ReserveBuriedPortalExitSignal(VehicleID id, const UndergroundRouteStep &step, bool must_join)
 {
-	if (!IsBuriedPortalExit(step) || !BuriedSignalStyle(step)) return true;
+	if (!IsBuriedPortalExit(step) || (!must_join && !BuriedSignalStyle(step))) return true;
 	Train *train = Train::Get(id);
 	const Train *front = train->GetMovingFront();
 	const auto &claim = _underground_reservations.Claims().at(id);
@@ -14331,8 +14331,9 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 								CFollowTrackRail onward(consist);
 								if (onward.FollowFromUndergroundExit(here, TrackdirToExitdir(piece->direction))) {
 									const Trackdir next_td = FindFirstTrackdir(onward.new_td_bits);
-									if ((consist->UsingRealisticBraking() || _settings_game.pf.reserve_paths || HasPbsSignalOnTrackdir(onward.new_tile, next_td)) &&
-											!ReserveBuriedExitAhead(consist, &*piece, &*piece, true)) {
+									/* The booked block ends here, so moving on always needs a new
+									 * reservation, whatever signals and braking model are in use. */
+									if (!ReserveBuriedExitAhead(consist, &*piece, &*piece, true)) {
 										DebugBuriedPortalWait(v, "exit-reservation", here, onward.new_tile, next_td);
 										consist->cur_speed = 0;
 										consist->subspeed = 0;

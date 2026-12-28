@@ -8,6 +8,7 @@
 /** @file station_cmd.cpp Handling of station tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "tracerestrict.h"
 #include <functional>
 #include <set>
@@ -976,8 +977,10 @@ CommandCost CheckBuildableTile(TileIndex tile, DiagDirections invalid_dirs, int 
 	if (check_bridge && IsBridgeAbove(tile)) {
 		return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 	}
+	CommandCost ret = CheckBuildBelowElevatedRail(tile, check_bridge ? ELEVATED_RAIL_NEVER_BELOW : 2);
+	if (ret.Failed()) return ret;
 
-	CommandCost ret = EnsureNoVehicleOnGround(tile);
+	ret = EnsureNoVehicleOnGround(tile);
 	if (ret.Failed()) return ret;
 
 	auto [tileh, z] = GetTileSlopeZ(tile);
@@ -2083,6 +2086,7 @@ void ChangeOwnerOfBuriedRail(Owner old_owner, Owner new_owner)
 	bool changed = false;
 	Company *old_c = Company::GetIfValid(old_owner);
 	Company *new_c = new_owner != INVALID_OWNER ? Company::GetIfValid(new_owner) : nullptr;
+	ChangeOwnerOfElevatedRail(old_owner, new_owner);
 
 	for (auto it = _buried_tracks.begin(); it != _buried_tracks.end();) {
 		if (it->second.owner == old_owner.base()) {

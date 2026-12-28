@@ -147,13 +147,17 @@ void ChangeOwnerOfBuriedRail(Owner old_owner, Owner new_owner);
 void MigrateLegacyRailTunnels(bool during_load = true);
 void RemoveUnfinishedPortal(TileIndex tile);
 struct TileInfo;
+struct RailTypeInfo;
 void DrawUnfinishedPortal(TileInfo *ti, uint32_t label);
 std::pair<const BuriedTrack *, TrackBits> GetBuriedTrackForView(int level, TileIndex tile);
 void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces);
+void DrawBuriedSignals(const TileInfo *ti, const BuriedTrack &track, TrackBits pieces, const RailTypeInfo *rti);
 
 extern bool _underground_rail_view;
 extern int _rail_slice_level; ///< Absolute elevation of the local cut plane, in terrain levels.
 bool IsSurfaceTileVisibleAtLevel(TileIndex tile, int level);
+extern bool _elevated_rail_mode; ///< Construction tools build above the surface, at #_rail_slice_level.
+bool IsElevatedRailSelectionTile(TileIndex tile);
 void SetUndergroundRailView(bool enabled, int level);
 /** A route step actually using a portal, at the elevation of its mouth. */
 bool IsBuriedPortal(const UndergroundRouteStep &step);
