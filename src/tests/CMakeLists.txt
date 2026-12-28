@@ -22,6 +22,7 @@ add_test_files(
     serialisation.cpp
     string_consumer.cpp
     string_func.cpp
+    sprite_smoothing.cpp
     strings_func.cpp
     test_bitset.cpp
     test_main.cpp

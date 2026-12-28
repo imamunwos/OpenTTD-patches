@@ -203,3 +203,6 @@ STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :高架が邪魔です
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}ここにスロープを建設できません...
 STR_ELEVATED_RAIL_MIXED_TRACK :高架の線路や道路は、選んだ高さより低い土地の上にだけ敷けます
 STR_ELEVATED_RAIL_TOOLTIP :{BLACK}高架の建設を切り替えます。線路や道路は選んだ高さの柱の上に敷かれ、トンネルのボタンでその高さまで上がるスロープを建設します。
+
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING2}
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :画面を拡大したとき、画像セットに拡大用の絵が無い車両や建物などを、四角いドットのままではなく、なめらかな輪郭と陰影で表示します。32bppの描画方式が必要です

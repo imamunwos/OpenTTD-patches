@@ -25,6 +25,7 @@
 #include "scope_info.h"
 #include "spritecache.h"
 #include "spritecache_internal.h"
+#include "sprite_smoothing.h"
 #include "blitter/32bpp_base.hpp"
 
 #include "table/sprites.h"
@@ -217,7 +218,7 @@ uint GetMaxSpriteID()
 	return (uint)_spritecache.size();
 }
 
-static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src, ZoomLevel tgt, bool dry_run)
+static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src, ZoomLevel tgt, bool dry_run, bool smooth)
 {
 	uint8_t scaled_1 = ScaleByZoom(1, (ZoomLevel)(src - tgt));
 	const auto &src_sprite = sprite[src];
@@ -231,6 +232,7 @@ static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src
 	dest_sprite.x_offs = src_sprite.x_offs * scaled_1;
 	dest_sprite.y_offs = src_sprite.y_offs * scaled_1;
 	dest_sprite.colours = src_sprite.colours;
+	if (smooth) dest_sprite.colours.Set({SpriteComponent::RGB, SpriteComponent::Alpha});
 
 	if (dry_run) {
 		dest_sprite.data = nullptr;
@@ -238,6 +240,11 @@ static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src
 	}
 
 	dest_sprite.AllocateData(tgt, static_cast<size_t>(dest_sprite.width) * dest_sprite.height);
+
+	if (smooth) {
+		SmoothEnlargeSprite(src_sprite, dest_sprite, src - tgt);
+		return true;
+	}
 
 	SpriteLoader::CommonPixel *dst = dest_sprite.data;
 	for (int y = 0; y < dest_sprite.height; y++) {
@@ -386,7 +393,7 @@ static bool PadSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels spr
 	return true;
 }
 
-static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels sprite_avail, SpriteEncoder *encoder, LowZoomLevels zoom_levels)
+static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels sprite_avail, SpriteEncoder *encoder, LowZoomLevels zoom_levels, bool smooth)
 {
 	ZoomLevel first_avail = sprite_avail.FindFirstBit();
 	ZoomLevel first_needed = zoom_levels.FindFirstBit();
@@ -399,7 +406,7 @@ static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels 
 			if (_settings_client.gui.sprite_zoom_min == ZoomLevel::Normal) {
 				if (first_avail != ZoomLevel::Min) {
 					/* Ensure dimensions of ZoomLevel::Min are set if the first available sprite level was ZoomLevel::In2x */
-					if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, true)) return false;
+					if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, true, smooth)) return false;
 				}
 				ResizeSpriteOut(sprite, ZoomLevel::Normal, false);
 			}
@@ -424,13 +431,13 @@ static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels 
 
 	/* Create a fully zoomed image if it does not exist */
 	if (first_avail != ZoomLevel::Min) {
-		if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, !zoom_levels.Test(ZoomLevel::Min))) return false;
+		if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, !zoom_levels.Test(ZoomLevel::Min), smooth)) return false;
 		sprite_avail.Set(ZoomLevel::Min);
 	}
 
 	/* Create a zoomed image of the first required zoom if there any no sources which are equally or more zoomed in */
 	if (zoom_levels.Any() && start > ZoomLevel::Min && start < first_avail && zoom_levels.Test(start)) {
-		if (!ResizeSpriteIn(sprite, first_avail, start, false)) return false;
+		if (!ResizeSpriteIn(sprite, first_avail, start, false, smooth)) return false;
 		sprite_avail.Set(start);
 	}
 
@@ -594,7 +601,10 @@ static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_ty
 		return s;
 	}
 
-	if (!ResizeSprites(sprite, load_result.loaded_sprites, encoder, zoom_levels)) {
+	/* Blending needs colours outside the palette. */
+	const bool smooth = _settings_client.gui.smooth_enlarged_sprites && sprite_type == SpriteType::Normal &&
+			BlitterFactory::GetCurrentBlitter()->GetScreenDepth() == 32;
+	if (!ResizeSprites(sprite, load_result.loaded_sprites, encoder, zoom_levels, smooth)) {
 		if (id == SPR_IMG_QUERY) UserError("Okay... something went horribly wrong. I couldn't resize the fallback sprite. What should I do?");
 		return (void*)GetRawSprite(SPR_IMG_QUERY, SpriteType::Normal, LOW_ZOOM_ALL_BITS, &allocator, encoder);
 	}

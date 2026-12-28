@@ -3295,3 +3295,6 @@ STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :Elevated structure in the way
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}Can't build ramp here...
 STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track or road must be below the selected height
 STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height, and the tunnel tool builds a ramp up to it.
+
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter

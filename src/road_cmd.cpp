@@ -2250,8 +2250,8 @@ static SpriteID GetRoadGroundSprite(const TileInfo *ti, Roadside roadside, const
 
 		switch (roadside) {
 			case Roadside::Barren:
-				*pal = PALETTE_TO_BARE_LAND;
-			    return SPR_FLAT_GRASS_TILE + SlopeToSpriteOffset(ti->tileh);
+				/* Recoloured grass stays green when the graphics set draws it in 32bpp. */
+				return SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh);
 
 			case Roadside::Grass:
 			case Roadside::GrassRoadWorks:

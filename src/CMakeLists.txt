@@ -570,6 +570,8 @@ add_files(
     sprite.cpp
     sprite.h
     sprite_id_type.h
+    sprite_smoothing.cpp
+    sprite_smoothing.h
     spritecache.cpp
     spritecache.h
     station.cpp
