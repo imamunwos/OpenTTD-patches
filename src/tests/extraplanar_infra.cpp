@@ -1093,6 +1093,10 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRail - depots, conversion and cle
 	CHECK(FindElevatedRailCell(2, depot) != nullptr);
 	CHECK(Depot::GetNumItems() == 1);
 
+	/* The curves which join a depot beside the track turn the deck into a junction. */
+	CHECK(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(15, 10), TileXY(15, 10), RAILTYPE_RAIL, TRACK_LEFT, 2, false).GetErrorMessage() == INVALID_STRING_ID);
+	CHECK((GetExtraplanarRailPieceExact(2, TileXY(15, 10))->bits & TRACK_BIT_LEFT) != 0);
+
 	REQUIRE(CmdConvertBuriedRail(DoCommandFlag::Execute, TileXY(20, 10), depot, RAILTYPE_ELECTRIC, 2, INVALID_TRACK, false, true).Succeeded());
 	const uint32_t electric = FlattenNewGRFLabel(GetRailTypeInfo(RAILTYPE_ELECTRIC)->label);
 	for (uint x = 10; x <= 20; ++x) {

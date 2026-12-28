@@ -3951,14 +3951,147 @@ void DrawBridgeMiddle(const TileInfo *ti)
 
 
 /** Bridge design which supplies the deck, ramp and pillar sprites of elevated railways. */
-static constexpr BridgeType ELEVATED_RAIL_BRIDGE_TYPE = 1;
 
-/** Draw the pillars below an elevated deck down to the terrain. */
-static void DrawElevatedPillars(const TileInfo *ti, uint8_t bridge_offset, Axis axis, int z)
+/** Part of a tile covered by an elevated deck, in the order of the sprites. */
+enum class ElevatedDeckShape : uint8_t { Whole, North, South, West, East };
+
+/** A track around a corner only needs half of the tile. */
+static ElevatedDeckShape GetElevatedDeckShape(TrackBits tracks, bool facility)
 {
-	const PalSpriteID *psid = &GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_MIDDLE_ODD)[bridge_offset];
-	if (axis != Axis::X) psid += 4;
-	DrawBridgePillars(psid[2], ti, axis, true, ti->x + (axis == Axis::X ? 0 : 12), ti->y + (axis == Axis::X ? 12 : 0), z - BRIDGE_Z_START);
+	if (facility) return ElevatedDeckShape::Whole;
+	switch (tracks) {
+		case TRACK_BIT_UPPER: return ElevatedDeckShape::North;
+		case TRACK_BIT_LOWER: return ElevatedDeckShape::South;
+		case TRACK_BIT_LEFT: return ElevatedDeckShape::West;
+		case TRACK_BIT_RIGHT: return ElevatedDeckShape::East;
+		default: return ElevatedDeckShape::Whole;
+	}
+}
+
+/** Whether a deck reaches the given side of its tile. */
+static bool DoesElevatedDeckReach(ElevatedDeckShape shape, DiagDirection side)
+{
+	switch (shape) {
+		case ElevatedDeckShape::North: return side == DiagDirection::NE || side == DiagDirection::NW;
+		case ElevatedDeckShape::South: return side == DiagDirection::SE || side == DiagDirection::SW;
+		case ElevatedDeckShape::West: return side == DiagDirection::SW || side == DiagDirection::NW;
+		case ElevatedDeckShape::East: return side == DiagDirection::NE || side == DiagDirection::SE;
+		default: return true;
+	}
+}
+
+/**
+ * Whether an elevated deck continues beyond a side of its tile, so that there is no parapet.
+ * Neighbouring tracks share one wide deck, but roads are only open where they are connected.
+ */
+static bool IsElevatedDeckOpen(TileIndex tile, int level, DiagDirection side, const BuriedRoad *road)
+{
+	if (road != nullptr && !static_cast<RoadBits>(road->bits).Any(DiagDirToRoadBits(side))) return false;
+	const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
+	if (!IsValidTile(next)) return false;
+	const DiagDirection back = ReverseDiagDir(side);
+
+	const auto reaches = [&](int16_t at_level, const ExtraplanarInfraCell &cell) {
+		if (cell.kind == ExtraplanarInfraKind::BridgeHeadRamp) return at_level == level && cell.portal_inward == back && (road != nullptr) == (FindElevatedRoadRamp(next) != nullptr);
+		const auto other = _buried_roads.find({at_level, next});
+		if ((road != nullptr) != (other != _buried_roads.end())) return false;
+		if (cell.kind == ExtraplanarInfraKind::ViaductRamp) return cell.portal_inward == (at_level == level ? side : back);
+		if (at_level != level) return false;
+		if (road != nullptr) return static_cast<RoadBits>(other->second.bits).Any(DiagDirToRoadBits(back));
+		const auto *rail = GetExtraplanarRailPieceExact(level, next);
+		return rail != nullptr && DoesElevatedDeckReach(GetElevatedDeckShape(static_cast<TrackBits>(rail->bits), rail->HasFacility()), back);
+	};
+	for (const int16_t at_level : {static_cast<int16_t>(level), static_cast<int16_t>(level - 1)}) {
+		if (const auto *cell = FindElevatedRailCell(at_level, next); cell != nullptr && reaches(at_level, *cell)) return true;
+	}
+	return int(GetTileMaxZ(next)) >= level;
+}
+
+/** Draw a sprite of the elevated decks, whose origin is the northern corner of the deck, with the given box for sorting. */
+static void AddElevatedSprite(SpriteID sprite, const TileInfo *ti, int z, const Coord3D<int8_t> &origin, const Coord3D<uint8_t> &extent)
+{
+	AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x, ti->y, z, {origin, extent, {static_cast<int8_t>(-origin.x), static_cast<int8_t>(-origin.y), static_cast<int8_t>(-origin.z)}},
+			IsTransparencySet(TransparencyOption::Bridges));
+}
+
+/** Height of the parapets above the deck. */
+static constexpr uint8_t ELEVATED_PARAPET_HEIGHT = 3;
+
+/** Draw the parapet on one side of a tile. */
+static void DrawElevatedParapet(const TileInfo *ti, int z, DiagDirection side, SpriteID sprite, uint8_t height)
+{
+	switch (side) {
+		case DiagDirection::NE: AddElevatedSprite(sprite, ti, z, {0, 0, 0}, {1, TILE_SIZE, height}); break;
+		case DiagDirection::SE: AddElevatedSprite(sprite, ti, z, {0, TILE_SIZE - 1, 0}, {TILE_SIZE, 1, height}); break;
+		case DiagDirection::SW: AddElevatedSprite(sprite, ti, z, {TILE_SIZE - 1, 0, 0}, {1, TILE_SIZE, height}); break;
+		case DiagDirection::NW: AddElevatedSprite(sprite, ti, z, {0, 0, 0}, {TILE_SIZE, 1, height}); break;
+		default: NOT_REACHED();
+	}
+}
+
+/** Draw the parapets and edges around a level deck. */
+static void DrawElevatedDeckEdges(const TileInfo *ti, int level, ElevatedDeckShape shape, const BuriedRoad *road, bool facility)
+{
+	const int z = level * int(TILE_HEIGHT);
+	for (DiagDirection side : EnumRange(DiagDirection::End)) {
+		if (!DoesElevatedDeckReach(shape, side) || IsElevatedDeckOpen(ti->tile, level, side, road)) continue;
+		if (!facility) {
+			DrawElevatedParapet(ti, z, side, SPR_ELEVATED_PARAPET + to_underlying(side), ELEVATED_PARAPET_HEIGHT);
+		} else if (side == DiagDirection::SE || side == DiagDirection::SW) {
+			/* Platforms and buildings have their own walls. */
+			DrawElevatedParapet(ti, z, side, SPR_ELEVATED_EDGE + (side == DiagDirection::SW ? 1 : 0), 0);
+		}
+	}
+	if (shape == ElevatedDeckShape::Whole) return;
+	/* The box is a small one next to the centre of the tile, on the far side as seen from the track. */
+	static constexpr std::array<Coord3D<int8_t>, 4> origins{{{9, 9, 0}, {6, 6, 0}, {6, 9, 0}, {9, 6, 0}}};
+	const uint half = to_underlying(shape) - 1;
+	AddElevatedSprite(SPR_ELEVATED_PARAPET_CUT + half, ti, z, origins[half], {1, 1, ELEVATED_PARAPET_HEIGHT});
+}
+
+/** Whether a pier can stand on the ground of a tile. */
+static bool CanElevatedPierStandOn(TileIndex tile)
+{
+	return IsValidTile(tile) && !IsBridgeAbove(tile) &&
+			(IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees) || IsTileType(tile, TileType::Water));
+}
+
+/**
+ * Draw the shadow of the lowest deck of a tile and the pier below it.
+ * There is a pier on every second tile, and next to those tiles where none can stand.
+ */
+static void DrawElevatedPier(const TileInfo *ti, int level, ElevatedDeckShape shape, Axis axis, int z)
+{
+	if (level != *_elevated_rail_levels.at(ti->tile).begin()) return;
+	if (ti->tileh == SLOPE_FLAT && !IsTransparencySet(TransparencyOption::Bridges)) DrawGroundSprite(SPR_ELEVATED_SHADOW + to_underlying(shape), PAL_NONE);
+	if (!CanElevatedPierStandOn(ti->tile)) return;
+
+	int8_t dx = 0, dy = 0;
+	if (shape == ElevatedDeckShape::Whole) {
+		if ((TileX(ti->tile) + TileY(ti->tile)) % 2 != 0) {
+			const auto needs = [&](DiagDirection dir) {
+				return !CanElevatedPierStandOn(AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(dir)));
+			};
+			if (!needs(AxisToDiagDir(axis)) && !needs(ReverseDiagDir(AxisToDiagDir(axis)))) return;
+		}
+	} else {
+		if ((TileX(ti->tile) + TileY(ti->tile)) % 2 != 0) return;
+		dx = shape == ElevatedDeckShape::North || shape == ElevatedDeckShape::East ? -4 : 4;
+		dy = shape == ElevatedDeckShape::North || shape == ElevatedDeckShape::West ? -4 : 4;
+	}
+
+	const int ground = ti->z + GetPartialPixelZ(TILE_SIZE / 2 + dx, TILE_SIZE / 2 + dy, ti->tileh);
+	const bool transparent = IsTransparencySet(TransparencyOption::Bridges);
+	const auto draw = [&](SpriteID sprite, int at_z, uint8_t height) {
+		AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x + dx, ti->y + dy, at_z, {{6, 6, 0}, {4, 4, height}, {-6, -6, 0}}, transparent);
+	};
+	StartSpriteCombine();
+	draw(SPR_ELEVATED_PIER_FOOT, ground, static_cast<uint8_t>(std::clamp(z - ground - int(TILE_HEIGHT) / 2, 1, UINT8_MAX)));
+	/* The deck hides the end of the uppermost piece. */
+	for (int at_z = ground; at_z < z - int(TILE_HEIGHT); at_z += TILE_HEIGHT) draw(SPR_ELEVATED_PIER_SHAFT, at_z, 1);
+	draw(SPR_ELEVATED_PIER_SHAFT_TOP, std::max(ground, z - int(TILE_HEIGHT)), 1);
+	if (shape == ElevatedDeckShape::Whole) draw(SPR_ELEVATED_PIER_HEAD + to_underlying(axis), z, 1);
+	EndSpriteCombine();
 }
 
 /** Separate a deck from whatever stands below it. */
@@ -3967,90 +4100,75 @@ static void SeparateElevatedDeck(const TileInfo *ti, int z)
 	AddSortableSpriteToDraw(SPR_EMPTY_BOUNDING_BOX, PAL_NONE, ti->x, ti->y, z - TILE_HEIGHT + BB_Z_SEPARATOR, {{}, {TILE_SIZE, TILE_SIZE, 1}, {}});
 }
 
-/** Draw a level elevated tile: a bridge deck for a single straight track, a plain slab for stations and everything else. */
-static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, TrackBits tracks, TrackBits reserved, int z, bool facility)
+/** Draw the tracks, and those reserved for a train, on a level elevated tile. */
+static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, TrackBits tracks, TrackBits reserved, int level, bool facility)
 {
+	const int z = level * int(TILE_HEIGHT);
 	const bool transparent = IsTransparencySet(TransparencyOption::Bridges);
-	const bool straight = !facility && (tracks == TRACK_BIT_X || tracks == TRACK_BIT_Y);
 	const Axis axis = (tracks & TRACK_BIT_X) != 0 || !(tracks & TRACK_BIT_Y) ? Axis::X : Axis::Y;
+	const ElevatedDeckShape shape = GetElevatedDeckShape(tracks, facility);
 	const SpriteBounds deck_bounds{{}, {TILE_SIZE, TILE_SIZE, 0}, {}};
 	const SpriteID single[] = {rti->base_sprites.single_x, rti->base_sprites.single_y, rti->base_sprites.single_n,
 			rti->base_sprites.single_s, rti->base_sprites.single_w, rti->base_sprites.single_e};
 	static constexpr uint overlay_offsets[] = {RTO_X, RTO_Y, RTO_N, RTO_S, RTO_W, RTO_E};
+	const auto draw = [&](SpriteID sprite, PaletteID pal) { AddSortableSpriteToDraw(sprite, pal, ti->x, ti->y, z, deck_bounds, transparent); };
 
+	DrawElevatedPier(ti, level, shape, axis, z);
 	SeparateElevatedDeck(ti, z);
 
-	const PalSpriteID *psid = &GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_MIDDLE_ODD)[rti->bridge_offset];
-	if (axis != Axis::X) psid += 4;
-	const int z_bridge = z - BRIDGE_Z_START;
-
 	StartSpriteCombine();
-	if (straight) {
-		const SpriteBounds rear = axis == Axis::X ? SpriteBounds{{0, 0, BRIDGE_Z_START}, {TILE_SIZE, 1, 40}, {0, 0, -BRIDGE_Z_START}} :
-				SpriteBounds{{0, 0, BRIDGE_Z_START}, {1, TILE_SIZE, 40}, {0, 0, -BRIDGE_Z_START}};
-		AddSortableSpriteToDraw(psid[0].sprite, psid[0].pal, ti->x, ti->y, z_bridge, rear, transparent);
-		if (rti->UsesOverlay()) {
-			const SpriteID surface = GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Bridge, TileContext::OnBridge);
-			if (surface != 0) AddSortableSpriteToDraw(surface + to_underlying(axis), PAL_NONE, ti->x, ti->y, z, deck_bounds, transparent);
-		}
-	} else {
-		AddSortableSpriteToDraw(SPR_CONCRETE_GROUND, PAL_NONE, ti->x, ti->y, z, deck_bounds, transparent);
-		for (Track track : SetTrackBitIterator(tracks)) {
-			const SpriteID sprite = rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Ground) + overlay_offsets[track] : single[track];
-			AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x, ti->y, z, deck_bounds, transparent);
-		}
-		if (rti->UsesOverlay()) {
-			for (Track track : SetTrackBitIterator(tracks)) {
-				AddSortableSpriteToDraw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track], PAL_NONE, ti->x, ti->y, z, deck_bounds, transparent);
-			}
-		}
+	draw(SPR_ELEVATED_DECK + to_underlying(shape), PAL_NONE);
+	for (Track track : SetTrackBitIterator(tracks)) {
+		draw(rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Ground) + overlay_offsets[track] : single[track], PAL_NONE);
+	}
+	if (rti->UsesOverlay()) {
+		for (Track track : SetTrackBitIterator(tracks)) draw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track], PAL_NONE);
 	}
 	for (Track track : SetTrackBitIterator(reserved)) {
-		const SpriteID sprite = rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track] : single[track];
-		AddSortableSpriteToDraw(sprite, PALETTE_CRASH, ti->x, ti->y, z, deck_bounds, transparent);
+		draw(rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track] : single[track], PALETTE_CRASH);
 	}
 	EndSpriteCombine();
+	DrawElevatedDeckEdges(ti, level, shape, nullptr, facility);
+}
 
-	if (straight && (psid[1].sprite & SPRITE_MASK) != 0) {
-		if (axis == Axis::X) {
-			AddSortableSpriteToDraw(psid[1].sprite, psid[1].pal, ti->x, ti->y + 12, z_bridge, {{0, 3, BRIDGE_Z_START}, {TILE_SIZE, 1, 40}, {0, -3, -BRIDGE_Z_START}}, transparent);
-		} else {
-			AddSortableSpriteToDraw(psid[1].sprite, psid[1].pal, ti->x + 12, ti->y, z_bridge, {{3, 0, BRIDGE_Z_START}, {1, TILE_SIZE, 40}, {-3, 0, -BRIDGE_Z_START}}, transparent);
-		}
-	}
-	DrawElevatedPillars(ti, rti->bridge_offset, axis, z);
+/**
+ * Draw the parapets of a ramp and what carries it.
+ * @param ti Surface tile.
+ * @param z Height of the lower end.
+ * @param uphill Direction in which the ramp rises.
+ * @param on_ground Whether the ramp stands on the ground instead of leading from one deck to another.
+ */
+static void DrawElevatedRampEdges(const TileInfo *ti, int z, DiagDirection uphill, bool on_ground)
+{
+	const uint dir = to_underlying(uphill);
+	const bool along_x = DiagDirToAxis(uphill) == Axis::X;
+	const uint8_t height = TILE_HEIGHT + ELEVATED_PARAPET_HEIGHT;
+	DrawElevatedParapet(ti, z, along_x ? DiagDirection::NW : DiagDirection::NE, SPR_ELEVATED_RAMP_BACK + dir, height);
+	DrawElevatedParapet(ti, z, along_x ? DiagDirection::SE : DiagDirection::SW, (on_ground ? SPR_ELEVATED_RAMP_WALL : SPR_ELEVATED_RAMP_FRONT) + dir, height);
 }
 
 /** Draw a ramp whose lower end lies at the height of the given tile info. */
-static void DrawElevatedRailRamp(const TileInfo &ramp, const RailTypeInfo *rti, DiagDirection uphill, bool on_slope, bool reserved)
+static void DrawElevatedRailRamp(const TileInfo *ti, const TileInfo &ramp, const RailTypeInfo *rti, DiagDirection uphill, bool on_ground, bool reserved)
 {
+	const bool on_slope = on_ground && ti->tileh != SLOPE_FLAT;
 	const SpriteBounds bounds{{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(on_slope ? TILE_HEIGHT : 0)}, {}};
 	const uint dir = to_underlying(uphill);
 	StartSpriteCombine();
-	if (on_slope && !rti->UsesOverlay()) {
-		/* The terrain itself carries the track. */
-		AddSortableSpriteToDraw(rti->base_sprites.single_sloped + dir, PAL_NONE, ramp, bounds);
-	} else if (on_slope) {
+	/* On a slope the terrain itself carries the track. */
+	if (!on_slope) AddSortableSpriteToDraw(SPR_ELEVATED_RAMP + dir, PAL_NONE, ramp, bounds, IsTransparencySet(TransparencyOption::Bridges));
+	if (rti->UsesOverlay()) {
 		AddSortableSpriteToDraw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Ground) + RTO_SLOPE_NE + dir, PAL_NONE, ramp, bounds);
 		AddSortableSpriteToDraw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + RTO_SLOPE_NE + dir, PAL_NONE, ramp, bounds);
 	} else {
-		const PalSpriteID &head = GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_HEAD)[rti->bridge_offset + (6 - dir) % 4 + 4];
-		/* The plain rail ramp has no colour of its own. Match the red edge of the concrete deck. */
-		AddSortableSpriteToDraw(head.sprite, PALETTE_TO_STRUCT_RED, ramp, bounds);
-		if (rti->UsesOverlay()) {
-			const SpriteID surface = GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Bridge);
-			if (surface != 0) AddSortableSpriteToDraw(surface + RTBO_SLOPE + dir, PAL_NONE, ramp, bounds);
-		}
+		AddSortableSpriteToDraw(rti->base_sprites.single_sloped + dir, PAL_NONE, ramp, bounds);
 	}
 	if (reserved) {
 		const SpriteID sprite = rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + RTO_SLOPE_NE + dir : rti->base_sprites.single_sloped + dir;
 		AddSortableSpriteToDraw(sprite, PALETTE_CRASH, ramp, bounds);
 	}
 	EndSpriteCombine();
+	if (!on_slope) DrawElevatedRampEdges(ti, ramp.z, uphill, on_ground);
 }
-
-/** Position of the road sprites in the sprite tables of bridges. */
-static constexpr uint8_t ROAD_BRIDGE_OFFSET = 8;
 
 /** Draw one piece of elevated road, with its shape and height in the given tile info. */
 static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const ExtraplanarInfraCell &cell)
@@ -4069,18 +4187,16 @@ static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const Extraplan
 		road = it->second;
 	}
 
-	if (road.uphill != DiagDirection::Invalid && (!ground_ramp || ti->tileh == SLOPE_FLAT)) {
-		const uint dir = to_underlying(road.uphill);
-		const PalSpriteID &head = GetBridgeSpriteTable(ELEVATED_RAIL_BRIDGE_TYPE, BRIDGE_PIECE_HEAD)[ROAD_BRIDGE_OFFSET + (6 - dir) % 4 + 4];
-		AddSortableSpriteToDraw(head.sprite, head.pal, deck, {{}, {TILE_SIZE, TILE_SIZE, 0}, {}}, IsTransparencySet(TransparencyOption::Bridges));
-	} else if (road.uphill == DiagDirection::Invalid) {
-		SeparateElevatedDeck(ti, deck.z);
-	}
-	if (road.uphill != DiagDirection::Invalid) deck.tileh = InclinedSlope(road.uphill);
+	const bool ramp = road.uphill != DiagDirection::Invalid;
+	const Axis axis = static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y;
+	if (!ground_ramp) DrawElevatedPier(ti, cell.level, ElevatedDeckShape::Whole, axis, deck.z);
+	if (!ramp) SeparateElevatedDeck(ti, deck.z);
+	if (ramp) deck.tileh = InclinedSlope(road.uphill);
 	DrawBuriedRoad(&deck, road, true);
-	if (!ground_ramp) {
-		const Axis axis = static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y;
-		DrawElevatedPillars(ti, ROAD_BRIDGE_OFFSET, axis, deck.z);
+	if (!ramp) {
+		DrawElevatedDeckEdges(ti, cell.level, ElevatedDeckShape::Whole, &road, road.HasFacility());
+	} else if (!ground_ramp || ti->tileh == SLOPE_FLAT) {
+		DrawElevatedRampEdges(ti, deck.z, road.uphill, ground_ramp);
 	}
 }
 
@@ -4115,10 +4231,10 @@ void DrawElevatedRail(const TileInfo *ti)
 
 		if (!IsInvisibilitySet(TransparencyOption::Bridges)) {
 			if (ramp) {
-				DrawElevatedRailRamp(deck, rti, cell.portal_inward, ground_ramp && ti->tileh != SLOPE_FLAT, reserved != TRACK_BIT_NONE);
-				if (!ground_ramp) DrawElevatedPillars(ti, rti->bridge_offset, DiagDirToAxis(cell.portal_inward), deck.z);
+				if (!ground_ramp) DrawElevatedPier(ti, level, ElevatedDeckShape::Whole, DiagDirToAxis(cell.portal_inward), deck.z);
+				DrawElevatedRailRamp(ti, deck, rti, cell.portal_inward, ground_ramp, reserved != TRACK_BIT_NONE);
 			} else {
-				DrawElevatedRailDeck(ti, rti, tracks, reserved, deck.z, rail->HasFacility());
+				DrawElevatedRailDeck(ti, rti, tracks, reserved, level, rail->HasFacility());
 			}
 			if (rail->IsDepot()) DrawBuriedRailDepot(&deck, *rail, rti);
 		}
