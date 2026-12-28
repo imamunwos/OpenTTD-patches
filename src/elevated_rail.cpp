@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <vector>
+#include "base_station_base.h"
 #include "bridge_map.h"
 #include "command_func.h"
 #include "company_base.h"
@@ -135,8 +136,50 @@ CommandCost CheckElevatedRailSite(DoCommandFlags flags, TileIndex tile, int low,
 		const int bridge = GetBridgeHeight(GetNorthernBridgeEnd(tile));
 		if (bridge >= low && bridge <= high) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 	}
+	if (IsElevatedPlatformBelow(low, tile)) return CommandCost(STR_ERROR_ELEVATED_RAIL_TOO_LOW);
 	if (IsTileType(tile, TileType::Trees)) return Command<Commands::LandscapeClear>::Do(flags, tile);
 	return CommandCost(ExpensesType::Construction);
+}
+
+/** Whether a facility at this level stands in the open air, or on an existing deck, instead of below the ground. */
+bool IsElevatedPlatformLevel(int level, TileIndex tile)
+{
+	return QueryExtraplanarVoxel(level, tile).domain == ExtraplanarVoxelDomain::AerialEmpty || FindElevatedRailCell(level, tile) != nullptr;
+}
+
+/** Whether a station platform stands too close below something new at this level. Its roof needs two levels. */
+bool IsElevatedPlatformBelow(int level, TileIndex tile)
+{
+	if (!IsElevatedRailAbove(tile)) return false;
+	const auto *rail = GetExtraplanarRailPieceExact(level - 1, tile);
+	return rail != nullptr && rail->facility != UINT16_MAX && FindElevatedRailCell(level - 1, tile) != nullptr;
+}
+
+/**
+ * Check whether a deck may carry a platform or a waypoint.
+ * @param level Elevation of the rails.
+ * @param tile Tile of the facility.
+ * @param waypoint Whether to build a waypoint instead of a station.
+ */
+CommandCost CheckElevatedPlatformSite(int level, TileIndex tile, bool waypoint)
+{
+	const auto *cell = FindElevatedRailCell(level, tile);
+	if (cell != nullptr && cell->kind != ExtraplanarInfraKind::Viaduct) return CommandCost(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
+	if (waypoint) return CommandCost();
+	if (FindElevatedRailCell(level + 1, tile) != nullptr) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+	if (IsBridgeAbove(tile) && GetBridgeHeight(GetNorthernBridgeEnd(tile)) == level + 1) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	return CommandCost();
+}
+
+/** Height in pixels by which the sign of a station is raised to stand above its elevated platforms. */
+int GetElevatedFacilitySignHeight(const BaseStation *st)
+{
+	if (!IsValidTile(st->xy) || !IsElevatedRailAbove(st->xy)) return 0;
+	for (auto it = _elevated_rail_levels.at(st->xy).rbegin(); it != _elevated_rail_levels.at(st->xy).rend(); ++it) {
+		const auto *rail = GetExtraplanarRailPieceExact(*it, st->xy);
+		if (rail != nullptr && rail->facility == st->index.base()) return (*it - int(GetTileZ(st->xy))) * int(TILE_HEIGHT);
+	}
+	return 0;
 }
 
 /**

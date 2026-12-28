@@ -25,6 +25,7 @@
 #include "viewport_func.h"
 #include "viewport_kdtree.h"
 #include "station_kdtree.h"
+#include "elevated_rail.h"
 #include "window_func.h"
 #include "date_func.h"
 #include "vehicle_func.h"
@@ -57,7 +58,7 @@ void Waypoint::UpdateVirtCoord()
 	if (_viewport_sign_kdtree_valid && this->sign.kdtree_valid()) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeWaypoint(this->index));
 
 	auto params = MakeParameters(this->index);
-	this->sign.UpdatePosition(ShouldShowBaseStationViewportLabel(this) ? ZoomLevel::SpriteMax : ZoomLevel::End, pt.x, pt.y - 32 * ZOOM_BASE, params, STR_WAYPOINT_NAME);
+	this->sign.UpdatePosition(ShouldShowBaseStationViewportLabel(this) ? ZoomLevel::SpriteMax : ZoomLevel::End, pt.x, pt.y - (32 + GetElevatedFacilitySignHeight(this)) * ZOOM_BASE, params, STR_WAYPOINT_NAME);
 
 	if (_viewport_sign_kdtree_valid) _viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeWaypoint(this->index));
 

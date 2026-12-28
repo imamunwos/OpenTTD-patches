@@ -105,6 +105,15 @@ extern CommandCost RemoveAirport(TileIndex tile, DoCommandFlags flags);
 
 bool _town_noise_no_update = false;
 
+/** Levels on which a layered station may join a new station on the surface: just below it, or on any elevated deck above. */
+std::set<int> GetLayersNearSurface(TileIndex tile)
+{
+	const int surface = GetTileZ(tile);
+	std::set<int> levels{surface - 1, surface};
+	if (IsElevatedRailAbove(tile)) levels.insert(_elevated_rail_levels.at(tile).begin(), _elevated_rail_levels.at(tile).end());
+	return levels;
+}
+
 /**
  * Look for a station owned by the given company around the given tile area.
  * @param ta the area to search over
@@ -121,8 +130,7 @@ CommandCost GetStationAround(TileArea ta, StationID closest_station, CompanyID c
 	/* check around to see if there are any stations there owned by the company */
 	for (TileIndex tile_cur : ta) {
 		if constexpr (std::is_same_v<T, Station>) {
-			const int surface = GetTileZ(tile_cur);
-			for (int level = surface - 1; level <= surface; ++level) {
+			for (const int level : GetLayersNearSurface(tile_cur)) {
 				auto it = _buried_tracks.find({level, tile_cur});
 				if (it != _buried_tracks.end() && it->second.facility != UINT16_MAX) {
 					auto *below = Station::GetIfValid(StationID{it->second.facility});
@@ -609,7 +617,7 @@ void Station::UpdateVirtCoord()
 	if (IsHeadless()) return;
 	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
 
-	pt.y -= 32 * ZOOM_BASE;
+	pt.y -= (32 + GetElevatedFacilitySignHeight(this)) * ZOOM_BASE;
 	if (this->facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
 
 	if (_viewport_sign_kdtree_valid && this->sign.kdtree_valid()) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(this->index));
@@ -2042,7 +2050,10 @@ static CommandCost RemoveBuriedFacility(DoCommandFlags flags, BaseStation *st, i
 			}
 			DirtyBuriedPlatformPiece(tile, track);
 		}
-		if (rail.bits == 0) _buried_tracks.erase(it);
+		if (rail.bits == 0) {
+			_buried_tracks.erase(it);
+			RemoveElevatedRailCell(level, tile);
+		}
 	}
 	if (!execute) return cost;
 
@@ -2366,14 +2377,20 @@ std::vector<StationID> GetAdjacentBuriedFacilities(TileArea area, int level, Com
 	auto scan = [&](TileArea near) {
 		near.Expand(1);
 		for (TileIndex tile : near) {
-			if (IsTileType(tile, TileType::Station) && std::abs(int(GetTileZ(tile)) - level) <= 1 && (!waypoint || IsRailWaypointTile(tile))) {
+			/* An elevated station joins whatever it stands over or beside, however tall its pillars are. */
+			const bool elevated = !waypoint && level > int(GetTileMaxZ(tile));
+			if (IsTileType(tile, TileType::Station) && (elevated || std::abs(int(GetTileZ(tile)) - level) <= 1) && (!waypoint || IsRailWaypointTile(tile))) {
 				consider(GetStationIndex(tile));
 			}
 			if (!waypoint) {
 				if (const auto *deck = GetBridgePlatform(tile); deck != nullptr && std::abs(GetBridgeHeight(GetNorthernBridgeEnd(tile)) - level) <= 1) consider(deck->index);
 			}
-			const int radius = waypoint ? 0 : 1;
-			for (int z = level - radius; z <= level + radius; ++z) {
+			std::set<int> levels{level};
+			if (!waypoint) {
+				levels.insert({level - 1, level + 1});
+				if (elevated && IsElevatedRailAbove(tile)) levels.insert(_elevated_rail_levels.at(tile).begin(), _elevated_rail_levels.at(tile).end());
+			}
+			for (const int z : levels) {
 				const auto rail = _buried_tracks.find({z, tile});
 				if (rail != _buried_tracks.end() && rail->second.facility != UINT16_MAX) consider(StationID{rail->second.facility});
 				if (!waypoint) {
@@ -2536,13 +2553,21 @@ static CommandCost BuildBuriedFacility(DoCommandFlags flags, TileIndex tile, Til
 	const Track piece = AxisToTrack(axis);
 	const uint32_t label = FlattenNewGRFLabel(GetRailTypeInfo(requested_type)->label);
 	std::map<VehicleID, size_t> affected_reservations;
+	const bool elevated = IsElevatedPlatformLevel(level, area.tile);
 	for (TileIndex part : area) {
+		if (IsElevatedPlatformLevel(level, part) != elevated) return CommandCost(STR_ELEVATED_RAIL_MIXED_TRACK);
+		if (elevated) {
+			auto site = CheckElevatedPlatformSite(level, part, waypoint);
+			if (site.Failed()) return site;
+		}
 		auto it = _buried_tracks.find({level, part});
 		const BuriedTrack new_track{part, level, label, static_cast<uint8_t>(TrackToTrackBits(piece)), _current_company.base(), DiagDirection::Invalid};
 		if (it == _buried_tracks.end()) {
 			if (waypoint) return CommandCost(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
-			const auto [slope, height] = GetUndergroundGround(level, part);
-			if (slope != SLOPE_FLAT || height != level) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+			if (!elevated) {
+				const auto [slope, height] = GetUndergroundGround(level, part);
+				if (slope != SLOPE_FLAT || height != level) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+			}
 			auto check = CmdBuriedTrack({}, part, part, requested_type, piece, level, false);
 			if (check.Failed()) return check;
 			cost.AddCost(check.GetCost());
@@ -2669,6 +2694,10 @@ static CommandCost BuildBuriedFacility(DoCommandFlags flags, TileIndex tile, Til
 		for (TileIndex portal : portals) OpenLaidTunnelForSignals(flags, portal);
 		const int index = AllocateSpecToStation(spec, facility, true);
 		for (TileIndex part : area) {
+			if (elevated && FindExtraplanarInfraCell(level, part) == nullptr) {
+				if (IsTileType(part, TileType::Trees)) Command<Commands::LandscapeClear>::Do(flags, part);
+				AddElevatedRailCell(level, part, ExtraplanarInfraKind::Viaduct, _current_company);
+			}
 			auto [it, inserted] = _buried_tracks.try_emplace({level, part}, BuriedTrack{part, level, label, static_cast<uint8_t>(TrackToTrackBits(piece)), _current_company.base(), DiagDirection::Invalid});
 			auto &rail = it->second;
 			const bool new_facility = rail.facility == UINT16_MAX;
@@ -2806,6 +2835,10 @@ static CommandCost BuildBuriedDiagonalFacility(DoCommandFlags flags, TileIndex s
 		const BuriedTrack &rail = it->second;
 		if (!HasBit(rail.bits, p.GetTrack())) return CommandCost(STR_ERROR_DIAGONAL_STATION_NEEDS_TRACK);
 		if (rail.uphill != DiagDirection::Invalid) return CommandCost(STR_UNDERGROUND_GRADE_ERROR);
+		if (IsElevatedPlatformLevel(level, p.tile)) {
+			auto site = CheckElevatedPlatformSite(level, p.tile, false);
+			if (site.Failed()) return site;
+		}
 		if (auto ret = CheckOwnership(static_cast<Owner>(rail.owner)); ret.Failed()) return ret;
 		if (rail.IsDepot()) return CommandCost(STR_ERROR_MUST_REMOVE_RAILWAY_STATION_FIRST);
 		if (rail.facility != UINT16_MAX) {

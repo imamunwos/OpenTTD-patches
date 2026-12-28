@@ -53,6 +53,7 @@
 #include "industry_map.h"
 #include "object_map.h"
 #include "newgrf_station.h"
+#include "station_cmd.h"
 #include "station_func.h"
 #include "tracerestrict.h"
 #include <queue>
@@ -762,7 +763,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 		TileIndexDiff delta = TileOffsByAxis(direction);
 		for (TileIndex tile = tile_start + delta; tile != tile_end; tile += delta) {
 			if (GetTileMaxZ(tile) > z_start) return CommandCost(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
-			if (FindElevatedRailCell(z_start + 1, tile) != nullptr) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+			if (FindElevatedRailCell(z_start + 1, tile) != nullptr || IsElevatedPlatformBelow(z_start + 1, tile)) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
 
 			if (z_start >= (GetTileZ(tile) + _settings_game.construction.max_bridge_height)) {
 				/*
@@ -3960,11 +3961,11 @@ static void DrawElevatedRailPillars(const TileInfo *ti, const RailTypeInfo *rti,
 	DrawBridgePillars(psid[2], ti, axis, true, ti->x + (axis == Axis::X ? 0 : 12), ti->y + (axis == Axis::X ? 12 : 0), z - BRIDGE_Z_START);
 }
 
-/** Draw a level elevated tile: a bridge deck for a single straight track, a plain slab for everything else. */
-static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, TrackBits tracks, TrackBits reserved, int z)
+/** Draw a level elevated tile: a bridge deck for a single straight track, a plain slab for stations and everything else. */
+static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, TrackBits tracks, TrackBits reserved, int z, bool facility)
 {
 	const bool transparent = IsTransparencySet(TransparencyOption::Bridges);
-	const bool straight = tracks == TRACK_BIT_X || tracks == TRACK_BIT_Y;
+	const bool straight = !facility && (tracks == TRACK_BIT_X || tracks == TRACK_BIT_Y);
 	const Axis axis = (tracks & TRACK_BIT_X) != 0 || !(tracks & TRACK_BIT_Y) ? Axis::X : Axis::Y;
 	const SpriteBounds deck_bounds{{}, {TILE_SIZE, TILE_SIZE, 0}, {}};
 	const SpriteID single[] = {rti->base_sprites.single_x, rti->base_sprites.single_y, rti->base_sprites.single_n,
@@ -4074,10 +4075,19 @@ void DrawElevatedRail(const TileInfo *ti)
 				DrawElevatedRailRamp(deck, rti, cell.portal_inward, ground_ramp && ti->tileh != SLOPE_FLAT, reserved != TRACK_BIT_NONE);
 				if (!ground_ramp) DrawElevatedRailPillars(ti, rti, DiagDirToAxis(cell.portal_inward), deck.z);
 			} else {
-				DrawElevatedRailDeck(ti, rti, tracks, reserved, deck.z);
+				DrawElevatedRailDeck(ti, rti, tracks, reserved, deck.z, rail->facility != UINT16_MAX);
 			}
 		}
 		if (ramp) deck.tileh = InclinedSlope(cell.portal_inward);
+		if (rail->facility != UINT16_MAX && !IsInvisibilitySet(TransparencyOption::Bridges) && !IsInvisibilitySet(TransparencyOption::Buildings)) {
+			if (auto *st = BaseStation::GetIfValid(StationID{rail->facility}); st == nullptr) {
+				/* Nothing to draw. */
+			} else if (rail->platform_bits != 0) {
+				for (Track track : SetTrackBitIterator(static_cast<TrackBits>(rail->platform_bits))) DrawBuriedDiagonalPlatform(deck, track, level, *st);
+			} else {
+				DrawBuriedPlatform(deck, rt, tracks == TRACK_BIT_X ? Axis::X : Axis::Y, *st, rail->style);
+			}
+		}
 		if (rail->signals != 0) DrawBuriedSignals(&deck, *rail, tracks, rti);
 		DrawBuriedRailCatenary(&deck, *rail, tracks, rt);
 	}

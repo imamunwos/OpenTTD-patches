@@ -19,9 +19,13 @@ bool IsElevatedRailAbove(TileIndex tile);
 bool IsElevatedGroundRamp(TileIndex tile);
 bool IsElevatedRailStep(const struct ExtraplanarRouteStep &step);
 int GetHighestElevatedRailLevel(TileIndex tile);
+bool IsElevatedPlatformLevel(int level, TileIndex tile);
+int GetElevatedFacilitySignHeight(const struct BaseStation *st);
 
 bool IsElevatedRailDrag(TileIndex start, TileIndex end, Track track, int level);
 CommandCost CheckElevatedRailSite(DoCommandFlags flags, TileIndex tile, int low, int high);
+CommandCost CheckElevatedPlatformSite(int level, TileIndex tile, bool waypoint);
+bool IsElevatedPlatformBelow(int level, TileIndex tile);
 CommandCost CheckBuildBelowElevatedRail(TileIndex tile, int clearance);
 CommandCost CheckElevatedRailTerraform(TileIndex tile, int z_min, int z_max);
 Money ElevatedRailCost(TileIndex tile, int level);

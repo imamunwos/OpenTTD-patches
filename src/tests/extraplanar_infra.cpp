@@ -17,6 +17,7 @@
 #include "../extraplanar_reservation.h"
 #include "../map_func.h"
 #include "../network/network.h"
+#include "../newgrf_station.h"
 #include "../order_base.h"
 #include "../order_func.h"
 #include "../pbs.h"
@@ -27,9 +28,13 @@
 #include "../settings_type.h"
 #include "../signal_func.h"
 #include "../station_base.h"
+#include "../station_cmd.h"
+#include "../station_kdtree.h"
 #include "../station_map.h"
 #include "../table/strings.h"
 #include "../tile_map.h"
+#include "../town.h"
+#include "../town_kdtree.h"
 #include "../train.h"
 #include "../tunnelbridge_cmd.h"
 #include "../underground_rail.h"
@@ -816,5 +821,139 @@ TEST_CASE_METHOD(ExtraplanarBridgeE2EFixture, "ElevatedRail - E2E train climbs t
 	for (auto [x, y] : {std::pair{10u, 10u}, {12u, 10u}, {15u, 10u}, {15u, 11u}, {17u, 11u}, {19u, 11u}, {21u, 11u}}) CHECK(visited.contains(TileXY(x, y)));
 	CHECK(train->last_station_visited == dest->index);
 	CHECK(train->z_pos == int(TILE_HEIGHT));
+	CHECK(_underground_reservations.Claims().empty());
+}
+
+/** Adds what the station commands need: a town for the names and the station classes. */
+class ElevatedStationFixture : public ExtraplanarBridgeE2EFixture {
+protected:
+	AutoRestoreBackup<bool> headless{_network_dedicated, true};
+	AutoRestoreBackup<bool> distant{_settings_game.station.distant_join_stations, false};
+	AutoRestoreBackup<uint8_t> spread{_settings_game.station.station_spread, uint8_t{12}};
+
+	ElevatedStationFixture()
+	{
+		Town::Create(TileXY(32, 32));
+		RebuildStationKdtree();
+		RebuildTownKdtree();
+		if (StationClass::GetClassCount() == 0) StationClass::Reset();
+	}
+
+	~ElevatedStationFixture()
+	{
+		_vehicle_pool.CleanPool();
+		_station_pool.CleanPool();
+		_town_pool.CleanPool();
+		RebuildStationKdtree();
+		RebuildTownKdtree();
+	}
+};
+
+static CommandCost BuildElevatedPlatform(TileIndex start, TileIndex end, int16_t level, Axis axis = Axis::X, StationID join = StationID::Invalid(), StationClassID cls = STAT_CLASS_DFLT)
+{
+	return CmdBuriedFacility(DoCommandFlag::Execute, start, end, level, axis, cls, 0, RAILTYPE_RAIL, join, false, INVALID_TRACK);
+}
+
+TEST_CASE_METHOD(ElevatedStationFixture, "ElevatedRail - platforms bring their own deck and keep their headroom", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const TileIndex first = TileXY(12, 10), last = TileXY(15, 11);
+
+	/* Neither the ground nor a tile without headroom takes a platform. */
+	CHECK(BuildElevatedPlatform(first, last, 1).Failed());
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(15, 13), TileXY(15, 8), RAILTYPE_RAIL, TRACK_Y, 3, false).Succeeded());
+	CHECK(BuildElevatedPlatform(first, last, 2).GetErrorMessage() == STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(15, 13), TileXY(15, 8), RAILTYPE_RAIL, TRACK_Y, 3, true).Succeeded());
+
+	REQUIRE(BuildElevatedPlatform(first, last, 2).Succeeded());
+	REQUIRE(Station::GetNumItems() == 1);
+	const Station *st = *Station::Iterate().begin();
+	CHECK(st->train_station.w == 4);
+	CHECK(st->train_station.h == 2);
+	CHECK(st->buried_levels.contains(2));
+	for (TileIndex tile : TileArea(first, last)) {
+		CHECK(FindElevatedRailCell(2, tile) != nullptr);
+		CHECK(GetExtraplanarRailPieceExact(2, tile)->facility == st->index.base());
+		CHECK(IsTileType(tile, TileType::Clear));
+	}
+	CHECK(GetElevatedFacilitySignHeight(st) == int(TILE_HEIGHT));
+
+	/* The next level is too low for track above the roof, the one after is not. */
+	CHECK(CmdBuriedTrack(DoCommandFlag::Execute, first, first, RAILTYPE_RAIL, TRACK_Y, 3, false).GetErrorMessage() == STR_ERROR_ELEVATED_RAIL_TOO_LOW);
+	CHECK(CmdBuriedTrack({}, first, first, RAILTYPE_RAIL, TRACK_Y, 4, false).Succeeded());
+	/* Ramps and crossing track are no place for a platform. */
+	REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, TileXY(16, 10), RAILTYPE_RAIL, 3, DiagDirection::SW).Succeeded());
+	CHECK(BuildElevatedPlatform(TileXY(16, 10), TileXY(16, 10), 2).Failed());
+	CHECK(BuildElevatedPlatform(TileXY(16, 10), TileXY(16, 10), 3).Failed());
+
+	/* A platform next to it joins, also on another level, and extends existing track. */
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(13, 12), TileXY(12, 12), RAILTYPE_RAIL, TRACK_X, 4, false).Succeeded());
+	REQUIRE(BuildElevatedPlatform(TileXY(12, 12), TileXY(13, 12), 4).Succeeded());
+	CHECK(Station::GetNumItems() == 1);
+	CHECK(st->buried_levels.contains(4));
+
+	/* Removing the platform keeps the track, or takes the deck along. */
+	REQUIRE(CmdRemoveBuriedFacility(DoCommandFlag::Execute, TileXY(12, 12), 4, false, TileXY(13, 12), true, INVALID_TRACK).Succeeded());
+	CHECK(FindElevatedRailCell(4, TileXY(12, 12)) != nullptr);
+	CHECK_FALSE(st->buried_levels.contains(4));
+	REQUIRE(CmdRemoveBuriedFacility(DoCommandFlag::Execute, first, 2, false, last, false, INVALID_TRACK).Succeeded());
+	for (TileIndex tile : TileArea(first, last)) CHECK_FALSE(IsElevatedRailAbove(tile));
+	CHECK_FALSE(st->IsInUse());
+}
+
+TEST_CASE_METHOD(ElevatedStationFixture, "ElevatedRail - an elevated station joins the surface station below it", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	Station *below = BuildSurfaceStation(TileXY(12, 10));
+	/* A surface platform needs two levels of headroom. */
+	CHECK(BuildElevatedPlatform(TileXY(12, 10), TileXY(12, 10), 2).Failed());
+	REQUIRE(BuildElevatedPlatform(TileXY(12, 9), TileXY(12, 11), 4, Axis::Y).Succeeded());
+	CHECK(Station::GetNumItems() == 1);
+	CHECK(below->buried_levels.contains(4));
+	CHECK(below->train_station.h == 3);
+	/* The reverse search from the surface finds the deck. */
+	CHECK(GetLayersNearSurface(TileXY(12, 11)).contains(4));
+	/* It is possible to keep them apart. */
+	REQUIRE(BuildElevatedPlatform(TileXY(13, 9), TileXY(13, 11), 4, Axis::Y, NEW_STATION).Succeeded());
+	CHECK(Station::GetNumItems() == 2);
+}
+
+TEST_CASE_METHOD(ElevatedStationFixture, "ElevatedRail - E2E train calls at an elevated station and leaves again", "[elevated-rail]")
+{
+	SetFlatMapHeight(1);
+	const auto foot = [](uint x, DiagDirection uphill) {
+		const TileIndex tile = TileXY(x, 10);
+		AddElevatedRailCell(2, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
+		_buried_tracks[{2, tile}] = {tile, 2, FlattenNewGRFLabel(GetRailTypeInfo(RAILTYPE_RAIL)->label), TRACK_BIT_X, _current_company.base()};
+	};
+	for (uint x = 6; x <= 9; ++x) MakeRailNormal(TileXY(x, 10), _current_company, TRACK_BIT_X, RAILTYPE_RAIL);
+	for (uint x = 21; x <= 24; ++x) MakeRailNormal(TileXY(x, 10), _current_company, TRACK_BIT_X, RAILTYPE_RAIL);
+	foot(10, DiagDirection::SW);
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(19, 10), TileXY(11, 10), RAILTYPE_RAIL, TRACK_X, 2, false).Succeeded());
+	foot(20, DiagDirection::NE);
+	REQUIRE(BuildElevatedPlatform(TileXY(13, 10), TileXY(16, 10), 2).Succeeded());
+	const StationID deck = (*Station::Iterate().begin())->index;
+	Station *dest = BuildSurfaceStation(TileXY(24, 10));
+
+	Train *train = SpawnTrain(7, 10, 1, deck, 120);
+	Order next{};
+	next.MakeGoToStation(dest->index);
+	next.SetStopLocation(OrderStopLocation::FarEnd);
+	train->orders->InsertOrderAt(Order(next), 1);
+	bool called = false;
+	for (int tick = 0; tick < 6000 && train->last_station_visited != dest->index; ++tick) {
+		REQUIRE(train->Tick());
+		if (train->last_station_visited != deck || called) continue;
+		called = true;
+		const TileIndex at = TileVirtXY(train->x_pos, train->y_pos);
+		CHECK(train->z_pos == 2 * int(TILE_HEIGHT));
+		CHECK(at == TileXY(16, 10));
+		/* Loading itself belongs to the station loop, which this fixture does not run. */
+		train->LeaveStation();
+		train->cur_real_order_index = train->cur_implicit_order_index = train->cur_timetable_order_index = 1;
+	}
+	INFO("train at " << train->x_pos << "," << train->y_pos << "," << train->z_pos);
+	CHECK(called);
+	CHECK(train->last_station_visited == dest->index);
 	CHECK(_underground_reservations.Claims().empty());
 }

@@ -4001,8 +4001,8 @@ void Vehicle::BeginLoading(bool timetable_arrival_booked)
 		const Train *loading = Train::From(this)->GetStationLoadingVehicle();
 		const Station *deck = loading->track == TRACK_BIT_WORMHOLE ? GetBridgePlatform(TileVirtXY(loading->x_pos, loading->y_pos)) : nullptr;
 		const auto buried = _buried_tracks.find({GetUndergroundDisplayLevel(loading->z_pos), TileVirtXY(loading->x_pos, loading->y_pos)});
-		const bool below = loading->vehstatus.Test(VehState::Hidden) && buried != _buried_tracks.end() && buried->second.facility == this->last_station_visited.base();
-		assert_tile(below || IsTileType(station_tile, TileType::Station) || (deck != nullptr && deck->index == this->last_station_visited &&
+		const bool layered = IsTrainOnBuriedRail(loading) && buried != _buried_tracks.end() && buried->second.facility == this->last_station_visited.base();
+		assert_tile(layered || IsTileType(station_tile, TileType::Station) || (deck != nullptr && deck->index == this->last_station_visited &&
 				deck->train_station.Contains(TileVirtXY(loading->x_pos, loading->y_pos))), station_tile);
 #endif
 	} else {

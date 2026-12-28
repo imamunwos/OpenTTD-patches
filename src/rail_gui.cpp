@@ -329,7 +329,7 @@ static void PlaceRail_Waypoint(TileIndex tile)
 		return;
 	}
 
-	const bool buried = _underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level;
+	const bool buried = IsLayeredRailSelectionTile(tile);
 	Axis axis = Axis::Invalid;
 	if (buried) {
 		const auto rail = FindBuriedTile(_rail_slice_level, tile);
@@ -440,7 +440,7 @@ static void PlaceRail_Station(TileIndex tile)
 		TrackBits tracks;
 		/* Only tiles above the slice hold buried rail; at or below it the rail is
 		 * on the surface even in the underground view. */
-		const bool buried_here = _underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level;
+		const bool buried_here = IsLayeredRailSelectionTile(tile);
 		if (buried_here) {
 			const auto it = FindBuriedTile(_rail_slice_level, tile);
 			tracks = it == _buried_tracks.end() ? TRACK_BIT_NONE : static_cast<TrackBits>(it->second.bits);
@@ -945,7 +945,7 @@ struct BuildRailToolbarWindow : Window {
 			this->EnableWidget(WID_RAT_DEMOLISH);
 		}
 		/* These would act on the surface below the selected deck. */
-		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_DEMOLISH, WID_RAT_BUILD_DEPOT, WID_RAT_BUILD_WAYPOINT, WID_RAT_BUILD_STATION, WID_RAT_BUILD_BRIDGE, WID_RAT_CONVERT_RAIL);
+		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_DEMOLISH, WID_RAT_BUILD_DEPOT, WID_RAT_BUILD_BRIDGE, WID_RAT_CONVERT_RAIL);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -1273,7 +1273,7 @@ struct BuildRailToolbarWindow : Window {
 
 			case WID_RAT_BUILD_STATION:
 				/* Bridge and diagonal stations use their own placement modes, even in slice view. */
-				if (!_build_bridge_platform && !_station_gui.IsDiagonal() && _underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level) {
+				if (!_build_bridge_platform && !_station_gui.IsDiagonal() && IsLayeredRailSelectionTile(tile)) {
 					VpStartPlaceSizing(tile, VPM_X_AND_Y_LIMITED, DDSP_BUILD_STATION);
 					VpSetPlaceSizingLimit(_settings_game.station.station_spread);
 				} else {
@@ -1402,7 +1402,7 @@ struct BuildRailToolbarWindow : Window {
 					const Track track = _diagonal_station_drag_track;
 					/* Match the start-tile test in PlaceRail_Station: rail at or above the
 					 * slice level is on the surface even in the underground view. */
-					const bool buried_here = _underground_rail_view && GetTileMaxZ(start_tile) > _rail_slice_level;
+					const bool buried_here = IsLayeredRailSelectionTile(start_tile);
 					const int16_t level = buried_here ? int16_t(_rail_slice_level) : INT16_MIN;
 					if (_remove_button_clicked) {
 						if (buried_here) {
@@ -1440,7 +1440,7 @@ struct BuildRailToolbarWindow : Window {
 						}
 						break;
 					}
-					if (!bridge_station && _underground_rail_view && GetTileMaxZ(start_tile) > _rail_slice_level) {
+					if (!bridge_station && IsLayeredRailSelectionTile(start_tile)) {
 						const int16_t slice_level = int16_t(_rail_slice_level);
 						const bool wp = this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT);
 						if (_remove_button_clicked) {

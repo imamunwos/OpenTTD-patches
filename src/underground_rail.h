@@ -158,6 +158,7 @@ extern int _rail_slice_level; ///< Absolute elevation of the local cut plane, in
 bool IsSurfaceTileVisibleAtLevel(TileIndex tile, int level);
 extern bool _elevated_rail_mode; ///< Construction tools build above the surface, at #_rail_slice_level.
 bool IsElevatedRailSelectionTile(TileIndex tile);
+bool IsLayeredRailSelectionTile(TileIndex tile);
 void SetUndergroundRailView(bool enabled, int level);
 /** A route step actually using a portal, at the elevation of its mouth. */
 bool IsBuriedPortal(const UndergroundRouteStep &step);

@@ -1047,6 +1047,12 @@ bool IsElevatedRailSelectionTile(TileIndex tile)
 	return _elevated_rail_mode && _underground_rail_view && IsValidTile(tile) && int(GetTileMaxZ(tile)) <= _rail_slice_level;
 }
 
+/** Whether the construction tools address the selected layer on this tile, either below the ground or above it. */
+bool IsLayeredRailSelectionTile(TileIndex tile)
+{
+	return _underground_rail_view && IsValidTile(tile) && (int(GetTileMaxZ(tile)) > _rail_slice_level || _elevated_rail_mode);
+}
+
 /**
  * Translate screen coordinate in a viewport to underlying tile coordinate.
  *
@@ -1141,6 +1147,30 @@ TileIndex GetBridgeDeckBelowCursor(TransportType transport_type)
 TileIndex GetRailBridgeDeckBelowCursor()
 {
 	return GetBridgeDeckBelowCursor(TransportType::Rail);
+}
+
+/**
+ * Pick the station or waypoint of an elevated railway at its displayed height.
+ * @return The facility, or \c nullptr when the topmost deck below the cursor carries none.
+ */
+BaseStation *GetElevatedRailFacilityBelowCursor()
+{
+	if (_elevated_rail_levels.empty() || IsInvisibilitySet(TransparencyOption::Bridges)) return nullptr;
+	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
+	if (window == nullptr) return nullptr;
+	const Viewport *vp = IsPtInWindowViewport(window, _cursor.pos.x, _cursor.pos.y);
+	if (vp == nullptr || vp->zoom >= ZoomLevel::DrawMap) return nullptr;
+	const int sx = ScaleByZoom(_cursor.pos.x - vp->left, vp->zoom) + vp->virtual_left;
+	const int sy = ScaleByZoom(_cursor.pos.y - vp->top, vp->zoom) + vp->virtual_top;
+	for (int level = _underground_rail_view ? _rail_slice_level : int(MAX_TILE_HEIGHT); level > 0; --level) {
+		const Point p = InverseRemapCoords(sx, sy + level * int(TILE_HEIGHT * ZOOM_BASE));
+		if (!IsInsideMM(p.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(p.y, 0, Map::MaxY() * TILE_SIZE)) continue;
+		const TileIndex tile = TileVirtXY(p.x, p.y);
+		if (FindElevatedRailCell(level, tile) == nullptr) continue;
+		const auto *rail = GetExtraplanarRailPieceExact(level, tile);
+		return rail == nullptr || rail->facility == UINT16_MAX ? nullptr : BaseStation::GetIfValid(StationID{rail->facility});
+	}
+	return nullptr;
 }
 
 Point GetTileBelowCursor()
@@ -6099,6 +6129,11 @@ static bool CheckClickOnLandscape(const Viewport *vp, int x, int y)
 			ShowWaypointWindow(wp);
 			return true;
 		}
+	}
+	if (const BaseStation *st = GetElevatedRailFacilityBelowCursor(); st != nullptr) {
+		if (Waypoint::IsExpected(st)) ShowWaypointWindow(Waypoint::From(st));
+		else ShowStationViewWindow(st->index);
+		return true;
 	}
 	Point pt = TranslateXYToTileCoord(vp, x, y);
 
