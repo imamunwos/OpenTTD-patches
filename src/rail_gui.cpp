@@ -1210,7 +1210,7 @@ struct BuildRailToolbarWindow : Window {
 	 */
 	CursorID GetCursorForWidget(WidgetID widget)
 	{
-		switch (widget) {
+		switch (widget) { // Like the icons, the cursors show the direction on the screen.
 			case WID_RAT_BUILD_NS: return GetRailTypeInfo(_cur_railtype)->cursor.rail_ns;
 			case WID_RAT_BUILD_X: return GetRailTypeInfo(_cur_railtype)->cursor.rail_swne;
 			case WID_RAT_BUILD_EW: return GetRailTypeInfo(_cur_railtype)->cursor.rail_ew;
@@ -1235,13 +1235,31 @@ struct BuildRailToolbarWindow : Window {
 	}
 
 	/**
+	 * Get the button for the direction on the map which a button has in the rotated view.
+	 * The icons show directions on the screen.
+	 * @param widget Clicked widget.
+	 * @return Widget with the direction on the map.
+	 */
+	static WidgetID GetWorldTrackWidget(WidgetID widget)
+	{
+		if (!IsViewAxisSwapped()) return widget;
+		switch (widget) {
+			case WID_RAT_BUILD_NS: return WID_RAT_BUILD_EW;
+			case WID_RAT_BUILD_EW: return WID_RAT_BUILD_NS;
+			case WID_RAT_BUILD_X: return WID_RAT_BUILD_Y;
+			case WID_RAT_BUILD_Y: return WID_RAT_BUILD_X;
+			default: return widget;
+		}
+	}
+
+	/**
 	 * Returns corresponding high light style for provided button.
 	 * @param widget Widget ID of the button.
 	 * @return Corresponding high light style.
 	 */
 	HighLightStyle GetHighLightStyleForWidget(WidgetID widget)
 	{
-		switch (widget) {
+		switch (GetWorldTrackWidget(widget)) {
 			case WID_RAT_BUILD_NS: return HT_LINE | HT_DIR_VL;
 			case WID_RAT_BUILD_X: return HT_LINE | HT_DIR_X;
 			case WID_RAT_BUILD_EW: return HT_LINE | HT_DIR_HL;
@@ -1392,7 +1410,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
-		switch (this->last_user_action) {
+		switch (GetWorldTrackWidget(this->last_user_action)) {
 			case WID_RAT_BUILD_NS:
 				VpStartPlaceSizing(tile, VPM_FIX_VERTICAL | VPM_RAILDIRS, DDSP_PLACE_RAIL);
 				break;

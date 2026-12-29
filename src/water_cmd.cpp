@@ -893,10 +893,14 @@ static void DrawWaterEdges(bool canal, uint offset, TileIndex tile)
 	uint wa;
 
 	/* determine the edges around with water. */
-	wa  = IsWateredTile(TileAddXY(tile, -1,  0), Direction::SW) << 0;
-	wa += IsWateredTile(TileAddXY(tile,  0,  1), Direction::NW) << 1;
-	wa += IsWateredTile(TileAddXY(tile,  1,  0), Direction::NE) << 2;
-	wa += IsWateredTile(TileAddXY(tile,  0, -1), Direction::SE) << 3;
+	auto is_watered = [tile](int x, int y, Direction from) {
+		const Point offset = ViewToWorldDelta(x, y);
+		return IsWateredTile(TileAddXY(tile, offset.x, offset.y), ToWorld(from));
+	};
+	wa  = is_watered(-1,  0, Direction::SW) << 0;
+	wa += is_watered( 0,  1, Direction::NW) << 1;
+	wa += is_watered( 1,  0, Direction::NE) << 2;
+	wa += is_watered( 0, -1, Direction::SE) << 3;
 
 	if (!(wa & 1)) DrawWaterSprite(base, offset,     feature, tile);
 	if (!(wa & 2)) DrawWaterSprite(base, offset + 1, feature, tile);
@@ -906,25 +910,25 @@ static void DrawWaterEdges(bool canal, uint offset, TileIndex tile)
 	/* right corner */
 	switch (wa & 0x03) {
 		case 0: DrawWaterSprite(base, offset + 4, feature, tile); break;
-		case 3: if (!IsWateredTile(TileAddXY(tile, -1, 1), Direction::W)) DrawWaterSprite(base, offset + 8, feature, tile); break;
+		case 3: if (!is_watered(-1, 1, Direction::W)) DrawWaterSprite(base, offset + 8, feature, tile); break;
 	}
 
 	/* bottom corner */
 	switch (wa & 0x06) {
 		case 0: DrawWaterSprite(base, offset + 5, feature, tile); break;
-		case 6: if (!IsWateredTile(TileAddXY(tile, 1, 1), Direction::N)) DrawWaterSprite(base, offset + 9, feature, tile); break;
+		case 6: if (!is_watered(1, 1, Direction::N)) DrawWaterSprite(base, offset + 9, feature, tile); break;
 	}
 
 	/* left corner */
 	switch (wa & 0x0C) {
 		case  0: DrawWaterSprite(base, offset + 6, feature, tile); break;
-		case 12: if (!IsWateredTile(TileAddXY(tile, 1, -1), Direction::E)) DrawWaterSprite(base, offset + 10, feature, tile); break;
+		case 12: if (!is_watered(1, -1, Direction::E)) DrawWaterSprite(base, offset + 10, feature, tile); break;
 	}
 
 	/* upper corner */
 	switch (wa & 0x09) {
 		case 0: DrawWaterSprite(base, offset + 7, feature, tile); break;
-		case 9: if (!IsWateredTile(TileAddXY(tile, -1, -1), Direction::S)) DrawWaterSprite(base, offset + 11, feature, tile); break;
+		case 9: if (!is_watered(-1, -1, Direction::S)) DrawWaterSprite(base, offset + 11, feature, tile); break;
 	}
 }
 
@@ -982,7 +986,7 @@ static void DrawWaterTileStruct(const TileInfo *ti, std::span<const DrawTileSeqS
 static void DrawWaterLock(const TileInfo *ti)
 {
 	LockPart part = GetLockPart(ti->tile);
-	const DrawTileSprites &dts = _lock_display_data[part][GetLockDirection(ti->tile)];
+	const DrawTileSprites &dts = _lock_display_data[part][ToView(GetLockDirection(ti->tile))];
 
 	/* Draw ground sprite. */
 	SpriteID image = dts.ground.sprite;
@@ -1025,10 +1029,12 @@ static void DrawWaterDepot(const TileInfo *ti)
 {
 	DrawWaterClassGround(ti);
 
-	DepotPart dp = GetShipDepotPart(ti->tile);
-	Axis axis = GetShipDepotAxis(ti->tile);
+	/* Axis and part as seen in the view. The parts exchange their roles when the axis points the other way. */
+	const DiagDirection dir = ToView(GetShipDepotDirection(ti->tile));
+	const Axis axis = DiagDirToAxis(dir);
+	const DepotPart dp = AxisToDiagDir(axis) == dir ? DepotPart::South : DepotPart::North;
 	if (dp == DepotPart::South) {
-		TileIndex other_tile = ti->tile - ((axis == Axis::X) ? 1 : Map::SizeX());
+		TileIndex other_tile = GetOtherShipDepotTile(ti->tile);
 		if (IsValidTile(other_tile) && IsBridgeAbove(other_tile)) {
 			DrawWaterTileStruct(ti, _shipdepot_display_data_south_bridge_above[axis].seq, 0, 0, GetCompanyPalette(GetTileOwner(ti->tile)), CanalFeature::End);
 			return;
@@ -1094,6 +1100,7 @@ void DrawShoreTile(Slope tileh)
 
 void DrawWaterClassGround(const TileInfo *ti)
 {
+	ScopedMirroredSprites mirrored(false);
 	switch (GetWaterClass(ti->tile)) {
 		case WaterClass::Sea:   DrawSeaWater(ti->tile); break;
 		case WaterClass::Canal: DrawCanalWater(ti->tile); break;

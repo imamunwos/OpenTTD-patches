@@ -53,8 +53,8 @@ void Waypoint::UpdateVirtCoord()
 {
 	if (IsHeadless()) return;
 	Point pt = this->bridge_ramp == INVALID_TILE || !this->IsInUse() ?
-			RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE) :
-			RemapCoords(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE, GetBridgePixelHeight(this->bridge_ramp));
+			RemapTileCoords(this->xy) :
+			RemapViewCoords(GetTileViewOrigin(this->xy).x, GetTileViewOrigin(this->xy).y, GetBridgePixelHeight(this->bridge_ramp));
 	if (_viewport_sign_kdtree_valid && this->sign.kdtree_valid()) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeWaypoint(this->index));
 
 	auto params = MakeParameters(this->index);

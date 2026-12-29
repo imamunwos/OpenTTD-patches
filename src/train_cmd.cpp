@@ -3246,6 +3246,7 @@ void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpr
 {
 	uint8_t spritenum = this->spritenum;
 
+	if (image_type == EngineImageType::OnMap) direction = ToView(direction);
 	if (this->flags.Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
 
 	if (IsCustomVehicleSpriteNum(spritenum)) {
@@ -5121,7 +5122,7 @@ void Train::UpdateDeltaXY()
 	/* GetImage reverses the facing even when a NewGRF handles the flip itself.
 	 * RailFlips only opts out of the shortening and rounding correction. */
 	const bool flipped = this->flags.Test(VehicleRailFlag::Flipped);
-	const Direction dir = flipped ? ReverseDir(this->direction) : this->direction;
+	const Direction dir = ToView(flipped ? ReverseDir(this->direction) : this->direction);
 	const bool adjust = flipped && !EngInfo(this->engine_type)->misc_flags.Test(EngineMiscFlag::RailFlips);
 	dbg_assert(this->gcache.cached_veh_length <= VEHICLE_LENGTH && IsValidDirection(dir));
 	this->bounds = _train_sprite_bounds[adjust][this->gcache.cached_veh_length][dir];

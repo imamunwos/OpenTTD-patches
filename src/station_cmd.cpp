@@ -615,7 +615,7 @@ void Station::UpdateVirtCoord()
 {
 	if (this->IsExternalMarket()) return;
 	if (IsHeadless()) return;
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapTileCoords(this->xy);
 
 	pt.y -= (32 + GetElevatedFacilitySignHeight(this)) * ZOOM_BASE;
 	if (this->facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
@@ -5220,13 +5220,13 @@ void DrawAirportTracks(const TileInfo *ti)
 				7, FoundationPart::Normal);
 	}
 
-	TrackBits trackbits = GetAirportTileTracks(ti->tile);
-	TrackBits reserved = GetReservedAirportTracks(ti->tile);
+	TrackBits trackbits = ToView(GetAirportTileTracks(ti->tile));
+	TrackBits reserved = ToView(GetReservedAirportTracks(ti->tile));
 	TrackBits runway_tracks = (IsRunway(ti->tile) && GetReservationAsRunway(ti->tile)) ?
-			GetRunwayTracks(ti->tile) : TRACK_BIT_NONE;
+			ToView(GetRunwayTracks(ti->tile)) : TRACK_BIT_NONE;
 	/* 虚占用: directions booked along planned routes, drawn blue wherever the
 	 * real (yellow/red) occupancy does not already cover the track. */
-	TrackBits booked = GetAircraftVirtualBookedTracks(ti->tile);
+	TrackBits booked = ToView(GetAircraftVirtualBookedTracks(ti->tile));
 	Slope autorail_tileh = RemoveHalftileSlope(ti->tileh);
 
 	/* No tracks: return */
@@ -5270,7 +5270,7 @@ static void DrawAirportFences(TileInfo *ti)
 
 	PaletteID palette = GetCompanyPalette(GetTileOwner(ti->tile));
 	for (DiagDirection dir = DiagDirection::Begin; dir < DiagDirection::End; dir++) {
-		TileIndex neighbour = TileAddByDiagDir(ti->tile, dir);
+		TileIndex neighbour = TileAddByDiagDir(ti->tile, ToWorld(dir));
 		if (IsValidTile(neighbour) && (IsAirportTileOfStation(neighbour, st_id) || IsTileType(neighbour, TileType::Object))) continue;
 		AddSortableSpriteToDraw(SPR_TRACK_FENCE_FLAT_Y - (to_underlying(dir) % 2), palette,
 			ti->x, ti->y, ti->z, fence_bounds[to_underlying(dir)]);
@@ -5286,7 +5286,7 @@ uint8_t GetAirOffset(TileIndex tile)
 		default:
 			NOT_REACHED();
 		case ATT_RUNWAY_MIDDLE: {
-			return static_cast<uint8_t>(GetPlainRunwayDirections(tile));
+			return static_cast<uint8_t>(ToView(GetPlainRunwayDirections(tile)));
 		}
 		case ATT_RUNWAY_END:
 		case ATT_RUNWAY_START_NO_LANDING:
@@ -5294,7 +5294,7 @@ uint8_t GetAirOffset(TileIndex tile)
 			uint8_t offset = AIRPORT_SPRITES_OFFSET_RUNWAYS_START;
 			if (att == ATT_RUNWAY_END) offset = AIRPORT_SPRITES_OFFSET_RUNWAYS_END;
 			if (att == ATT_RUNWAY_START_NO_LANDING) offset += AIRPORT_SPRITES_OFFSET_RUNWAYS_DONT_ALLOW_LANDING;
-			return offset + static_cast<uint8_t>(GetRunwayExtremeDirection(tile));
+			return offset + static_cast<uint8_t>(ToView(GetRunwayExtremeDirection(tile)));
 		}
 		case ATT_APRON_NORMAL:
 		case ATT_APRON_HELIPAD:
@@ -5302,6 +5302,27 @@ uint8_t GetAirOffset(TileIndex tile)
 		case ATT_APRON_BUILTIN_HELIPORT:
 			return GetApronType(tile);
 	}
+}
+
+/**
+ * Get the ground picture of a taxiway as seen in the rotated view.
+ * @param gfx Picture on the map, see #SetAdequateGfxForAirportTrack.
+ * @return Picture to draw.
+ */
+static uint8_t AirportTrackGfxToView(uint8_t gfx)
+{
+	/* Pictures for one of the tracks, in the order of the tracks. */
+	if (gfx == 6 || gfx == 7) return 6 + ToView(static_cast<Track>(gfx - 6));
+	if (IsInsideMM(gfx, 9, 13)) return 7 + ToView(static_cast<Track>(gfx - 7));
+	if (IsInsideMM(gfx, 17, 21)) return 15 + ToView(static_cast<Track>(gfx - 15));
+
+	static constexpr Track corners[] = {TRACK_LEFT, TRACK_RIGHT, TRACK_UPPER, TRACK_LOWER};
+	if (IsInsideMM(gfx, 2, 6)) return 2 + (std::ranges::find(corners, ToView(corners[gfx - 2])) - std::begin(corners));
+
+	/* Pictures with a closed side. */
+	static constexpr DiagDirection closed_sides[] = {DiagDirection::NW, DiagDirection::NE, DiagDirection::SE, DiagDirection::SW};
+	if (IsInsideMM(gfx, 13, 17)) return 13 + (std::ranges::find(closed_sides, ToView(closed_sides[gfx - 13])) - std::begin(closed_sides));
+	return gfx;
 }
 
 static inline void DrawAirportGround(TileInfo *ti, const AirTypeInfo *ati, PaletteID palette)
@@ -5365,11 +5386,11 @@ static void DrawTile_Airport(TileInfo *ti)
 	SpriteID image = 0;
 	if (IsRunway(ti->tile)) image = ati->base_sprites.runways[GetAirOffset(ti->tile)];
 	if (IsSimpleTrack(ti->tile)) {
-		uint8_t index = GetTileAirportGfx(ti->tile);
+		uint8_t index = AirportTrackGfxToView(GetTileAirportGfx(ti->tile));
 		assert(index <= 21);
 		if (index == 0) {
 			if (GetAirportGround(ti->tile) != AG_AIRTYPE) {
-				TrackBits tracks = GetAirportTileTracks(ti->tile);
+				TrackBits tracks = ToView(GetAirportTileTracks(ti->tile));
 				if ((tracks & TRACK_BIT_CROSS) != TRACK_BIT_NONE ||
 						(tracks & TRACK_BIT_HORZ) == TRACK_BIT_HORZ ||
 						(tracks & TRACK_BIT_VERT) == TRACK_BIT_VERT) {
@@ -5416,7 +5437,7 @@ static void DrawTile_Airport(TileInfo *ti)
 		case ATT_HANGAR_EXTENDED:
 		case ATT_HANGAR_STANDARD: {
 			total_offset = ati->base_sprites.ground[0];
-			uint tile_sprites_offset = to_underlying(GetHangarDirection(ti->tile));
+			uint tile_sprites_offset = to_underlying(ToView(GetHangarDirection(ti->tile)));
 			t = &_airtype_display_datas_hangars[tile_sprites_offset + (HasAirportGroundSnow(ti->tile) ? 4 : 0)];
 			break;
 		}
@@ -5429,7 +5450,7 @@ static void DrawTile_Airport(TileInfo *ti)
 		}
 
 		case ATT_APRON_HELIPORT: {
-			total_offset = ati->base_sprites.ground[0] + to_underlying(GetAirportTileRotation(ti->tile)) + (HasAirportGroundSnow(ti->tile) ? 4 : 0);
+			total_offset = ati->base_sprites.ground[0] + to_underlying(ToView(GetAirportTileRotation(ti->tile))) + (HasAirportGroundSnow(ti->tile) ? 4 : 0);
 			t = &_airtype_display_datas_aprons[to_underlying(GetApronType(ti->tile))];
 			break;
 		}
@@ -5437,7 +5458,7 @@ static void DrawTile_Airport(TileInfo *ti)
 		case ATT_INFRASTRUCTURE_NO_CATCH: {
 			total_offset = 0;
 			AirportTiles at = GetTileAirportGfx(ti->tile);
-			DiagDirection dir = GetAirportTileRotation(ti->tile);
+			DiagDirection dir = ToView(GetAirportTileRotation(ti->tile));
 			switch (at) {
 				/* A missing NewGRF may leave a frame outside the built-in sequence. */
 				case ATTG_NO_CATCH_FLAG:
@@ -5471,7 +5492,7 @@ static void DrawTile_Airport(TileInfo *ti)
 		case ATT_INFRASTRUCTURE_WITH_CATCH: {
 			total_offset = ati->base_sprites.ground[0];
 			AirportTiles at = GetTileAirportGfx(ti->tile);
-			DiagDirection dir = GetAirportTileRotation(ti->tile);
+			DiagDirection dir = ToView(GetAirportTileRotation(ti->tile));
 			switch (at) {
 				default:
 					WarnInvalidAirportTile(ti->tile, att, at);
@@ -5537,6 +5558,7 @@ static DiagonalPlatformEnd GetDiagonalPlatformEnd(TileIndex tile, Trackdir td)
 
 static void DrawDiagonalPlatform(TileInfo *ti, Track track, std::function<DiagonalPlatformEnd(Trackdir)> end_of = {})
 {
+	track = ToView(track);
 	const bool vertical = track == TRACK_LEFT || track == TRACK_RIGHT;
 	const bool lower_or_right = track == TRACK_LOWER || track == TRACK_RIGHT;
 	const int cx = track == TRACK_LOWER || track == TRACK_LEFT ? 12 : 4;
@@ -5545,7 +5567,7 @@ static void DrawDiagonalPlatform(TileInfo *ti, Track track, std::function<Diagon
 		const Trackdir forward = TrackToTrackdir(track); // Screen east or south.
 		const Trackdir td = end == 0 ? ReverseTrackdir(forward) : forward;
 		const DiagDirection exit = TrackdirToExitdir(td);
-		const auto mouth = end_of ? end_of(td) : GetDiagonalPlatformEnd(ti->tile, td);
+		const auto mouth = end_of ? end_of(ToWorld(td)) : GetDiagonalPlatformEnd(ti->tile, ToWorld(td));
 		for (int side = 0; side < 2; ++side) {
 			/* See media/baseset/diagonal_platforms.py. Inside and outside meet different
 			 * points of the same diamond edge; the parallel lane uses the opposite bevel. */
@@ -5612,7 +5634,9 @@ static void DrawDiagonalRailStation(TileInfo *ti, DrawTileProcParams params)
 	const TileIndex tile = ti->tile;
 	const TrackBits tracks = GetRailStationTrackBits(tile);
 	TileInfo surface = *ti;
-	surface.z += ApplyPixelFoundationToSlope(GetRailFoundation(surface.tileh, tracks), surface.tileh);
+	Slope slope = ToWorld(surface.tileh);
+	surface.z += ApplyPixelFoundationToSlope(GetRailFoundation(slope, tracks), slope);
+	surface.tileh = ToView(slope);
 	if (!params.no_ground_tiles) DrawTrackBits(ti, tracks);
 	if (params.min_visible_height <= 4 * ZOOM_BASE && !IsInvisibilitySet(TransparencyOption::Buildings)) {
 		for (Track track : SetTrackBitIterator(GetRailStationPlatformBits(tile))) {
@@ -5648,6 +5672,11 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 		}
 	}
 
+	/* There is only artwork for one side of undivided airports, mirroring keeps their runways in place. */
+	const bool legacy_airport = IsAirport(ti->tile);
+	const bool mirror_airport = legacy_airport && IsViewAxisSwapped();
+	ScopedViewCallbacks view_callbacks(!legacy_airport);
+
 	const NewGRFSpriteLayout *layout = nullptr;
 	SpriteLayoutProcessor processor; // owns heap, borrowed by tmp_layout and t
 	DrawTileSpriteSpan tmp_layout;
@@ -5670,16 +5699,16 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 			statspec = st->speclist[GetCustomStationSpecIndex(ti->tile)].spec;
 
 			if (statspec != nullptr) {
-				tile_layout = GetStationGfx(ti->tile);
+				tile_layout = RailStationGfxToView(GetStationGfx(ti->tile));
 
 				if (statspec->callback_mask.Test(StationCallbackMask::DrawTileLayout)) {
 					uint16_t callback = GetStationCallback(CBID_STATION_DRAW_TILE_LAYOUT, 0, 0, statspec, st, ti->tile, INVALID_RAILTYPE);
-					if (callback != CALLBACK_FAILED) tile_layout = (callback & ~1) + to_underlying(GetRailStationAxis(ti->tile));
+					if (callback != CALLBACK_FAILED) tile_layout = (callback & ~1) + to_underlying(ToView(GetRailStationAxis(ti->tile)));
 				}
 
 				/* Ensure the chosen tile layout is valid for this custom station */
 				if (!statspec->renderdata.empty()) {
-					layout = &statspec->renderdata[tile_layout < statspec->renderdata.size() ? tile_layout : (uint)GetRailStationAxis(ti->tile)];
+					layout = &statspec->renderdata[tile_layout < statspec->renderdata.size() ? tile_layout : (uint)ToView(GetRailStationAxis(ti->tile))];
 					if (!layout->NeedsPreprocessing()) {
 						t = layout;
 						layout = nullptr;
@@ -5692,6 +5721,8 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 	}
 
 	StationGfx gfx = GetStationGfx(ti->tile);
+	if (HasStationRail(ti->tile)) gfx = RailStationGfxToView(gfx);
+	if (IsAnyRoadStop(ti->tile) || IsDock(ti->tile)) gfx = RoadStopGfxToView(gfx);
 	if (IsAirport(ti->tile)) {
 		gfx = GetAirportGfx(ti->tile);
 		if (gfx >= NEW_AIRPORTTILE_OFFSET) {
@@ -5745,6 +5776,7 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 		}
 	}
 
+	ScopedMirroredSprites mirrored(mirror_airport);
 	bool draw_ground = false;
 
 	if (IsBuoy(ti->tile)) {
@@ -5814,7 +5846,7 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 
 			/* PBS debugging, draw reserved tracks darker */
 			if (_game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation && HasStationRail(ti->tile) && HasStationReservation(ti->tile)) {
-				DrawGroundSprite(GetRailStationAxis(ti->tile) == Axis::X ? rti->base_sprites.single_x : rti->base_sprites.single_y, PALETTE_CRASH);
+				DrawGroundSprite(ToView(GetRailStationAxis(ti->tile)) == Axis::X ? rti->base_sprites.single_x : rti->base_sprites.single_y, PALETTE_CRASH);
 			}
 		}
 	}
@@ -5827,7 +5859,7 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 		const RoadTypeInfo *road_rti = road_rt == INVALID_ROADTYPE ? nullptr : GetRoadTypeInfo(road_rt);
 		const RoadTypeInfo *tram_rti = tram_rt == INVALID_ROADTYPE ? nullptr : GetRoadTypeInfo(tram_rt);
 
-		StationGfx view = GetStationGfx(ti->tile);
+		StationGfx view = RoadStopGfxToView(GetStationGfx(ti->tile));
 		StationType type = GetStationType(ti->tile);
 
 		const RoadStopSpec *stopspec = GetRoadStopSpec(ti->tile);
@@ -5862,15 +5894,15 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 
 		if (IsDriveThroughStopTile(ti->tile)) {
 			if (type != StationType::RoadWaypoint && (stopspec == nullptr || stop_draw_mode.Test(RoadStopDrawMode::Overlay))) {
-				uint sprite_offset = GetDriveThroughStopAxis(ti->tile) == Axis::X ? 1 : 0;
+				uint sprite_offset = ToView(GetDriveThroughStopAxis(ti->tile)) == Axis::X ? 1 : 0;
 				DrawRoadOverlays(ti, PAL_NONE, road_rti, tram_rti, sprite_offset, sprite_offset);
 			}
 
-			DisallowedRoadDirections drd = GetDriveThroughStopDisallowedRoadDirections(ti->tile);
+			DisallowedRoadDirections drd = ToViewDisallowedRoadDirections(GetDriveThroughStopDisallowedRoadDirections(ti->tile), GetDriveThroughStopAxis(ti->tile));
 			if (drd != DRD_NONE && (stopspec == nullptr || !stopspec->flags.Test(RoadStopSpecFlag::NoOneWayOverlay)) && road_rt != INVALID_ROADTYPE) {
 				SpriteID oneway = GetCustomRoadSprite(road_rti, ti->tile, RoadSpriteType::Oneway);
 				if (oneway == 0) oneway = SPR_ONEWAY_BASE;
-				DrawGroundSpriteAt(oneway + drd.base() - 1 + ((GetDriveThroughStopAxis(ti->tile) == Axis::X) ? 0 : 3), PAL_NONE, 8, 8, 0);
+				DrawGroundSpriteAt(oneway + drd.base() - 1 + ((ToView(GetDriveThroughStopAxis(ti->tile)) == Axis::X) ? 0 : 3), PAL_NONE, 8, 8, 0);
 			}
 		} else {
 			/* Non-drivethrough road stops are only valid for roads. */
@@ -5894,11 +5926,15 @@ static void DrawTile_Station(TileInfo *ti, DrawTileProcParams params)
 	}
 
 	DrawRailTileSeq(ti, t, TransparencyOption::Buildings, total_offset, relocation, palette);
+	ScopedMirroredSprites unmirrored(false);
 	DrawBridgeMiddle(ti);
 }
 
 void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image)
 {
+	/* Show the station as it will be seen on the map. */
+	image = st == StationType::Rail || st == StationType::RailWaypoint ? RailStationGfxToView(image) : RoadStopGfxToView(image);
+
 	int32_t total_offset = 0;
 	PaletteID pal = GetCompanyPalette(_local_company);
 	const DrawTileSprites *t = GetStationTileLayout(st, image);

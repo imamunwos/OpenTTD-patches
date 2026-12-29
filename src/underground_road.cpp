@@ -437,8 +437,17 @@ std::pair<const BuriedRoad *, RoadBits> GetBuriedRoadForView(int level, TileInde
 	return {&it->second, static_cast<RoadBits>(it->second.bits)};
 }
 
-void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated)
+void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 {
+	/* From here on, everything is as seen in the rotated view. */
+	BuriedRoad road = world_road;
+	road.bits = ToView(static_cast<RoadBits>(road.bits)).base();
+	road.uphill = ToView(road.uphill);
+	road.depot_facing = ToView(road.depot_facing);
+	road.bay_dir = ToView(road.bay_dir);
+	road.stop_axis ^= _view_rotation & 1;
+	road.one_way = ToViewDisallowedRoadDirections(road.one_way, static_cast<RoadBits>(world_road.bits) == ROAD_X ? Axis::X : Axis::Y);
+
 	const RoadBits bits = static_cast<RoadBits>(road.bits);
 	if (bits.None()) return;
 	/* A deck is no ground: it has to be sorted against everything below it and above it. */

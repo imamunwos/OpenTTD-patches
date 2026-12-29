@@ -206,4 +206,6 @@ struct ViewportRouteLabel {
 void SetViewportClientRoute(const std::vector<StationID> &stations, const std::vector<ViewportRouteLabel> &labels, Colours colour = Colours::White);
 void RemoveViewportClientRoute();
 
+Point GetRotatedViewportPosition(const Viewport &vp, Point pt, uint8_t rotation);
+
 #endif /* VIEWPORT_FUNC_H */

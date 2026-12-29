@@ -31,6 +31,7 @@ add_test_files(
     test_network_debug.cpp
     test_network_revision.cpp
     test_script_admin.cpp
+    test_view_rotation.cpp
     test_window_desc.cpp
     tilearea.cpp
     train_decouple.cpp

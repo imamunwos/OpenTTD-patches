@@ -412,8 +412,14 @@ TileIndex GetNearbyTile(uint8_t parameter, TileIndex tile, bool signed_offsets, 
 	if (signed_offsets && y >= 8) y -= 16;
 
 	/* Swap width and height depending on axis for railway stations */
-	if (axis == Axis::Invalid && HasStationTileRail(tile)) axis = GetRailStationAxis(tile);
+	if (axis == Axis::Invalid && HasStationTileRail(tile)) axis = ToCallbackView(GetRailStationAxis(tile));
 	if (axis == Axis::Y) std::swap(x, y);
+
+	if (_view_callbacks) {
+		const Point offset = ViewToWorldDelta(x, y);
+		x = offset.x;
+		y = offset.y;
+	}
 
 	/* Make sure we never roam outside of the map, better wrap in that case */
 	return Map::WrapToMap(tile + TileDiffXY(x, y));
@@ -449,7 +455,7 @@ uint32_t GetNearbyTileInformation(TileIndex tile, bool grf_version8, uint32_t ma
 	if (mask & 0xFF00FF) {
 		auto [tileh, z] = GetTilePixelSlope(tile);
 		if (grf_version8) z /= TILE_HEIGHT;
-		result |= ClampTo<uint8_t>(z) << 16 | tileh;
+		result |= ClampTo<uint8_t>(z) << 16 | ToCallbackView(tileh);
 	}
 	return result;
 }

@@ -59,6 +59,7 @@
 #include "bridge_map.h"
 #include "tunnel_map.h"
 #include "depot_map.h"
+#include "disaster_vehicle.h"
 #include "gamelog.h"
 #include "tracerestrict.h"
 #include "linkgraph/linkgraph.h"
@@ -2184,11 +2185,12 @@ static void DoDrawVehicle(const Vehicle *v, bool inside_cut = false)
 
 	ViewportSortableSpriteSpecialFlags special_flags = (!IsValidDirection(v->direction) || IsDiagonalDirection(v->direction)) ? VSSF_NONE : VSSSF_SORT_SPECIAL | VSSSF_SORT_DIAG_VEH;
 
+	const Point pos = WorldToViewPoint(v->x_pos, v->y_pos);
 	StartSpriteCombine();
 	for (uint i = 0; i < v->sprite_seq.count; ++i) {
 		PaletteID pal2 = v->sprite_seq.seq[i].pal;
 		if (!pal2 || v->vehstatus.Test(VehState::Crashed)) pal2 = pal;
-		AddSortableSpriteToDraw(v->sprite_seq.seq[i].sprite, pal2, v->x_pos, v->y_pos, v->z_pos, v->bounds, shadowed, nullptr, special_flags);
+		AddSortableSpriteToDraw(v->sprite_seq.seq[i].sprite, pal2, pos.x, pos.y, v->z_pos, v->bounds, shadowed, nullptr, special_flags);
 	}
 	EndSpriteCombine();
 }
@@ -3334,6 +3336,16 @@ void VehicleEnterDepot(Vehicle *v)
 }
 
 /**
+ * Get the position of the origin of the vehicle's sprites. The sprite bounds are relative to the rotated view.
+ * @return Position in viewports.
+ */
+Point Vehicle::GetSpriteOrigin() const
+{
+	const Point pos = WorldToViewPoint(this->x_pos, this->y_pos);
+	return RemapViewCoords(pos.x + this->bounds.origin.x + this->bounds.offset.x, pos.y + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+}
+
+/**
  * Update the vehicle on the viewport, updating the right hash and setting the
  *  new coordinates.
  * @param dirty Mark the (new and old) coordinates of the vehicle as dirty.
@@ -3344,7 +3356,7 @@ void Vehicle::UpdateViewport(bool dirty)
 	if (IsHeadless()) return;
 
 	/* z-bounds are not used. */
-	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+	Point pt = this->GetSpriteOrigin();
 	this->UpdateViewportAt(pt, dirty);
 }
 
@@ -3381,7 +3393,7 @@ void Vehicle::UpdateViewportDeferred()
 {
 	Rect new_coord = ConvertRect<Rect16, Rect>(this->sprite_seq_bounds);
 
-	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+	Point pt = this->GetSpriteOrigin();
 	new_coord.left   += pt.x;
 	new_coord.top    += pt.y;
 	new_coord.right  += pt.x + 2 * ZOOM_BASE;
@@ -3390,6 +3402,50 @@ void Vehicle::UpdateViewportDeferred()
 	UpdateVehicleViewportHashDeferred(this, new_coord.left, new_coord.top);
 
 	this->coord = new_coord;
+}
+
+/** Update the sprites and the screen coordinates of all vehicles after the displayed map has been rotated. */
+void RefreshVehiclesAfterViewRotation()
+{
+	if (IsHeadless()) return;
+
+	auto refresh = [](auto *v) {
+		v->UpdateImageStateUsingMapDirection(v->sprite_seq);
+		v->UpdateSpriteSeqBound();
+	};
+
+	for (Vehicle *v : Vehicle::Iterate()) {
+		v->UpdateDeltaXY();
+		switch (v->type) {
+			case VehicleType::Train: refresh(Train::From(v)); break;
+			case VehicleType::Road: refresh(RoadVehicle::From(v)); break;
+			case VehicleType::Ship: refresh(Ship::From(v)); break;
+
+			case VehicleType::Aircraft:
+				if (Aircraft::From(v)->IsNormalAircraft()) {
+					refresh(Aircraft::From(v));
+
+					/* The shadow and the rotor depend on the aircraft. */
+					Vehicle *shadow = v->Next();
+					shadow->sprite_seq.CopyWithoutPalette(v->sprite_seq);
+					shadow->UpdateSpriteSeqBound();
+					if (v->subtype == AIR_HELICOPTER) {
+						Vehicle *rotor = shadow->Next();
+						GetRotorImage(Aircraft::From(v), EngineImageType::OnMap, &rotor->sprite_seq);
+						rotor->UpdateSpriteSeqBound();
+					}
+				}
+				break;
+
+			case VehicleType::Disaster: DisasterVehicle::From(v)->UpdateImage(); break;
+
+			default: break;
+		}
+	}
+
+	for (Vehicle *v : Vehicle::Iterate()) {
+		if (v->coord.left != INVALID_COORD) v->UpdateViewport(false);
+	}
 }
 
 /**

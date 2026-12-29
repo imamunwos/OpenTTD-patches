@@ -673,6 +673,81 @@ void ClearViewportCaches()
 	}
 }
 
+/**
+ * Get the position of a viewport for which the centre shows the same place in another rotation.
+ * @param vp Viewport, for its size.
+ * @param pt Virtual coordinates of the top left corner in the current rotation.
+ * @param rotation New rotation.
+ * @return Virtual coordinates of the top left corner in the new rotation.
+ */
+Point GetRotatedViewportPosition(const Viewport &vp, Point pt, uint8_t rotation)
+{
+	const Point centre = InverseRemapCoords2(pt.x + vp.virtual_width / 2, pt.y + vp.virtual_height / 2, true);
+	const int z = GetSlopePixelZ(centre.x, centre.y, false);
+	auto remap = [&]() {
+		/* The inverse gives the pixel which contains the position, so mirrored axes need the other edge of the pixel. */
+		const Point view = WorldToViewPoint(centre.x, centre.y);
+		return RemapViewCoords(view.x - (_view_rotation >= 2 ? 1 : 0), view.y - (_view_rotation == 1 || _view_rotation == 2 ? 1 : 0), z);
+	};
+	/* Keep the distance to the exact position of the found place, otherwise the view creeps with every turn. */
+	const Point old_pt = remap();
+	ScopedViewRotation new_rotation(rotation);
+	const Point new_pt = remap();
+	return {pt.x + new_pt.x - old_pt.x, pt.y + new_pt.y - old_pt.y};
+}
+
+/**
+ * Rotate the displayed map in all viewports. This only affects the display of this client.
+ * @param rotation Number of clockwise quarter turns, 0 to 3.
+ */
+void SetViewRotation(uint8_t rotation)
+{
+	rotation &= 3;
+	if (rotation == _view_rotation) return;
+
+	/* Parts of the screen may still be in the process of being drawn. */
+	ViewportDoDrawProcessAllPending();
+
+	/* Lines have a fixed direction, and a started selection depends on the direction as well. */
+	if (_special_mouse_mode != SpecialMouseMode::None || (_thd.place_mode & HT_DRAG_MASK) == HT_LINE) ResetObjectToPlace();
+
+	for (Window *w : Window::Iterate()) {
+		ViewportData *vp = w->viewport;
+		if (vp == nullptr) continue;
+		const Point pt = GetRotatedViewportPosition(*vp, {vp->scrollpos_x, vp->scrollpos_y}, rotation);
+		vp->scrollpos_x = vp->dest_scrollpos_x = vp->next_scrollpos_x = pt.x;
+		vp->scrollpos_y = vp->dest_scrollpos_y = vp->next_scrollpos_y = pt.y;
+		vp->virtual_left = pt.x;
+		vp->virtual_top = pt.y;
+	}
+
+	_view_rotation = rotation;
+
+	/* Everything which is remembered in coordinates of the screen. */
+	for (Viewport *vp : _viewport_window_cache) UpdateViewportSizeZoom(vp);
+	RefreshVehiclesAfterViewRotation();
+	UpdateAllVirtCoords();
+	ViewportMapBuildTunnelCache();
+	for (Plan *p : Plan::Iterate()) {
+		for (PlanLine &line : p->lines) line.UpdateVisualExtents();
+		p->temp_line.UpdateVisualExtents();
+	}
+	for (Window *w : Window::Iterate()) {
+		if (w->viewport != nullptr) RebuildViewportOverlay(w, false);
+	}
+	InvalidateWindowClassesData(WindowClass::SmallMap, 3);
+	MarkWholeScreenDirty();
+}
+
+/**
+ * Turn the displayed map by 90 degrees.
+ * @param clockwise Whether to turn clockwise.
+ */
+void RotateView(bool clockwise)
+{
+	SetViewRotation(_view_rotation + (clockwise ? 1 : 3));
+}
+
 void DeleteWindowViewport(Window *w)
 {
 	if (w->viewport == nullptr) return;
@@ -1235,6 +1310,34 @@ void HandleZoomMessage(Window *w, const Viewport *vp, WidgetID widget_zoom_in, W
 	w->SetWidgetDirty(widget_zoom_out);
 }
 
+static bool _mirrored_sprites = false;     ///< Whether sprites are drawn mirrored, see ScopedMirroredSprites.
+static int _mirrored_parent_width = 0;     ///< Width of the last parent sprite drawn while mirroring.
+
+/** Whether sprites are currently drawn mirrored. */
+bool AreViewSpritesMirrored()
+{
+	return _mirrored_sprites;
+}
+
+ScopedMirroredSprites::ScopedMirroredSprites(bool mirrored) : old_value(_mirrored_sprites)
+{
+	_mirrored_sprites = mirrored;
+}
+
+ScopedMirroredSprites::~ScopedMirroredSprites()
+{
+	_mirrored_sprites = this->old_value;
+}
+
+/** Mirror a bounding box, which exchanges its axes. */
+static SpriteBounds MirrorBounds(SpriteBounds bounds)
+{
+	std::swap(bounds.origin.x, bounds.origin.y);
+	std::swap(bounds.extent.x, bounds.extent.y);
+	std::swap(bounds.offset.x, bounds.offset.y);
+	return bounds;
+}
+
 /**
  * Schedules a tile sprite for drawing.
  *
@@ -1255,7 +1358,7 @@ static void AddTileSpriteToDraw(SpriteID image, PaletteID pal, int32_t x, int32_
 	ts.image = image;
 	ts.pal = pal;
 	ts.sub = sub;
-	Point pt = RemapCoords(x, y, z);
+	Point pt = RemapViewCoords(x, y, z);
 	ts.x = pt.x + extra_offs_x;
 	ts.y = pt.y + extra_offs_y;
 }
@@ -1303,11 +1406,17 @@ static void AddChildSpriteToFoundation(SpriteID image, PaletteID pal, const SubS
  */
 void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
 {
+	if (_mirrored_sprites) {
+		image = GetMirroredSprite(image);
+		std::swap(x, y);
+		extra_offs_x = -extra_offs_x;
+	}
+
 	/* Switch to first foundation part, if no foundation was drawn */
 	if (_vd.foundation_part == FoundationPart::None) _vd.foundation_part = FoundationPart::Normal;
 
 	if (_vd.foundation[_vd.foundation_part] != -1) {
-		Point pt = RemapCoords(x, y, z);
+		Point pt = RemapViewCoords(x, y, z);
 		AddChildSpriteToFoundation(image, pal, sub, _vd.foundation_part, pt.x + extra_offs_x * ZOOM_BASE, pt.y + extra_offs_y * ZOOM_BASE);
 	} else {
 		AddTileSpriteToDraw(image, pal, _cur_ti.x + x, _cur_ti.y + y, _cur_ti.z + z, sub, extra_offs_x * ZOOM_BASE, extra_offs_y * ZOOM_BASE);
@@ -1376,7 +1485,7 @@ void OffsetGroundSprite(int x, int y)
  */
 static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z, const SubSprite *sub)
 {
-	Point pt = RemapCoords(x, y, z);
+	Point pt = RemapViewCoords(x, y, z);
 	const Sprite *spr = GetSprite(image & SPRITE_MASK, SpriteType::Normal, LowZoomMask(_vdd->dpi.zoom));
 
 	int left = pt.x + spr->x_offs;
@@ -1418,8 +1527,11 @@ static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z
  * @param sub Only draw a part of the sprite.
  * @param special_flags Special flags (special sorting, etc).
  */
-void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent, const SubSprite *sub, ViewportSortableSpriteSpecialFlags special_flags)
+void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &original_bounds, bool transparent, const SubSprite *sub, ViewportSortableSpriteSpecialFlags special_flags)
 {
+	const SpriteBounds bounds = _mirrored_sprites ? MirrorBounds(original_bounds) : original_bounds;
+	if (_mirrored_sprites) image = GetMirroredSprite(image);
+
 	int32_t left, right, top, bottom;
 
 	dbg_assert((image & SPRITE_MASK) < MAX_SPRITES);
@@ -1442,16 +1554,16 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 
 	_vd.last_child = NO_CHILD_STORE;
 
-	Point pt = RemapCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
+	Point pt = RemapViewCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
 	int tmp_left, tmp_top, tmp_x = pt.x, tmp_y = pt.y;
 	uint16_t tmp_width, tmp_height;
 
 	/* Compute screen extents of sprite */
 	if (unlikely(image == SPR_EMPTY_BOUNDING_BOX)) {
-		left = tmp_left = RemapCoords(x + bounds.extent.x, y, z).x;
-		right           = RemapCoords(x, y + bounds.extent.y, z).x + 1;
-		top  = tmp_top  = RemapCoords(x, y, z + bounds.extent.z).y;
-		bottom          = RemapCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1;
+		left = tmp_left = RemapViewCoords(x + bounds.extent.x, y, z).x;
+		right           = RemapViewCoords(x, y + bounds.extent.y, z).x + 1;
+		top  = tmp_top  = RemapViewCoords(x, y, z + bounds.extent.z).y;
+		bottom          = RemapViewCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1;
 		tmp_width = right - left;
 		tmp_height = bottom - top;
 	} else {
@@ -1461,15 +1573,16 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 		top  = tmp_top  = (pt.y += spr->y_offs);
 		bottom          = (pt.y +  spr->height);
 		tmp_width = spr->width;
+		_mirrored_parent_width = spr->width;
 		tmp_height = spr->height;
 	}
 
 	if (unlikely(_draw_bounding_boxes && (image != SPR_EMPTY_BOUNDING_BOX))) {
 		/* Compute maximal extents of sprite and its bounding box */
-		left   = std::min(left  , RemapCoords(x + bounds.extent.x, y, z).x);
-		right  = std::max(right , RemapCoords(x, y + bounds.extent.y, z).x + 1);
-		top    = std::min(top   , RemapCoords(x, y, z + bounds.extent.z).y);
-		bottom = std::max(bottom, RemapCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1);
+		left   = std::min(left  , RemapViewCoords(x + bounds.extent.x, y, z).x);
+		right  = std::max(right , RemapViewCoords(x, y + bounds.extent.y, z).x + 1);
+		top    = std::min(top   , RemapViewCoords(x, y, z + bounds.extent.z).y);
+		bottom = std::max(bottom, RemapViewCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1);
 	}
 
 	/* Do not add the sprite to the viewport, if it is outside */
@@ -1622,6 +1735,17 @@ void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool tran
 	/* If the ParentSprite was clipped by the viewport bounds, do not draw the ChildSprites either */
 	if (_vd.last_child == NO_CHILD_STORE) return;
 
+	if (_mirrored_sprites && position_mode == ChildScreenSpritePositionMode::Relative) {
+		/* The offset is from the left edge of the parent sprite. Mirrored it is from the right edge, see also MirrorSprite. */
+		image = GetMirroredSprite(image);
+		if (scale) {
+			x *= ZOOM_BASE;
+			y *= ZOOM_BASE;
+			scale = false;
+		}
+		x = _mirrored_parent_width - 2 * ZOOM_BASE - x;
+	}
+
 	/* make the sprites transparent with the right palette */
 	if (transparent) {
 		SetBit(image, PALETTE_MODIFIER_TRANSPARENT);
@@ -1749,7 +1873,7 @@ static HighLightStyle GetPartOfAutoLine(int px, int py, const Point &selstart, c
  * Draws autorail highlights.
  *
  * @param *ti TileInfo Tile that is being drawn
- * @param highlight_style Highlight to draw
+ * @param highlight_style Highlight to draw, in the direction it has on the map
  * @param pal Palette to use, -1 to autodetect
  */
 static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_style, PaletteID pal = -1)
@@ -1758,6 +1882,9 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 	FoundationPart foundation_part = FoundationPart::Normal;
 	int offset;
 	bool bridge_head_mode = false;
+	const Track world_track = static_cast<Track>(highlight_style & HT_DIR_MASK);
+	/* Tracks and highlight styles use the same order. */
+	highlight_style = static_cast<HighLightStyle>((highlight_style & ~HT_DIR_MASK) | ToView(world_track));
 
 	if (IsFlatRailBridgeHeadTile(ti->tile)) {
 		extern bool IsValidFlatRailBridgeHeadTrackBits(Slope normalised_slope, DiagDirection bridge_direction, TrackBits tracks);
@@ -1765,7 +1892,7 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 		offset = _autorail_slope_sprite_offsets[SLOPE_FLAT][highlight_style & HT_DIR_MASK];
 		const Slope real_slope = GetTileSlope(ti->tile);
 		const Slope normalised_slope = IsSteepSlope(real_slope) ? SlopeWithOneCornerRaised(GetHighestSlopeCorner(real_slope)) : real_slope;
-		if (!IsValidFlatRailBridgeHeadTrackBits(normalised_slope, GetTunnelBridgeDirection(ti->tile), TrackToTrackBits(static_cast<Track>(highlight_style & HT_DIR_MASK)))) {
+		if (!IsValidFlatRailBridgeHeadTrackBits(normalised_slope, GetTunnelBridgeDirection(ti->tile), TrackToTrackBits(world_track))) {
 			offset = -offset;
 		}
 		if (!IsRailCustomBridgeHead(ti->tile)) {
@@ -1801,6 +1928,17 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 }
 
 /**
+ * Get the world coordinates of the northern corner of a tile which is being drawn, also outside of the map.
+ * @param ti Tile that is being drawn.
+ * @return World coordinates.
+ */
+static Point GetTileInfoWorldPos(const TileInfo *ti)
+{
+	const Point tile = ViewToWorldTile(DivTowardsNegativeInf(ti->x, (int)TILE_SIZE), DivTowardsNegativeInf(ti->y, (int)TILE_SIZE));
+	return {tile.x * (int)TILE_SIZE, tile.y * (int)TILE_SIZE};
+}
+
+/**
  * Draw the blueprint paste preview overlays on a tile inside the selection.
  * @param ti Tile that is being drawn.
  */
@@ -1809,8 +1947,9 @@ static bool DrawBlueprintPastePreview(const TileInfo *ti)
 	const BlueprintPastePreview *preview = GetBlueprintPastePreview(TileVirtXY(_thd.pos.x, _thd.pos.y));
 	if (preview == nullptr) return false;
 
-	int dx = (ti->x - _thd.pos.x) / static_cast<int>(TILE_SIZE);
-	int dy = (ti->y - _thd.pos.y) / static_cast<int>(TILE_SIZE);
+	const Point world = GetTileInfoWorldPos(ti);
+	int dx = (world.x - _thd.pos.x) / static_cast<int>(TILE_SIZE);
+	int dy = (world.y - _thd.pos.y) / static_cast<int>(TILE_SIZE);
 	if (dx < 0 || dy < 0 || dx >= preview->width || dy >= preview->height) return false;
 
 	size_t index = static_cast<size_t>(dy) * preview->width + dx;
@@ -2024,12 +2163,15 @@ static void DrawTileSelection(const TileInfo *ti)
 	TileHighlightType tht = GetTileHighlightType(ti->tile);
 	DrawTileHighlightType(ti, tht);
 
+	/* Selections are kept in world coordinates. */
+	const Point world = GetTileInfoWorldPos(ti);
+
 	switch (_thd.drawstyle & HT_DRAG_MASK) {
 		default: break; // No tile selection active?
 
 		case HT_RECT:
 			if (!is_redsq) {
-				if (IsInsideSelectedRectangle(ti->x, ti->y)) {
+				if (IsInsideSelectedRectangle(world.x, world.y)) {
 					/* The blueprint ghost decides for itself which tiles it marks, and says
 					 * so for the ones it leaves alone. */
 					if (DrawBlueprintPastePreview(ti)) break;
@@ -2052,8 +2194,8 @@ static void DrawTileSelection(const TileInfo *ti)
 					}
 				} else if (_thd.outersize.x > 0 && (tht == TileHighlightType::None || tht == TileHighlightType::Red) &&
 						/* Check if it's inside the outer area? */
-						IsInsideBS(ti->x, _thd.pos.x + _thd.offs.x, _thd.size.x + _thd.outersize.x) &&
-						IsInsideBS(ti->y, _thd.pos.y + _thd.offs.y, _thd.size.y + _thd.outersize.y)) {
+						IsInsideBS(world.x, _thd.pos.x + _thd.offs.x, _thd.size.x + _thd.outersize.x) &&
+						IsInsideBS(world.y, _thd.pos.y + _thd.offs.y, _thd.size.y + _thd.outersize.y)) {
 					/* Draw a blue rect. */
 					DrawTileSelectionRect(ti, PALETTE_SEL_TILE_BLUE);
 				}
@@ -2061,23 +2203,31 @@ static void DrawTileSelection(const TileInfo *ti)
 			break;
 
 		case HT_POINT:
-			if (IsInsideSelectedRectangle(ti->x, ti->y)) {
-				/* Figure out the Z coordinate for the single dot. */
+			if (IsInsideSelectedRectangle(world.x, world.y)) {
+				/* Figure out the Z coordinate for the single dot. The dot is at the northern corner on the map. */
 				int z = 0;
 				FoundationPart foundation_part = FoundationPart::Normal;
-				if (ti->tileh & SLOPE_N) {
+				const Slope tileh = ToWorld(ti->tileh);
+				if (tileh & SLOPE_N) {
 					z += TILE_HEIGHT;
-					if (RemoveHalftileSlope(ti->tileh) == SLOPE_STEEP_N) z += TILE_HEIGHT;
+					if (RemoveHalftileSlope(tileh) == SLOPE_STEEP_N) z += TILE_HEIGHT;
 				}
-				if (IsHalftileSlope(ti->tileh)) {
-					Corner halftile_corner = GetHalftileSlopeCorner(ti->tileh);
+				if (IsHalftileSlope(tileh)) {
+					Corner halftile_corner = GetHalftileSlopeCorner(tileh);
 					if ((halftile_corner == Corner::W) || (halftile_corner == Corner::E)) z += TILE_HEIGHT;
 					if (halftile_corner != Corner::S) {
 						foundation_part = FoundationPart::Halftile;
 						if (IsSteepSlope(ti->tileh)) z -= TILE_HEIGHT;
 					}
 				}
-				DrawSelectionSprite(SPR_DOT, PAL_NONE, ti, z, foundation_part);
+				/* Offset of the northern corner on the map from the top corner in the view. */
+				static constexpr Point corner_offset[] = {{0, 0}, {TILE_PIXELS, TILE_PIXELS / 2}, {0, TILE_PIXELS}, {-(int)TILE_PIXELS, TILE_PIXELS / 2}};
+				const Point offset = corner_offset[_view_rotation];
+				if (offset.x == 0 && offset.y == 0) {
+					DrawSelectionSprite(SPR_DOT, PAL_NONE, ti, z, foundation_part);
+				} else {
+					DrawSelectionSprite(SPR_DOT, PAL_NONE, ti, z, foundation_part, offset.x * ZOOM_BASE, offset.y * ZOOM_BASE);
+				}
 			}
 			break;
 
@@ -2089,7 +2239,7 @@ static void DrawTileSelection(const TileInfo *ti)
 			break;
 
 		case HT_LINE: {
-			HighLightStyle type = GetPartOfAutoLine(ti->x, ti->y, _thd.selstart, _thd.selend, _thd.drawstyle & HT_DIR_MASK);
+			HighLightStyle type = GetPartOfAutoLine(world.x, world.y, _thd.selstart, _thd.selend, _thd.drawstyle & HT_DIR_MASK);
 			if (type < HT_DIR_END) {
 				const bool removing_platforms = _thd.select_proc == DDSP_DIAGONAL_STATION && _thd.square_palette == PALETTE_SEL_TILE_RED;
 				if (removing_platforms && !HasBit(GetRailStationPlatformBits(ti->tile), static_cast<Track>(type))) {
@@ -2098,7 +2248,7 @@ static void DrawTileSelection(const TileInfo *ti)
 					DrawAutorailSelection(ti, type);
 				}
 			} else if (_thd.dir2 < HT_DIR_END) {
-				type = GetPartOfAutoLine(ti->x, ti->y, _thd.selstart2, _thd.selend2, _thd.dir2);
+				type = GetPartOfAutoLine(world.x, world.y, _thd.selstart2, _thd.selend2, _thd.dir2);
 				if (type < HT_DIR_END) DrawAutorailSelection(ti, type, PALETTE_SEL_TILE_BLUE);
 			}
 			break;
@@ -2109,13 +2259,17 @@ static void DrawTileSelection(const TileInfo *ti)
 /**
  * Returns the y coordinate in the viewport coordinate system where the given
  * tile is painted.
- * @param tile Any tile.
+ * @param tile Any tile, in view tile coordinates.
  * @return The viewport y coordinate where the tile is painted.
  */
 static int GetViewportY(Point tile)
 {
 	/* Each increment in X or Y direction moves down by half a tile, i.e. TILE_PIXELS / 2. */
-	return (tile.y * (int)(TILE_PIXELS / 2) + tile.x * (int)(TILE_PIXELS / 2) - TilePixelHeightOutsideMap(tile.x, tile.y)) << ZOOM_BASE_SHIFT;
+	/* The corner of the map which is at the top of the tile in the view. */
+	Point corner = ViewToWorldTile(tile.x, tile.y);
+	if (_view_rotation == 1 || _view_rotation == 2) corner.x++;
+	if (_view_rotation == 2 || _view_rotation == 3) corner.y++;
+	return (tile.y * (int)(TILE_PIXELS / 2) + tile.x * (int)(TILE_PIXELS / 2) - TilePixelHeightOutsideMap(corner.x, corner.y)) << ZOOM_BASE_SHIFT;
 }
 
 /** A graded rail intersects both endpoint elevations, including an unfinished uphill end. */
@@ -2137,8 +2291,8 @@ static void ViewportAddLandscape()
 	dbg_assert(_vdd->dpi.top <= _vdd->dpi.top + _vdd->dpi.height);
 	dbg_assert(_vdd->dpi.left <= _vdd->dpi.left + _vdd->dpi.width);
 
-	Point upper_left = InverseRemapCoords(_vdd->dpi.left, _vdd->dpi.top);
-	Point upper_right = InverseRemapCoords(_vdd->dpi.left + _vdd->dpi.width, _vdd->dpi.top);
+	Point upper_left = InverseRemapViewCoords(_vdd->dpi.left, _vdd->dpi.top);
+	Point upper_right = InverseRemapViewCoords(_vdd->dpi.left + _vdd->dpi.width, _vdd->dpi.top);
 
 	/* Transformations between tile coordinates and viewport rows/columns: See vp_column_row
 	 *   column = y - x
@@ -2181,9 +2335,10 @@ static void ViewportAddLandscape()
 			_cur_ti.x = tilecoord.x * TILE_SIZE;
 			_cur_ti.y = tilecoord.y * TILE_SIZE;
 
-			if (IsInsideBS(tilecoord.x, 0, Map::SizeX()) && IsInsideBS(tilecoord.y, 0, Map::SizeY())) {
+			const Point world_tile = ViewToWorldTile(tilecoord.x, tilecoord.y);
+			if (IsInsideBS(world_tile.x, 0, Map::SizeX()) && IsInsideBS(world_tile.y, 0, Map::SizeY())) {
 				/* This includes the south border at Map::MaxX / Map::MaxY. When terraforming we still draw tile selections there. */
-				_cur_ti.tile = TileXY(tilecoord.x, tilecoord.y);
+				_cur_ti.tile = TileXY(world_tile.x, world_tile.y);
 				tile_type = GetTileType(_cur_ti.tile);
 			} else {
 				_cur_ti.tile = INVALID_TILE;
@@ -2191,7 +2346,8 @@ static void ViewportAddLandscape()
 			}
 
 			auto read_slope = [&]() {
-				return tile_type == TileType::Void ? GetTilePixelSlopeOutsideMap(tilecoord.x, tilecoord.y) : GetTilePixelSlope(_cur_ti.tile);
+				auto [slope, z] = tile_type == TileType::Void ? GetTilePixelSlopeOutsideMap(world_tile.x, world_tile.y) : GetTilePixelSlope(_cur_ti.tile);
+				return std::pair<Slope, int>{ToView(slope), z};
 			};
 			if (_underground_rail_view || tile_type == TileType::Void) std::tie(_cur_ti.tileh, _cur_ti.z) = read_slope();
 			const int plane = _rail_slice_level * int(TILE_HEIGHT);
@@ -2200,7 +2356,7 @@ static void ViewportAddLandscape()
 			if (cut) {
 				const auto [slope, height] = GetUndergroundGround(_rail_slice_level, _cur_ti.tile);
 				_cur_ti.z = height * int(TILE_HEIGHT);
-				_cur_ti.tileh = slope;
+				_cur_ti.tileh = ToView(slope);
 			}
 			int viewport_y = cut ? (tilecoord.y * int(TILE_PIXELS / 2) + tilecoord.x * int(TILE_PIXELS / 2) - _cur_ti.z) * ZOOM_BASE : GetViewportY(tilecoord);
 
@@ -2264,19 +2420,19 @@ static void ViewportAddLandscape()
 					 * tile over that mesh hides the downhill face of the preceding tile. Only
 					 * a legacy rail ramp independent of the cut needs its own background. */
 					const bool rail_ramp = track != nullptr &&
-							(track->level != height || (track->uphill != DiagDirection::Invalid && InclinedSlope(track->uphill) != slope));
+							(track->level != height || (track->uphill != DiagDirection::Invalid && InclinedSlope(ToView(track->uphill)) != slope));
 					const bool road_ramp = track == nullptr && road != nullptr &&
-							(road->level != height || (road->uphill != DiagDirection::Invalid && InclinedSlope(road->uphill) != slope));
+							(road->level != height || (road->uphill != DiagDirection::Invalid && InclinedSlope(ToView(road->uphill)) != slope));
 					const bool separate_ramp = rail_ramp || road_ramp;
 					if (separate_ramp) {
 						DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(slope), PAL_NONE);
 					}
 					if (track != nullptr) {
 						_cur_ti.z = track->level * int(TILE_HEIGHT);
-						_cur_ti.tileh = track->uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(track->uphill);
+						_cur_ti.tileh = track->uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(ToView(track->uphill));
 					} else if (road != nullptr) {
 						_cur_ti.z = road->level * int(TILE_HEIGHT);
-						_cur_ti.tileh = road->uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(road->uphill);
+						_cur_ti.tileh = road->uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(ToView(road->uphill));
 					}
 					const SpriteID ground = SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(_cur_ti.tileh);
 					if (separate_ramp) {
@@ -2752,10 +2908,10 @@ static void ViewportDrawParentSprites(const ViewportDrawerDynamic *vdd, const Dr
 static void ViewportDrawBoundingBoxes(const DrawPixelInfo *dpi, const ParentSpriteToDrawVector &psd)
 {
 	for (const ParentSpriteToDraw &ps : psd) {
-		Point pt1 = RemapCoords(ps.xmax + 1, ps.ymax + 1, ps.zmax + 1); // top front corner
-		Point pt2 = RemapCoords(ps.xmin    , ps.ymax + 1, ps.zmax + 1); // top left corner
-		Point pt3 = RemapCoords(ps.xmax + 1, ps.ymin    , ps.zmax + 1); // top right corner
-		Point pt4 = RemapCoords(ps.xmax + 1, ps.ymax + 1, ps.zmin    ); // bottom front corner
+		Point pt1 = RemapViewCoords(ps.xmax + 1, ps.ymax + 1, ps.zmax + 1); // top front corner
+		Point pt2 = RemapViewCoords(ps.xmin    , ps.ymax + 1, ps.zmax + 1); // top left corner
+		Point pt3 = RemapViewCoords(ps.xmax + 1, ps.ymin    , ps.zmax + 1); // top right corner
+		Point pt4 = RemapViewCoords(ps.xmax + 1, ps.ymax + 1, ps.zmin    ); // bottom front corner
 
 		DrawBox(dpi,
 		                pt1.x,         pt1.y,
@@ -2831,7 +2987,7 @@ void ViewportMapStoreTunnel(const TileIndex tile, const TileIndex tile_south, co
 	const Owner o = GetTileOwner(tile);
 	if (o < MAX_COMPANIES && !_legend_land_owners[_company_to_list_pos[o]].show_on_map) return;
 
-	const Axis axis = (TileX(tile) == TileX(tile_south)) ? Axis::Y : Axis::X;
+	const Axis axis = ToView((TileX(tile) == TileX(tile_south)) ? Axis::Y : Axis::X);
 	const Point viewport_pt = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, tunnel_z);
 	int y_intercept;
 	if (axis == Axis::X) {
@@ -2841,7 +2997,7 @@ void ViewportMapStoreTunnel(const TileIndex tile, const TileIndex tile_south, co
 		/* NW to SE */
 		y_intercept = viewport_pt.y - (viewport_pt.x / 2);
 	}
-	TunnelToMapStorage &storage = (axis == Axis::X) ? _vd.tunnel_to_map_x : _vd.tunnel_to_map_y;
+	TunnelToMapStorage &storage = (axis == Axis::X) ? _vd.tunnel_to_map_x : _vd.tunnel_to_map_y; // The axes are those of the view.
 	TunnelToMap *tbtm;
 	if (insert_sorted) {
 		auto iter = std::upper_bound(storage.tunnels.begin(), storage.tunnels.end(), y_intercept, [](int a, const TunnelToMap &b) -> bool {
@@ -2869,7 +3025,7 @@ void ViewportMapClearTunnelCache()
 void ViewportMapInvalidateTunnelCacheByTile(const TileIndex tile, const Axis axis)
 {
 	if (!_settings_client.gui.show_tunnels_on_map) return;
-	std::vector<TunnelToMap> &tbtmv = (axis == Axis::X) ? _vd.tunnel_to_map_x.tunnels : _vd.tunnel_to_map_y.tunnels;
+	std::vector<TunnelToMap> &tbtmv = (ToView(axis) == Axis::X) ? _vd.tunnel_to_map_x.tunnels : _vd.tunnel_to_map_y.tunnels;
 	for (auto tbtm = tbtmv.begin(); tbtm != tbtmv.end(); tbtm++) {
 		if (tbtm->tb.from_tile == tile) {
 			tbtmv.erase(tbtm);
@@ -3360,6 +3516,13 @@ static void ViewportDrawVehicleRouteSteps(const Viewport * const vp)
 	}
 }
 
+/** Get the column of a tile in the view, which determines its horizontal position. */
+static inline int GetViewColumn(TileIndex tile)
+{
+	const Point pt = WorldToViewTile(TileX(tile), TileY(tile));
+	return pt.y - pt.x;
+}
+
 static void ViewportDrawPlans(const Viewport *vp, Blitter *blitter, DrawPixelInfo *plan_dpi)
 {
 	const Rect bounds = {
@@ -3391,12 +3554,12 @@ static void ViewportDrawPlans(const Viewport *vp, Blitter *blitter, DrawPixelInf
 			const uint8_t line_width = (dash_level == 0) ? 1 : 3;
 
 			TileIndex to_tile = pl.tiles[0];
-			int to_coord_delta = (int)TileY(to_tile) - (int)TileX(to_tile);
+			int to_coord_delta = GetViewColumn(to_tile);
 			for (uint i = 1; i < pl.tiles.size(); i++) {
 				const TileIndex from_tile = to_tile;
 				const int from_coord_delta = to_coord_delta;
 				to_tile = pl.tiles[i];
-				to_coord_delta = (int)TileY(to_tile) - (int)TileX(to_tile);
+				to_coord_delta = GetViewColumn(to_tile);
 
 				if (to_coord_delta < min_coord_delta && from_coord_delta < min_coord_delta) continue;
 				if (to_coord_delta > max_coord_delta && from_coord_delta > max_coord_delta) continue;
@@ -3426,12 +3589,12 @@ static void ViewportDrawPlans(const Viewport *vp, Blitter *blitter, DrawPixelInf
 
 		const BasePlanLine &pl = _current_plan->temp_line;
 		TileIndex to_tile = pl.tiles[0];
-		int to_coord_delta = (int)TileY(to_tile) - (int)TileX(to_tile);
+		int to_coord_delta = GetViewColumn(to_tile);
 		for (uint i = 1; i < pl.tiles.size(); i++) {
 			const TileIndex from_tile = to_tile;
 			const int from_coord_delta = to_coord_delta;
 			to_tile = pl.tiles[i];
-			to_coord_delta = (int)TileY(to_tile) - (int)TileX(to_tile);
+			to_coord_delta = GetViewColumn(to_tile);
 
 			if (to_coord_delta < min_coord_delta && from_coord_delta < min_coord_delta) continue;
 			if (to_coord_delta > max_coord_delta && from_coord_delta > max_coord_delta) continue;
@@ -3452,7 +3615,7 @@ static void ViewportDrawPlans(const Viewport *vp, Blitter *blitter, DrawPixelInf
 template <typename T>
 inline T SlopifyColourGeneric(TileIndex tile, T vF, T vW, T vS, T vE, T vN)
 {
-	const Slope slope = GetTileSlope(tile);
+	const Slope slope = ToView(GetTileSlope(tile));
 	switch (slope) {
 		case SLOPE_FLAT:
 		case SLOPE_ELEVATED:
@@ -4018,26 +4181,45 @@ static uint32_t ViewportMapVoidColour()
 template <bool is_32bpp, bool show_slope>
 uint32_t ViewportMapGetColour(const Viewport * const vp, int x, int y, const uint8_t colour_index)
 {
-	if (x >= static_cast<int>(Map::MaxX() * TILE_SIZE) || y >= static_cast<int>(Map::MaxY() * TILE_SIZE)) return ViewportMapVoidColour();
+	TileIndex tile;
+	if (_view_rotation != 0) {
+		/* As below, but the height moves the point in view coordinates. */
+		auto get_tile = [&](int z) {
+			const Point world = ViewToWorldPixel(x + z, y + z);
+			if (!IsInsideMM(world.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(world.y, 0, Map::MaxY() * TILE_SIZE)) return INVALID_TILE;
+			return TileVirtXY(world.x, world.y);
+		};
+		const TileIndex flat_tile = get_tile(0);
+		const int z = flat_tile == INVALID_TILE ? 0 : TileHeight(flat_tile) * 4;
+		tile = get_tile(z);
+		if (tile == INVALID_TILE) return ViewportMapVoidColour();
+		const int z2 = TileHeight(tile) * 4;
+		if (unlikely(z2 != z)) {
+			tile = get_tile((z + z2) / 2);
+			if (tile == INVALID_TILE) return ViewportMapVoidColour();
+		}
+	} else {
+		if (x >= static_cast<int>(Map::MaxX() * TILE_SIZE) || y >= static_cast<int>(Map::MaxY() * TILE_SIZE)) return ViewportMapVoidColour();
 
-	/* Very approximative but fast way to get the tile when taking Z into account. */
-	const TileIndex tile_tmp = TileVirtXY(std::max(0, x), std::max(0, y));
-	const int z = TileHeight(tile_tmp) * 4;
-	if (x + z < 0 || y + z < 0 || static_cast<uint>(x + z) >= Map::SizeX() << 4) {
-		/* Wrapping of tile X coordinate causes a graphic glitch below south west border. */
-		return ViewportMapVoidColour();
-	}
-	TileIndex tile = TileVirtXY(x + z, y + z);
-	if (tile >= Map::Size()) return ViewportMapVoidColour();
-	const int z2 = TileHeight(tile) * 4;
-	if (unlikely(z2 != z)) {
-		const int approx_z = (z + z2) / 2;
-		if (x + approx_z < 0 || y + approx_z < 0 || static_cast<uint>(x + approx_z) >= Map::SizeX() << 4) {
+		/* Very approximative but fast way to get the tile when taking Z into account. */
+		const TileIndex tile_tmp = TileVirtXY(std::max(0, x), std::max(0, y));
+		const int z = TileHeight(tile_tmp) * 4;
+		if (x + z < 0 || y + z < 0 || static_cast<uint>(x + z) >= Map::SizeX() << 4) {
 			/* Wrapping of tile X coordinate causes a graphic glitch below south west border. */
 			return ViewportMapVoidColour();
 		}
-		tile = TileVirtXY(x + approx_z, y + approx_z);
+		tile = TileVirtXY(x + z, y + z);
 		if (tile >= Map::Size()) return ViewportMapVoidColour();
+		const int z2 = TileHeight(tile) * 4;
+		if (unlikely(z2 != z)) {
+			const int approx_z = (z + z2) / 2;
+			if (x + approx_z < 0 || y + approx_z < 0 || static_cast<uint>(x + approx_z) >= Map::SizeX() << 4) {
+				/* Wrapping of tile X coordinate causes a graphic glitch below south west border. */
+				return ViewportMapVoidColour();
+			}
+			tile = TileVirtXY(x + approx_z, y + approx_z);
+			if (tile >= Map::Size()) return ViewportMapVoidColour();
+		}
 	}
 	TileType tile_type = TileType::Void;
 	tile = ViewportMapGetMostSignificantTileType(vp, tile, &tile_type);
@@ -4824,7 +5006,7 @@ static void DrawUndergroundTunnels(Viewport *vp, DrawPixelInfo &dp)
 		auto centre = [&](TileIndex tile) { return project(TileX(tile) * TILE_SIZE + TILE_SIZE / 2, TileY(tile) * TILE_SIZE + TILE_SIZE / 2, t->height * TILE_HEIGHT); };
 		const Point north = centre(TileXY(std::min(TileX(t->tile_n), TileX(t->tile_s)), std::min(TileY(t->tile_n), TileY(t->tile_s))));
 		const Point south = centre(TileXY(std::max(TileX(t->tile_n), TileX(t->tile_s)), std::max(TileY(t->tile_n), TileY(t->tile_s))));
-		if (t->laid_route.empty() && (south.y + 3 < dp.top || north.y - 3 >= dp.top + dp.height)) continue;
+		if (t->laid_route.empty() && _view_rotation == 0 && (south.y + 3 < dp.top || north.y - 3 >= dp.top + dp.height)) continue;
 		Point from = centre(t->tile_n);
 		for (size_t i = 1; t->laid_route.empty() && i < path.points.size(); ++i) {
 			if (path.points[i] == path.points[i - 1]) continue;
@@ -5598,6 +5780,8 @@ void ConstrainAllViewportsZoom()
 	}
 }
 
+static void MarkTileViewDirty(TileIndex tile, ViewportMarkDirtyFlags flags, int bridge_level_offset, int tile_height_override);
+
 /**
  * Mark a tile given by its index dirty for repaint.
  * @param tile The tile to mark dirty.
@@ -5608,22 +5792,35 @@ void ConstrainAllViewportsZoom()
  */
 void MarkTileDirtyByTile(TileIndex tile, ViewportMarkDirtyFlags flags, int bridge_level_offset, int tile_height_override)
 {
-	Point pt = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, tile_height_override * TILE_HEIGHT);
+	if (_view_rotation != 0 && (IsTileType(tile, TileType::House) || IsTileType(tile, TileType::Industry))) {
+		/* The contents of this tile may be shown on another tile of the building. */
+		const TileIndex shown = GetViewBuildingTile(tile);
+		if (shown != tile) MarkTileViewDirty(shown, flags, bridge_level_offset, TileHeight(shown));
+	}
+	MarkTileViewDirty(tile, flags, bridge_level_offset, tile_height_override);
+}
+
+/** Mark the area of a tile in the view dirty. @see MarkTileDirtyByTile */
+static void MarkTileViewDirty(TileIndex tile, ViewportMarkDirtyFlags flags, int bridge_level_offset, int tile_height_override)
+{
+	const Point origin = GetTileViewOrigin(tile);
+	Point pt = RemapViewCoords(origin.x, origin.y, tile_height_override * TILE_HEIGHT);
+	/* The height is the one of the northern corner on the map. The corner at the top of the view may be up to two levels higher or lower. */
+	const int slack = _view_rotation == 0 ? 0 : 2 * TILE_HEIGHT * ZOOM_BASE;
 	MarkAllViewportsDirty(
 			pt.x - 31  * ZOOM_BASE,
-			pt.y - 122 * ZOOM_BASE - ZOOM_BASE * TILE_HEIGHT * bridge_level_offset,
+			pt.y - 122 * ZOOM_BASE - ZOOM_BASE * TILE_HEIGHT * bridge_level_offset - slack,
 			pt.x - 31  * ZOOM_BASE + 67  * ZOOM_BASE,
-			pt.y - 122 * ZOOM_BASE + 154 * ZOOM_BASE,
+			pt.y - 122 * ZOOM_BASE + 154 * ZOOM_BASE + slack,
 			flags
 	);
 }
 
 void MarkTileGroundDirtyByTile(TileIndex tile, ViewportMarkDirtyFlags flags)
 {
-	int x = TileX(tile) * TILE_SIZE;
-	int y = TileY(tile) * TILE_SIZE;
-	Point top = RemapCoords(x, y, GetTileMaxPixelZ(tile));
-	Point bot = RemapCoords(x + TILE_SIZE, y + TILE_SIZE, GetTilePixelZ(tile));
+	const auto [x, y] = GetTileViewOrigin(tile);
+	Point top = RemapViewCoords(x, y, GetTileMaxPixelZ(tile));
+	Point bot = RemapViewCoords(x + TILE_SIZE, y + TILE_SIZE, GetTilePixelZ(tile));
 	MarkAllViewportsDirty(top.x - TILE_PIXELS * ZOOM_BASE, top.y - TILE_HEIGHT * ZOOM_BASE, top.x + TILE_PIXELS * ZOOM_BASE, bot.y, flags);
 }
 
@@ -5995,6 +6192,20 @@ static void SetSelectionTilesDirty()
 		x_start = Clamp(x_start, 0, Map::SizeX() * TILE_SIZE - TILE_SIZE);
 		y_start = Clamp(y_start, 0, Map::SizeY() * TILE_SIZE - TILE_SIZE);
 
+		if (_view_rotation != 0) {
+			/* The algorithm below goes over columns of the view. */
+			const Point a = WorldToViewTile(x_start / (int)TILE_SIZE, y_start / (int)TILE_SIZE);
+			const Point b = WorldToViewTile(x_end / (int)TILE_SIZE, y_end / (int)TILE_SIZE);
+			x_start = std::min(a.x, b.x) * TILE_SIZE;
+			x_end = std::max(a.x, b.x) * TILE_SIZE;
+			y_start = std::min(a.y, b.y) * TILE_SIZE;
+			y_end = std::max(a.y, b.y) * TILE_SIZE;
+		}
+		auto view_tile = [](int x, int y) {
+			const Point pt = ViewToWorldTile(x / (int)TILE_SIZE, y / (int)TILE_SIZE);
+			return TileXY(pt.x, pt.y);
+		};
+
 		/* make sure everything is multiple of TILE_SIZE */
 		dbg_assert((x_end | y_end | x_start | y_start) % TILE_SIZE == 0);
 
@@ -6025,11 +6236,11 @@ static void SetSelectionTilesDirty()
 
 		do {
 			/* topmost dirty point */
-			TileIndex top_tile = TileVirtXY(top_x, top_y);
+			TileIndex top_tile = view_tile(top_x, top_y);
 			int top_z = conservative_mode ? _settings_game.construction.map_height_limit * TILE_HEIGHT : GetTileMaxPixelZ(top_tile);
 
 			/* bottommost point */
-			TileIndex bottom_tile = TileVirtXY(bot_x, bot_y);
+			TileIndex bottom_tile = view_tile(bot_x, bot_y);
 			int bottom_z = conservative_mode ? 0 : GetTilePixelZ(bottom_tile);
 			if (_underground_rail_view) {
 				/* Selections are painted on the cut plane. A visible ramp can
@@ -6037,8 +6248,8 @@ static void SetSelectionTilesDirty()
 				top_z = std::min(top_z, (_rail_slice_level + 1) * int(TILE_HEIGHT));
 				bottom_z = std::min(bottom_z, (_rail_slice_level - 1) * int(TILE_HEIGHT));
 			}
-			Point top = RemapCoords(top_x, top_y, top_z);
-			Point bot = RemapCoords(bot_x + TILE_SIZE, bot_y + TILE_SIZE, bottom_z);
+			Point top = RemapViewCoords(top_x, top_y, top_z);
+			Point bot = RemapViewCoords(bot_x + TILE_SIZE, bot_y + TILE_SIZE, bottom_z);
 
 			/* the 'x' coordinate of 'top' and 'bot' is the same (and always in the same distance from tile middle),
 			 * tile height/slope affects only the 'y' on-screen coordinate! */

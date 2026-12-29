@@ -12,6 +12,7 @@
 #include "newgrf_spritegroup.h"
 #include "newgrf_canal.h"
 #include "water.h"
+#include "view_rotation.h"
 #include "water_map.h"
 
 #include "safeguards.h"
@@ -92,6 +93,11 @@ struct CanalResolverObject : public ResolverObject {
 				+ (!IsWateredTile(TileAddXY(tile,  1,  1), Direction::N)  << 5)  // S
 				+ (!IsWateredTile(TileAddXY(tile,  1, -1), Direction::E)  << 6)  // W
 				+ (!IsWateredTile(TileAddXY(tile, -1, -1), Direction::S)  << 7); // N
+			if (_view_callbacks) {
+				/* Both halves are in clockwise order, so turning clockwise is a rotation to the left. */
+				const uint8_t turns = 4 - _view_rotation;
+				connectivity = ViewRotation::RotateNibble(GB(connectivity, 0, 4), turns) | (ViewRotation::RotateNibble(GB(connectivity, 4, 4), turns) << 4);
+			}
 			return connectivity;
 		}
 

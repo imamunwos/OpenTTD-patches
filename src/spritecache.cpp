@@ -525,6 +525,8 @@ static const char *GetSpriteTypeName(SpriteType type)
  * @param encoder     Sprite encoder to use.
  * @return Read sprite data.
  */
+static void MirrorSprite(SpriteLoader::SpriteCollection &sprite);
+
 static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_type, SpriteAllocator &allocator, SpriteEncoder *encoder, LowZoomLevels zoom_levels)
 {
 	/* Use current blitter if no other sprite encoder is given. */
@@ -619,6 +621,7 @@ static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_ty
 		for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::SpriteEnd; zoom++) {
 			if (!zoom_levels.Test(zoom)) sprite[zoom].data = nullptr;
 		}
+		if (sc->GetMirrored()) MirrorSprite(sprite);
 	}
 
 	return encoder->Encode(sprite_type, sprite, allocator);
@@ -806,6 +809,50 @@ void DupSprite(SpriteID old_spr, SpriteID new_spr)
 	scnew->SetWarned(false);
 	if (scold->GetType() == SpriteType::Recolour) {
 		scnew->AssignRecolourSpriteData(scold->GetPtr());
+	}
+}
+
+static robin_hood::unordered_flat_map<SpriteID, SpriteID> _mirrored_sprites; ///< Sprites with the mirrored images of other sprites.
+
+/**
+ * Get a sprite with the horizontally mirrored image of another sprite.
+ * A ground tile covers the same pixels after mirroring, so the axes of the map are exchanged for sprites placed at the northern corner.
+ * @param sprite The sprite, possibly with modifier bits, which are kept.
+ * @return The mirrored sprite.
+ * @note This may only be called from the main thread.
+ */
+SpriteID GetMirroredSprite(SpriteID sprite)
+{
+	const SpriteID id = sprite & SPRITE_MASK;
+	if (id == SPR_EMPTY_BOUNDING_BOX) return sprite;
+	if (!SpriteExists(id) || GetSpriteType(id) != SpriteType::Normal) return sprite;
+
+	auto it = _mirrored_sprites.find(id);
+	if (it == _mirrored_sprites.end()) {
+		const SpriteID mirrored = static_cast<SpriteID>(_spritecache.size());
+		if (mirrored >= MAX_SPRITES) return sprite;
+		DupSprite(id, mirrored);
+		SpriteCache *sc = GetSpriteCache(mirrored);
+		sc->SetMirrored(!sc->GetMirrored());
+		it = _mirrored_sprites.emplace(id, mirrored).first;
+	}
+	return (sprite & ~SPRITE_MASK) | it->second;
+}
+
+/**
+ * Mirror the image of a loaded sprite.
+ * @param sprite The sprite in all zoom levels.
+ */
+static void MirrorSprite(SpriteLoader::SpriteCollection &sprite)
+{
+	/* The columns of a ground tile are not symmetric around the northern corner, but shifted by two pixels at normal zoom. */
+	const int x_offs = 2 * ZOOM_BASE - sprite.Root().x_offs - sprite.Root().width;
+	for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::SpriteEnd; zoom++) {
+		SpriteLoader::Sprite &s = sprite[zoom];
+		if (s.data != nullptr) {
+			for (uint y = 0; y < s.height; y++) std::reverse(s.data + y * s.width, s.data + (y + 1) * s.width);
+		}
+		s.x_offs = UnScaleByZoom(x_offs, zoom);
 	}
 }
 
@@ -1171,6 +1218,7 @@ void GfxInitSpriteMem()
 {
 	/* Reset the spritecache 'pool' */
 	_spritecache.clear();
+	_mirrored_sprites.clear();
 	_sprite_files.clear();
 	_recolour_cache.Clear();
 	assert(_spritecache_bytes_used == 0);

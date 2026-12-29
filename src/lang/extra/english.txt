@@ -91,6 +91,9 @@ STR_SETTINGS_MENU_MONEY_TEXT_EFFECTS                            :Income/cost tex
 STR_SETTINGS_MENU_SHOW_HIDDEN_SIGNS                             :Hidden signs and names displayed
 
 STR_MAP_MENU_PLAN_LIST                                          :Plan list
+STR_MAP_MENU_ROTATE_CLOCKWISE                                   :Rotate view clockwise
+STR_MAP_MENU_ROTATE_COUNTER_CLOCKWISE                           :Rotate view counter-clockwise
+STR_TOOLBAR_TOOLTIP_ROTATE_VIEW                                 :{BLACK}Rotate the view of the map by 90° clockwise. Ctrl+Click rotates counter-clockwise
 STR_MAP_MENU_ORDER_LIST_MANAGER                                 :Order list manager
 
 STR_VEHICLE_TYPE_TRAINS                                         :Trains

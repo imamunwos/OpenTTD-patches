@@ -2806,7 +2806,7 @@ static void GetBridgeRoadCatenary(const RoadTypeInfo *rti, TileIndex head_tile, 
 static void DrawBridgeRoadStop(const TileInfo *ti, int z)
 {
 	const BridgeRoadStopEntry entry = GetBridgeRoadStop(ti->tile);
-	const Axis axis = GetBridgeAxis(ti->tile);
+	const Axis axis = ToView(GetBridgeAxis(ti->tile));
 	const StationType type = entry.type == RoadStopType::Truck ? StationType::Truck : StationType::Bus;
 	const int view = GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET + static_cast<StationGfx>(to_underlying(axis));
 
@@ -2940,7 +2940,7 @@ static void DrawBridgeRoadBits(TileIndex head_tile, int x, int y, int z, int off
 		draw_back_sprite(seq_back[i], trans_back[i]);
 	}
 	if (head && road_rti != nullptr) {
-		DisallowedRoadDirections drd = GetBridgeDisallowedRoadDirections(head_tile);
+		const DisallowedRoadDirections drd = ToViewDisallowedRoadDirections(GetBridgeDisallowedRoadDirections(head_tile), DiagDirToAxis(GetTunnelBridgeDirection(head_tile)));
 		if (drd != DRD_NONE) {
 			SpriteID oneway = GetCustomRoadSprite(road_rti, head_tile, RoadSpriteType::Oneway);
 			if (oneway == 0) oneway = SPR_ONEWAY_BASE;
@@ -2993,7 +2993,7 @@ static void DrawBridgeRoadBits(TileIndex head_tile, int x, int y, int z, int off
 static void DrawTunnelBridgeRampSingleSignal(const TileInfo *ti, bool is_green, uint position, SignalType type, bool show_exit)
 {
 	bool side = IsTrainSignalSideRight();
-	DiagDirection dir = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	uint8_t style = GetTunnelBridgeSignalStyle(ti->tile);
 	side ^= HasBit(_signal_style_masks.signal_opposite_side, style);
@@ -3006,8 +3006,8 @@ static void DrawTunnelBridgeRampSingleSignal(const TileInfo *ti, bool is_green, 
 		}
 	};
 
-	uint x = TileX(ti->tile) * TILE_SIZE + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].x;
-	uint y = TileY(ti->tile) * TILE_SIZE + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].y;
+	uint x = ti->x + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].x;
+	uint y = ti->y + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].y;
 	uint z = ti->z;
 
 	if (ti->tileh == SLOPE_FLAT && side == show_exit && dir == DiagDirection::SE) z += 2;
@@ -3079,7 +3079,7 @@ SignalType GetTunnelBridgeDisplaySignalType(TileIndex tile)
 /* Draws a signal on tunnel / bridge entrance tile. */
 static void DrawTunnelBridgeRampSignal(const TileInfo *ti)
 {
-	DiagDirection dir = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	uint position;
 	switch (dir) {
@@ -3106,6 +3106,7 @@ static void DrawTunnelBridgeRampSignal(const TileInfo *ti)
 	}
 }
 
+/** Get the view coordinates and the sprite of a signal on a bridge deck. */
 static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bool opposite_side, uint &position, uint &x, uint &y)
 {
 	bool side = IsTrainSignalSideRight() ^ opposite_side;
@@ -3118,7 +3119,7 @@ static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bo
 		}
 	};
 
-	switch (bridge_direction) {
+	switch (ToView(bridge_direction)) {
 		default: NOT_REACHED();
 		case DiagDirection::NE: position = 0; break;
 		case DiagDirection::SE: position = 2; break;
@@ -3126,8 +3127,9 @@ static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bo
 		case DiagDirection::NW: position = 3; break;
 	}
 
-	x = TileX(tile) * TILE_SIZE + SignalPositions[side][position].x;
-	y = TileY(tile) * TILE_SIZE + SignalPositions[side][position].y;
+	const Point origin = GetTileViewOrigin(tile);
+	x = origin.x + SignalPositions[side][position].x;
+	y = origin.y + SignalPositions[side][position].y;
 }
 
 /* Draws a signal on tunnel / bridge entrance tile. */
@@ -3226,7 +3228,7 @@ void MarkSingleBridgeSignalDirty(TileIndex tile, TileIndex bridge_start_tile)
 
 	uint position, x, y;
 	GetBridgeSignalXY(tile, GetTunnelBridgeDirection(bridge_start_tile), opposite_side, position, x, y);
-	Point pt = RemapCoords(x, y, GetBridgePixelHeight(bridge_start_tile) + 5 - BRIDGE_Z_START);
+	Point pt = RemapViewCoords(x, y, GetBridgePixelHeight(bridge_start_tile) + 5 - BRIDGE_Z_START);
 	MarkAllViewportsDirty(
 			pt.x - SIGNAL_DIRTY_LEFT,
 			pt.y - SIGNAL_DIRTY_TOP,
@@ -3290,7 +3292,7 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 	}
 
 	bool side = IsTrainSignalSideRight() ^ opposite_side;
-	DiagDirection dir = GetTunnelBridgeDirection(tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(tile));
 
 	uint position;
 	switch (dir) {
@@ -3309,12 +3311,13 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 		}
 	};
 
-	uint x = TileX(tile) * TILE_SIZE + SignalPositions[side != exit][position].x;
-	uint y = TileY(tile) * TILE_SIZE + SignalPositions[side != exit][position].y;
+	const Point origin = GetTileViewOrigin(tile);
+	uint x = origin.x + SignalPositions[side != exit][position].x;
+	uint y = origin.y + SignalPositions[side != exit][position].y;
 
 	int z = GetTunnelBridgeSignalZNonRailCustom(tile, side, exit, dir);
 
-	Point pt = RemapCoords(x, y, z);
+	Point pt = RemapViewCoords(x, y, z);
 	MarkAllViewportsDirty(
 			pt.x - SIGNAL_DIRTY_LEFT,
 			pt.y - SIGNAL_DIRTY_TOP,
@@ -3357,7 +3360,7 @@ static void DrawRailPortalMouth(TileInfo *ti, RailType rt, DiagDirection dir)
 		if (surface != 0) DrawGroundSprite(surface + to_underlying(dir), PAL_NONE);
 	}
 	if (_game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation &&
-			HasBit(_underground_reservations.GetReservedTracks(ti->tile, GetTileZ(ti->tile)), DiagDirToDiagTrack(dir))) {
+			HasBit(_underground_reservations.GetReservedTracks(ti->tile, GetTileZ(ti->tile)), DiagDirToDiagTrack(ToWorld(dir)))) {
 		const Axis axis = DiagDirToAxis(dir);
 		const SpriteID track = rti->UsesOverlay() ?
 				GetCustomRailSprite(rti, ti->tile, RailSpriteType::Overlay) + RTO_X + to_underlying(axis) :
@@ -3377,7 +3380,7 @@ void DrawUnfinishedPortal(TileInfo *ti, uint32_t label)
 static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 {
 	TransportType transport_type = GetTunnelBridgeTransportType(ti->tile);
-	DiagDirection tunnelbridge_direction = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection tunnelbridge_direction = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	if (IsTunnel(ti->tile)) {
 		/* Front view of tunnel bounding boxes:
@@ -3605,7 +3608,7 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		/* as the lower 3 bits are used for other stuff, make sure they are clear */
 		assert( (base_offset & 0x07) == 0x00);
 
-		DrawFoundation(ti, GetBridgeFoundation(ti->tileh, DiagDirToAxis(tunnelbridge_direction)));
+		DrawFoundation(ti, GetBridgeFoundation(ToWorld(ti->tileh), DiagDirToAxis(GetTunnelBridgeDirection(ti->tile))));
 		bool is_custom_layout = false; // Set if rail/road bridge uses a custom layout.
 
 		/* HACK Wizardry to convert the bridge ramp direction into a sprite offset */
@@ -3622,7 +3625,7 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		}
 
 		if (!ice) {
-			TileIndex next = ti->tile + TileOffsByDiagDir(tunnelbridge_direction);
+			TileIndex next = ti->tile + TileOffsByDiagDir(GetTunnelBridgeDirection(ti->tile));
 			if (ti->tileh != SLOPE_FLAT && ti->z == 0 && HasTileWaterClass(next) && GetWaterClass(next) == WaterClass::Sea) {
 				DrawShoreTile(ti->tileh);
 			} else {
@@ -3809,10 +3812,12 @@ void DrawBridgeMiddle(const TileInfo *ti)
 	TransportType transport_type = GetTunnelBridgeTransportType(rampsouth);
 	bool is_custom_layout; // Set if rail/road bridge uses a custom layout.
 
-	Axis axis = GetBridgeAxis(ti->tile);
+	const Axis world_axis = GetBridgeAxis(ti->tile);
+	const Axis axis = ToView(world_axis);
+	const bool reversed = IsViewAxisReversed(world_axis);
 	BridgePieces piece = CalcBridgePiece(
-		GetTunnelBridgeLength(ti->tile, rampnorth) + 1,
-		GetTunnelBridgeLength(ti->tile, rampsouth) + 1
+		GetTunnelBridgeLength(ti->tile, reversed ? rampsouth : rampnorth) + 1,
+		GetTunnelBridgeLength(ti->tile, reversed ? rampnorth : rampsouth) + 1
 	);
 
 	const PalSpriteID *psid;
@@ -3846,8 +3851,8 @@ void DrawBridgeMiddle(const TileInfo *ti)
 
 	/* Add a bounding box that separates the bridge from things below it. */
 	ViewportSortableSpriteSpecialFlags special_flags = VSSF_NONE;
-	const TrackBits tracks_below = IsDiagonalRailStationTile(ti->tile) ? GetRailStationTrackBits(ti->tile) :
-			IsPlainRailTile(ti->tile) ? GetTrackBits(ti->tile) : TRACK_BIT_NONE;
+	const TrackBits tracks_below = ToView(IsDiagonalRailStationTile(ti->tile) ? GetRailStationTrackBits(ti->tile) :
+			IsPlainRailTile(ti->tile) ? GetTrackBits(ti->tile) : TRACK_BIT_NONE);
 	if ((tracks_below & (TRACK_BIT_LEFT | TRACK_BIT_RIGHT | TRACK_BIT_LOWER)) != TRACK_BIT_NONE) {
 		/* Problematic diagonal rail track is underneath this bridge */
 		special_flags = VSSSF_SORT_SPECIAL | VSSSF_SORT_SORT_BRIDGE_BB;
@@ -3899,7 +3904,7 @@ void DrawBridgeMiddle(const TileInfo *ti)
 				TileInfo deck = *ti;
 				deck.z = bridge_z;
 				deck.tileh = SLOPE_FLAT;
-				DrawBuriedPlatform(deck, GetRailType(rampsouth), axis, *wp, wp->GetBridgeWaypointStyle(ti->tile));
+				DrawBuriedPlatform(deck, GetRailType(rampsouth), world_axis, *wp, wp->GetBridgeWaypointStyle(ti->tile));
 				DrawBridgeWaypointSelection(deck, wp);
 			} else if (const Station *platform = GetBridgePlatform(ti->tile); platform != nullptr) {
 				const bool transparent = IsTransparencySet(TransparencyOption::Buildings) || IsTransparencySet(TransparencyOption::Bridges);
@@ -3907,7 +3912,7 @@ void DrawBridgeMiddle(const TileInfo *ti)
 				TileInfo deck = *ti;
 				deck.z = bridge_z;
 				deck.tileh = SLOPE_FLAT;
-				if (DrawBridgePlatformStyle(deck, GetRailType(rampsouth), axis, *platform)) {
+				if (DrawBridgePlatformStyle(deck, GetRailType(rampsouth), world_axis, *platform)) {
 					/* Drawn at rail height using the selected station layout. */
 				} else if (axis == Axis::X) {
 					AddSortableSpriteToDraw(SPR_RAIL_PLATFORM_X_REAR, palette, x, y, bridge_z, {{}, {16, 5, 2}, {}}, transparent);
@@ -4034,7 +4039,7 @@ static void DrawElevatedDeckEdges(const TileInfo *ti, int level, ElevatedDeckSha
 {
 	const int z = level * int(TILE_HEIGHT);
 	for (DiagDirection side : EnumRange(DiagDirection::End)) {
-		if (!DoesElevatedDeckReach(shape, side) || IsElevatedDeckOpen(ti->tile, level, side, road)) continue;
+		if (!DoesElevatedDeckReach(shape, side) || IsElevatedDeckOpen(ti->tile, level, ToWorld(side), road)) continue;
 		if (!facility) {
 			DrawElevatedParapet(ti, z, side, SPR_ELEVATED_PARAPET + to_underlying(side), ELEVATED_PARAPET_HEIGHT);
 		} else if (side == DiagDirection::SE || side == DiagDirection::SW) {
@@ -4070,7 +4075,7 @@ static void DrawElevatedPier(const TileInfo *ti, int level, ElevatedDeckShape sh
 	if (shape == ElevatedDeckShape::Whole) {
 		if ((TileX(ti->tile) + TileY(ti->tile)) % 2 != 0) {
 			const auto needs = [&](DiagDirection dir) {
-				return !CanElevatedPierStandOn(AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(dir)));
+				return !CanElevatedPierStandOn(AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(ToWorld(dir))));
 			};
 			if (!needs(AxisToDiagDir(axis)) && !needs(ReverseDiagDir(AxisToDiagDir(axis)))) return;
 		}
@@ -4188,15 +4193,15 @@ static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const Extraplan
 	}
 
 	const bool ramp = road.uphill != DiagDirection::Invalid;
-	const Axis axis = static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y;
+	const Axis axis = ToView(static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y);
 	if (!ground_ramp) DrawElevatedPier(ti, cell.level, ElevatedDeckShape::Whole, axis, deck.z);
 	if (!ramp) SeparateElevatedDeck(ti, deck.z);
-	if (ramp) deck.tileh = InclinedSlope(road.uphill);
+	if (ramp) deck.tileh = InclinedSlope(ToView(road.uphill));
 	DrawBuriedRoad(&deck, road, true);
 	if (!ramp) {
 		DrawElevatedDeckEdges(ti, cell.level, ElevatedDeckShape::Whole, &road, road.HasFacility());
 	} else if (!ground_ramp || ti->tileh == SLOPE_FLAT) {
-		DrawElevatedRampEdges(ti, deck.z, road.uphill, ground_ramp);
+		DrawElevatedRampEdges(ti, deck.z, ToView(road.uphill), ground_ramp);
 	}
 }
 
@@ -4232,15 +4237,15 @@ void DrawElevatedRail(const TileInfo *ti)
 
 		if (!IsInvisibilitySet(TransparencyOption::Bridges)) {
 			if (ramp) {
-				if (!ground_ramp) DrawElevatedPier(ti, level, ElevatedDeckShape::Whole, DiagDirToAxis(cell.portal_inward), deck.z);
-				DrawElevatedRailRamp(ti, deck, rti, cell.portal_inward, ground_ramp, reserved != TRACK_BIT_NONE);
+				if (!ground_ramp) DrawElevatedPier(ti, level, ElevatedDeckShape::Whole, ToView(DiagDirToAxis(cell.portal_inward)), deck.z);
+				DrawElevatedRailRamp(ti, deck, rti, ToView(cell.portal_inward), ground_ramp, reserved != TRACK_BIT_NONE);
 			} else {
-				DrawElevatedRailDeck(ti, rti, tracks, reserved, level, rail->HasFacility());
+				DrawElevatedRailDeck(ti, rti, ToView(tracks), ToView(reserved), level, rail->HasFacility());
 			}
 			if (rail->IsDepot()) DrawBuriedRailDepot(&deck, *rail, rti);
 		}
 		if (rail->IsDepot()) continue;
-		if (ramp) deck.tileh = InclinedSlope(cell.portal_inward);
+		if (ramp) deck.tileh = InclinedSlope(ToView(cell.portal_inward));
 		if (rail->facility != UINT16_MAX && !IsInvisibilitySet(TransparencyOption::Bridges) && !IsInvisibilitySet(TransparencyOption::Buildings)) {
 			if (auto *st = BaseStation::GetIfValid(StationID{rail->facility}); st == nullptr) {
 				/* Nothing to draw. */

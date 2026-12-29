@@ -2069,14 +2069,14 @@ void DrawRoadTypeCatenary(const TileInfo *ti, RoadType rt, RoadBits rb)
 		if (CountBits(rb_new) >= 2) rb = rb_new;
 	}
 
-	DrawRoadTypeCatenary(ti, rt, rb, GetRoadOwner(ti->tile, GetRoadTramType(rt)));
+	DrawRoadTypeCatenary(ti, rt, ToView(rb), GetRoadOwner(ti->tile, GetRoadTramType(rt)));
 }
 
 /**
  * Draw the catenary of a road or tram type which need not lie on the map tile itself.
  * @param ti Shape and height of the road.
  * @param rt Road type to draw the catenary for.
- * @param rb Road bits connected by the wires.
+ * @param rb Road bits connected by the wires, as seen in the rotated view.
  * @param owner Owner of the road.
  */
 void DrawRoadTypeCatenary(const TileInfo *ti, RoadType rt, RoadBits rb, Owner owner)
@@ -2176,10 +2176,11 @@ void DrawRoadCatenary(const TileInfo *ti)
  */
 static void DrawRoadDetail(SpriteID img, const TileInfo *ti, int8_t dx, int8_t dy, uint8_t h, bool transparent)
 {
-	int x = ti->x | dx;
-	int y = ti->y | dy;
 	int z = ti->z;
-	if (ti->tileh != SLOPE_FLAT) z = GetSlopePixelZ(x, y);
+	if (ti->tileh != SLOPE_FLAT) {
+		const Point pt = ViewToWorldPixel(ti->x | dx, ti->y | dy);
+		z = GetSlopePixelZ(pt.x, pt.y);
+	}
 	AddSortableSpriteToDraw(img, PAL_NONE, ti->x, ti->y, z, {{dx, dy, 0}, {2, 2, h}, {}}, transparent);
 }
 
@@ -2287,6 +2288,8 @@ static SpriteID GetRoadGroundSprite(const TileInfo *ti, Roadside roadside, const
 /**
  * Draw ground sprite and road pieces
  * @param ti TileInfo
+ * @param road Road bits on the map.
+ * @param tram Tram bits on the map.
  */
 void DrawRoadBits(TileInfo *ti, RoadBits road, RoadBits tram, Roadside roadside, bool snow_or_desert, bool draw_catenary)
 {
@@ -2298,9 +2301,12 @@ void DrawRoadBits(TileInfo *ti, RoadBits road, RoadBits tram, Roadside roadside,
 	const RoadTypeInfo *tram_rti = tram_rt == INVALID_ROADTYPE ? nullptr : GetRoadTypeInfo(tram_rt);
 
 	if (ti->tileh != SLOPE_FLAT) {
-		DrawFoundation(ti, !is_road_tile ? Foundation::Leveled : GetRoadFoundation(ti->tileh, road | tram));
+		DrawFoundation(ti, !is_road_tile ? Foundation::Leveled : GetRoadFoundation(ToWorld(ti->tileh), road | tram));
 		/* DrawFoundation() is_road_tile ti. */
 	}
+	const Axis road_axis = road == ROAD_X ? Axis::X : Axis::Y;
+	road = ToView(road);
+	tram = ToView(tram);
 
 	/* Determine sprite offsets */
 	uint road_offset = GetRoadSpriteOffset(ti->tileh, road);
@@ -2321,6 +2327,7 @@ void DrawRoadBits(TileInfo *ti, RoadBits road, RoadBits tram, Roadside roadside,
 		} else if (IsTileType(ti->tile, TileType::TunnelBridge)) {
 			drd = GetBridgeDisallowedRoadDirections(ti->tile);
 		}
+		drd = ToViewDisallowedRoadDirections(drd, road_axis);
 		if (drd.Any()) {
 			SpriteID oneway = GetCustomRoadSprite(road_rti, ti->tile, RoadSpriteType::Oneway);
 
@@ -2441,7 +2448,7 @@ static void DrawTile_Road(TileInfo *ti, DrawTileProcParams params)
 		case RoadTileType::Crossing: {
 			if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, Foundation::Leveled);
 
-			Axis axis = GetCrossingRailAxis(ti->tile);
+			const Axis axis = ToView(GetCrossingRailAxis(ti->tile));
 
 			const RailTypeInfo *rti = GetRailTypeInfo(GetRailType(ti->tile));
 
@@ -2525,7 +2532,7 @@ static void DrawTile_Road(TileInfo *ti, DrawTileProcParams params)
 					for (DiagDirection dir : { dir1, dir2 }) {
 						const TileIndex t = TileAddByDiagDir(ti->tile, dir);
 						if (t < Map::Size() && IsLevelCrossingTile(t) && GetCrossingRoadAxis(t) == axis && is_usable_crossing(t)) {
-							adjacent_diagdirs.Set(dir);
+							adjacent_diagdirs.Set(ToView(dir));
 						}
 					}
 
@@ -2560,7 +2567,7 @@ static void DrawTile_Road(TileInfo *ti, DrawTileProcParams params)
 			} else if (draw_pbs || tram_rti != nullptr || road_rti->UsesOverlay()) {
 				/* Add another rail overlay, unless there is only the base road sprite. */
 				pal = draw_pbs ? PALETTE_CRASH : PAL_NONE;
-				SpriteID rail = GetCrossingRoadAxis(ti->tile) == Axis::Y ? GetRailTypeInfo(GetRailType(ti->tile))->base_sprites.single_x : GetRailTypeInfo(GetRailType(ti->tile))->base_sprites.single_y;
+				SpriteID rail = axis == Axis::X ? GetRailTypeInfo(GetRailType(ti->tile))->base_sprites.single_x : GetRailTypeInfo(GetRailType(ti->tile))->base_sprites.single_y;
 				DrawGroundSprite(rail, pal);
 			}
 
@@ -2578,7 +2585,7 @@ static void DrawTile_Road(TileInfo *ti, DrawTileProcParams params)
 			if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, Foundation::Leveled);
 
 			if (Depot::IsExternalConnection(ti->tile)) {
-    const auto axis = DiagDirToAxis(GetRoadDepotDirection(ti->tile));
+    const auto axis = ToView(DiagDirToAxis(GetRoadDepotDirection(ti->tile)));
     const RoadBits road = axis == Axis::X ? ROAD_X : ROAD_Y;
     const auto *rti = GetRoadTypeInfo(GetRoadTypeRoad(ti->tile));
     const uint offset = GetRoadSpriteOffset(SLOPE_FLAT, road);
@@ -2610,7 +2617,7 @@ static void DrawTile_Road(TileInfo *ti, DrawTileProcParams params)
 				relocation -= SPR_ROAD_DEPOT;
 			}
 
-			DiagDirection dir = GetRoadDepotDirection(ti->tile);
+			DiagDirection dir = ToView(GetRoadDepotDirection(ti->tile));
 			const DrawTileSprites *dts = &_road_depot[dir];
 			DrawGroundSprite(dts->ground.sprite, PAL_NONE);
 
@@ -2650,6 +2657,8 @@ void DrawRoadDepotCanopy(const TileInfo *ti, RoadType rt, DiagDirection dir, Own
  */
 void DrawRoadDepotSprite(int x, int y, DiagDirection dir, RoadType rt)
 {
+	/* Show the depot as it will be seen on the map. */
+	dir = ToView(dir);
 	PaletteID palette = GetCompanyPalette(_local_company);
 
 	const RoadTypeInfo *rti = GetRoadTypeInfo(rt);

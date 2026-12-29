@@ -622,7 +622,7 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		if (spec->ctrl_flags.Test(ObjectCtrlFlag::EdgeFoundation)) {
 			uint8_t flags = spec->edge_foundation[obj->view];
 			DiagDirection edge = (DiagDirection)GB(flags, 0, 2);
-			Slope incline = InclinedSlope(edge);
+			Slope incline = InclinedSlope(ToView(edge));
 			Foundation foundation = GetFoundation_Object(ti->tile, ti->tileh);
 			switch (foundation) {
 				case Foundation::None:
@@ -658,7 +658,8 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		PaletteID palette = to == OWNER_NONE ? PAL_NONE : GetCompanyPalette(to);
 
 		if (type == OBJECT_HQ) {
-			TileIndexDiffCUnsigned diff = TileIndexToTileIndexDiffCUnsigned(ti->tile, Object::GetByTile(ti->tile)->location.tile);
+			const TileArea &location = Object::GetByTile(ti->tile)->location;
+			const Point diff = WorldToViewInRect(TileX(ti->tile) - TileX(location.tile), TileY(ti->tile) - TileY(location.tile), location.w, location.h);
 			dts = &_object_hq[GetCompanyHQSize(ti->tile) << 2 | diff.y << 1 | diff.x];
 		} else {
 			dts = &_objects[type];

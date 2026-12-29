@@ -481,6 +481,8 @@ enum class MapMenuEntries : uint8_t {
 	ShowPlans, ///< Open plan window.
 	ShowOrderListManager, ///< Open order list manager window.
 	ShowExternalCities, ///< Edit cities and map boundary regions.
+	RotateClockwise, ///< Turn the displayed map clockwise.
+	RotateCounterClockwise, ///< Turn the displayed map counter-clockwise.
 };
 
 static CallBackFunction ToolbarMapClick(Window *w)
@@ -493,6 +495,9 @@ static CallBackFunction ToolbarMapClick(Window *w)
 	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_PLAN_LIST,               MapMenuEntries::ShowPlans,             false));
 	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_ORDER_LIST_MANAGER,     MapMenuEntries::ShowOrderListManager,  false));
 	list.push_back(MakeDropDownListStringItem(STR_EXTERNAL_CITY_TITLE, MapMenuEntries::ShowExternalCities, false));
+	list.push_back(MakeDropDownListDividerItem());
+	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_ROTATE_CLOCKWISE,         MapMenuEntries::RotateClockwise,        false));
+	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_ROTATE_COUNTER_CLOCKWISE, MapMenuEntries::RotateCounterClockwise, false));
 	PopupMainToolbarMenu(w, WID_TN_SMALL_MAP, std::move(list), 0);
 	return CallBackFunction::None;
 }
@@ -506,6 +511,9 @@ static CallBackFunction ToolbarScenMapTownDir(Window *w)
 	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_PLAN_LIST,               MapMenuEntries::ShowPlans,             false));
 	list.push_back(MakeDropDownListStringItem(STR_TOWN_MENU_TOWN_DIRECTORY,         MapMenuEntries::ShowTownDirectory,     false));
 	list.push_back(MakeDropDownListStringItem(STR_INDUSTRY_MENU_INDUSTRY_DIRECTORY, MapMenuEntries::ShowIndustryDirectory, false));
+	list.push_back(MakeDropDownListDividerItem());
+	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_ROTATE_CLOCKWISE,         MapMenuEntries::RotateClockwise,        false));
+	list.push_back(MakeDropDownListStringItem(STR_MAP_MENU_ROTATE_COUNTER_CLOCKWISE, MapMenuEntries::RotateCounterClockwise, false));
 	PopupMainToolbarMenu(w, WID_TE_SMALL_MAP, std::move(list), 0);
 	return CallBackFunction::None;
 }
@@ -520,6 +528,8 @@ static CallBackFunction MenuClickMap(int index)
 {
 	switch (MapMenuEntries(index)) {
 		case MapMenuEntries::ShowExternalCities: ShowExternalCityWindow(); break;
+		case MapMenuEntries::RotateClockwise:       RotateView(true); break;
+		case MapMenuEntries::RotateCounterClockwise: RotateView(false); break;
 		case MapMenuEntries::ShowSmallMap:          ShowSmallMap(); break;
 		case MapMenuEntries::ShowExtraViewport:     ShowExtraViewportWindow(); break;
 		case MapMenuEntries::ShowLinkGraph:         ShowLinkGraphLegend(); break;
@@ -2066,6 +2076,7 @@ class NWidgetMainToolbarContainer : public NWidgetToolbarContainer {
 			WID_TN_AIRCRAFT,
 			WID_TN_ZOOM_IN,
 			WID_TN_ZOOM_OUT,
+			WID_TN_ROTATE_VIEW,
 			WID_TN_RAILS,
 			WID_TN_ROADS,
 			WID_TN_TRAMS,
@@ -2096,11 +2107,12 @@ class NWidgetMainToolbarContainer : public NWidgetToolbarContainer {
 		spacer_count = this->spacers;
 		const WidgetID *row = arrangements[full_buttons - SMALLEST_ARRANGEMENT];
 		if (_toolbar_mode != ToolbarMode::Lower) return row;
-		static std::array<WidgetID, BIGGEST_ARRANGEMENT + 1> lower;
+		static std::array<WidgetID, BIGGEST_ARRANGEMENT + 2> lower;
 		std::copy_n(row + full_buttons, full_buttons, lower.begin());
 		lower[full_buttons - 1] = WID_TN_TICKET_QUERY;
-		lower[full_buttons] = WID_TN_SWITCH_BAR;
-		button_count = arrangeable_count = full_buttons + 1;
+		lower[full_buttons] = WID_TN_ROTATE_VIEW;
+		lower[full_buttons + 1] = WID_TN_SWITCH_BAR;
+		button_count = arrangeable_count = full_buttons + 2;
 		return lower.data();
 	}
 };
@@ -2267,6 +2279,12 @@ static ToolbarButtonProc * const _toolbar_button_procs[] = {
 	ToolbarHelpClick,
 	ToolbarSwitchClick,
 	[](Window *) { ShowPassengerTicketQuery(); return CallBackFunction::None; },
+	[](Window *w) {
+		w->HandleButtonClick(WID_TN_ROTATE_VIEW);
+		RotateView(!_ctrl_pressed);
+		SndClickBeep();
+		return CallBackFunction::None;
+	},
 };
 
 /** Main toolbar. */
@@ -2315,8 +2333,58 @@ struct MainToolbarWindow : Window {
 		this->DrawWidgets();
 	}
 
+	/**
+	 * Draw an icon made of characters in the middle of a button.
+	 * @param r Area of the button.
+	 * @param widget The button.
+	 * @param icon Rows of the icon, one character for each pixel.
+	 */
+	void DrawPixelIcon(const Rect &r, WidgetID widget, std::span<const std::string_view> icon) const
+	{
+		const int width = ScaleGUITrad(int(icon[0].size()));
+		const int height = ScaleGUITrad(int(icon.size()));
+		const int pressed = this->IsWidgetLowered(widget) ? WidgetDimensions::scaled.bevel.left : 0;
+		const int left = r.left + (r.Width() - width) / 2 + pressed;
+		const int top = r.top + (r.Height() - height) / 2 + pressed;
+		for (int y = 0; y < int(icon.size()); ++y) {
+			for (int x = 0; x < int(icon[y].size()); ++x) {
+				PixelColour colour;
+				switch (icon[y][x]) {
+					case '#': colour = PC_VERY_DARK_BROWN; break;
+					case 'W': colour = PC_VERY_LIGHT_YELLOW; break;
+					case 'Y': colour = PC_LIGHT_YELLOW; break;
+					case 'G': colour = PC_GREEN; break;
+					default: continue;
+				}
+				GfxFillRect(left + ScaleGUITrad(x), top + ScaleGUITrad(y), left + ScaleGUITrad(x + 1) - 1, top + ScaleGUITrad(y + 1) - 1, colour);
+			}
+		}
+	}
+
 	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
+		if (widget == WID_TN_ROTATE_VIEW) {
+			/* A tile with an arrow around it. */
+			static constexpr std::string_view rotate[] = {
+				"    #######       ",
+				"  ##WWWWWWW##  #  ",
+				" #WW#######WW###  ",
+				"#WW#       #WWW#  ",
+				"#W#   ##   #WWW#  ",
+				"##  ##GG## #####  ",
+				"  ##GGGGGG##      ",
+				" #GGGGGGGGGG#     ",
+				"  ##GGGGGG##   ## ",
+				"    ##GG##    #W# ",
+				" #    ##     #WW# ",
+				" ##        ##WW#  ",
+				"  #WW######WWW#   ",
+				"   ##WWWWWW###    ",
+				"     ######       ",
+			};
+			this->DrawPixelIcon(r, widget, rotate);
+			return;
+		}
 		if (widget != WID_TN_TICKET_QUERY) return;
 
 		/* Cutouts on both ends and a perforation distinguish the ticket from a document. */
@@ -2331,19 +2399,7 @@ struct MainToolbarWindow : Window {
 			"#YYYYYYYYYYYY#",
 			" ############ ",
 		};
-		const int width = ScaleGUITrad(14);
-		const int height = ScaleGUITrad(std::size(ticket));
-		const int pressed = this->IsWidgetLowered(widget) ? WidgetDimensions::scaled.bevel.left : 0;
-		const int left = r.left + (r.Width() - width) / 2 + pressed;
-		const int top = r.top + (r.Height() - height) / 2 + pressed;
-		for (int y = 0; y < int(std::size(ticket)); ++y) {
-			for (int x = 0; x < int(ticket[y].size()); ++x) {
-				const char dot = ticket[y][x];
-				if (dot == ' ') continue;
-				const PixelColour colour = dot == '#' ? PC_VERY_DARK_BROWN : dot == 'W' ? PC_VERY_LIGHT_YELLOW : PC_LIGHT_YELLOW;
-				GfxFillRect(left + ScaleGUITrad(x), top + ScaleGUITrad(y), left + ScaleGUITrad(x + 1) - 1, top + ScaleGUITrad(y + 1) - 1, colour);
-			}
-		}
+		this->DrawPixelIcon(r, widget, ticket);
 	}
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
@@ -2559,6 +2615,7 @@ static constexpr std::tuple<WidgetID, WidgetType, SpriteID> _toolbar_button_spri
 	{WID_TN_HELP,         WWT_IMGBTN,     SPR_IMG_QUERY},
 	{WID_TN_SWITCH_BAR,   WWT_IMGBTN,     SPR_IMG_SWITCH_TOOLBAR},
 	{WID_TN_TICKET_QUERY, WWT_PUSHBTN, SPR_EMPTY},
+	{WID_TN_ROTATE_VIEW, WWT_PUSHBTN, SPR_EMPTY},
 };
 
 /**
@@ -2593,7 +2650,7 @@ static std::unique_ptr<NWidgetBase> MakeMainToolbar()
 				hor->Add(std::make_unique<NWidgetSpacer>(0, 0));
 				break;
 		}
-		auto leaf = std::make_unique<NWidgetLeaf>(tp, Colours::Grey, widget, WidgetData{.sprite = sprite}, widget == WID_TN_TICKET_QUERY ? STR_TQ_TITLE : STR_TOOLBAR_TOOLTIP_PAUSE_GAME + widget);
+		auto leaf = std::make_unique<NWidgetLeaf>(tp, Colours::Grey, widget, WidgetData{.sprite = sprite}, widget == WID_TN_TICKET_QUERY ? STR_TQ_TITLE : widget == WID_TN_ROTATE_VIEW ? STR_TOOLBAR_TOOLTIP_ROTATE_VIEW : STR_TOOLBAR_TOOLTIP_PAUSE_GAME + widget);
 		leaf->SetToolbarMinimalSize(1);
 		hor->Add(std::move(leaf));
 	}

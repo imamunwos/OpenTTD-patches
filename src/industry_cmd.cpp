@@ -253,11 +253,11 @@ void Industry::PostDestructor(size_t)
 }
 
 
-static void IndustryDrawSugarMine(const TileInfo *ti)
+static void IndustryDrawSugarMine(TileIndex tile)
 {
-	if (!IsIndustryCompleted(ti->tile)) return;
+	if (!IsIndustryCompleted(tile)) return;
 
-	const DrawIndustryAnimationStruct *d = &_draw_industry_spec1[GetAnimationFrame(ti->tile)];
+	const DrawIndustryAnimationStruct *d = &_draw_industry_spec1[GetAnimationFrame(tile)];
 
 	AddChildSpriteScreen(SPR_IT_SUGAR_MINE_SIEVE + d->image_1, PAL_NONE, d->x, 0);
 
@@ -271,12 +271,12 @@ static void IndustryDrawSugarMine(const TileInfo *ti)
 	}
 }
 
-static void IndustryDrawToffeeQuarry(const TileInfo *ti)
+static void IndustryDrawToffeeQuarry(TileIndex tile)
 {
 	uint8_t x = 0;
 
-	if (IsIndustryCompleted(ti->tile)) {
-		x = _industry_anim_offs_toffee[GetAnimationFrame(ti->tile)];
+	if (IsIndustryCompleted(tile)) {
+		x = _industry_anim_offs_toffee[GetAnimationFrame(tile)];
 		if (x == 0xFF) {
 			x = 0;
 		}
@@ -286,17 +286,17 @@ static void IndustryDrawToffeeQuarry(const TileInfo *ti)
 	AddChildSpriteScreen(SPR_IT_TOFFEE_QUARRY_TOFFEE, PAL_NONE, 6, 14);
 }
 
-static void IndustryDrawBubbleGenerator( const TileInfo *ti)
+static void IndustryDrawBubbleGenerator(TileIndex tile)
 {
-	if (IsIndustryCompleted(ti->tile)) {
-		AddChildSpriteScreen(SPR_IT_BUBBLE_GENERATOR_BUBBLE, PAL_NONE, 5, _industry_anim_offs_bubbles[GetAnimationFrame(ti->tile)]);
+	if (IsIndustryCompleted(tile)) {
+		AddChildSpriteScreen(SPR_IT_BUBBLE_GENERATOR_BUBBLE, PAL_NONE, 5, _industry_anim_offs_bubbles[GetAnimationFrame(tile)]);
 	}
 	AddChildSpriteScreen(SPR_IT_BUBBLE_GENERATOR_SPRING, PAL_NONE, 3, 67);
 }
 
-static void IndustryDrawToyFactory(const TileInfo *ti)
+static void IndustryDrawToyFactory(TileIndex tile)
 {
-	const DrawIndustryAnimationStruct *d = &_industry_anim_offs_toys[GetAnimationFrame(ti->tile)];
+	const DrawIndustryAnimationStruct *d = &_industry_anim_offs_toys[GetAnimationFrame(tile)];
 
 	if (d->image_1 != 0xFF) {
 		AddChildSpriteScreen(SPR_IT_TOY_FACTORY_CLAY, PAL_NONE, d->x, 96 + d->image_1);
@@ -310,10 +310,10 @@ static void IndustryDrawToyFactory(const TileInfo *ti)
 	AddChildSpriteScreen(SPR_IT_TOY_FACTORY_STAMP_HOLDER, PAL_NONE, 0, 42);
 }
 
-static void IndustryDrawCoalPlantSparks(const TileInfo *ti)
+static void IndustryDrawCoalPlantSparks(TileIndex tile)
 {
-	if (IsIndustryCompleted(ti->tile)) {
-		uint8_t image = GetAnimationFrame(ti->tile);
+	if (IsIndustryCompleted(tile)) {
+		uint8_t image = GetAnimationFrame(tile);
 
 		if (image != 0 && image < 7) {
 			AddChildSpriteScreen(image + SPR_IT_POWER_PLANT_TRANSFORMERS,
@@ -325,7 +325,7 @@ static void IndustryDrawCoalPlantSparks(const TileInfo *ti)
 	}
 }
 
-typedef void IndustryDrawTileProc(const TileInfo *ti);
+typedef void IndustryDrawTileProc(TileIndex tile);
 static IndustryDrawTileProc * const _industry_draw_tile_procs[5] = {
 	IndustryDrawSugarMine,
 	IndustryDrawToffeeQuarry,
@@ -337,7 +337,8 @@ static IndustryDrawTileProc * const _industry_draw_tile_procs[5] = {
 /** @copydoc DrawTileProc */
 static void DrawTile_Industry(TileInfo *ti, DrawTileProcParams params)
 {
-	IndustryGfx gfx = GetIndustryGfx(ti->tile);
+	const ViewBuildingPart part = GetViewBuildingPart(ti->tile);
+	IndustryGfx gfx = GetIndustryGfx(part.tile);
 	Industry *ind = Industry::GetByTile(ti->tile);
 	const IndustryTileSpec *indts = GetIndustryTileSpec(gfx);
 
@@ -361,13 +362,15 @@ static void DrawTile_Industry(TileInfo *ti, DrawTileProcParams params)
 	}
 
 	const DrawBuildingsTileStruct *dits = &_industry_draw_tile_data[gfx << 2 | (indts->anim_state ?
-			GetAnimationFrame(ti->tile) & INDUSTRY_COMPLETED :
-			GetIndustryConstructionStage(ti->tile))];
+			GetAnimationFrame(part.tile) & INDUSTRY_COMPLETED :
+			GetIndustryConstructionStage(part.tile))];
 
 	SpriteID image = dits->ground.sprite;
 
 	/* DrawFoundation() modifies ti->z and ti->tileh */
 	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, Foundation::Leveled);
+
+	ScopedMirroredSprites mirrored(part.mirrored);
 
 	/* If the ground sprite is the default flat water sprite, draw also canal/river borders.
 	 * Do not do this if the tile's WaterClass is 'land'. */
@@ -391,7 +394,7 @@ static void DrawTile_Industry(TileInfo *ti, DrawTileProcParams params)
 
 	{
 		int proc = dits->draw_proc - 1;
-		if (proc >= 0) _industry_draw_tile_procs[proc](ti);
+		if (proc >= 0) _industry_draw_tile_procs[proc](part.tile);
 	}
 }
 

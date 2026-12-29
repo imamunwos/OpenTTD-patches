@@ -39,6 +39,9 @@ STR_SETTINGS_MENU_MONEY_TEXT_EFFECTS                            :費用・収入
 STR_SETTINGS_MENU_SHOW_HIDDEN_SIGNS                             :非表示の標識と名称を表示
 
 STR_MAP_MENU_PLAN_LIST                                          :計画一覧表
+STR_MAP_MENU_ROTATE_CLOCKWISE                                   :表示を時計回りに回転
+STR_MAP_MENU_ROTATE_COUNTER_CLOCKWISE                           :表示を反時計回りに回転
+STR_TOOLBAR_TOOLTIP_ROTATE_VIEW                                 :{BLACK}マップの表示を時計回りに90°回転します。Ctrl+クリックで反時計回りに回転します
 STR_MAP_MENU_ORDER_LIST_MANAGER                                 :指令リストの管理
 
 STR_VEHICLE_TYPE_TRAINS                                         :列車

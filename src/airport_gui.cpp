@@ -1215,7 +1215,7 @@ struct BuildHangarWindow : public PickerWindowBase {
 		DiagDirection dir = (DiagDirection)(widget - WID_BHW_NE + static_cast<int>(DiagDirection::NE));
 		PaletteID palette = GetCompanyPalette(_local_company);
 		extern const DrawTileSpriteSpan _airport_hangars[4];
-		const DrawTileSpriteSpan *dts = &_airport_hangars[static_cast<uint>(dir)];
+		const DrawTileSpriteSpan *dts = &_airport_hangars[static_cast<uint>(ToView(dir))];
 		DrawSprite(ground, PAL_NONE, x, y);
 		DrawRailTileSeqInGUI(x, y, dts, ground, 0, palette);
 	}
@@ -1394,7 +1394,7 @@ struct BuildHeliportWindow : public PickerWindowBase {
 		extern const DrawTileSpriteSpan _airport_heliports[];
 		const DrawTileSpriteSpan *dts = &_airport_heliports[0];
 		DrawSprite(ground, PAL_NONE, x, y);
-		DrawRailTileSeqInGUI(x, y, dts, ground + static_cast<uint>(dir), 0, palette);
+		DrawRailTileSeqInGUI(x, y, dts, ground + static_cast<uint>(ToView(dir)), 0, palette);
 	}
 
 	void OnClick([[maybe_unused]] Point pt, int widget, [[maybe_unused]] int click_count) override
@@ -1540,7 +1540,7 @@ static void DrawInfraGraphic(int x, int y, const AirportInfraEntry &entry, DiagD
 
 	const SpriteID airtype_ground = GetAirTypeInfo(_cur_airtype)->base_sprites.ground[0];
 	SpriteID seq_ground = airtype_ground;
-	const DrawTileSpriteSpan *dts = GetBuiltinInfraSpan(builtin, to_underlying(dir), seq_ground);
+	const DrawTileSpriteSpan *dts = GetBuiltinInfraSpan(builtin, to_underlying(ToView(dir)), seq_ground);
 	DrawSprite(airtype_ground, PAL_NONE, x, y);
 	DrawRailTileSeqInGUI(x, y, dts, seq_ground, 0, palette);
 }
