@@ -3261,7 +3261,7 @@ STR_PASSENGER_DESTINATION_KNOWN :{YELLOW}{CARGO_SHORT} · destination assigned
 STR_RAIL_SLICE_SURFACE                                          :Surface
 STR_RAIL_SLICE_PICK_TOOLTIP :{BLACK}Click ground or a portal to open the underground view at that elevation.
 STR_RAIL_SLICE_ELEVATION :{BLACK}{NUM} m
-STR_RAIL_SLICE_HELP :{BLACK}Use the arrows to change elevation by 50 m, or click the height to enter it. The construction tool in use stays selected. To lead track or road to the next level, use the tunnel tool. Close the underground toolbar to return to the surface.
+STR_RAIL_SLICE_HELP :{BLACK}Use the arrows or Shift+Page Up and Shift+Page Down to change elevation by 50 m, or click the height to enter it. The construction tool in use stays selected. To lead track or road to the next level, use the tunnel tool. Close the underground toolbar to return to the surface.
 STR_ERROR_UNDERGROUND_PORTALS :Build the portal on an inclined, clear surface tile.
 STR_ERROR_UNDERGROUND_COVER :The tunnel would break through the surface
 STR_ERROR_UNDERGROUND_NO_CROSSING :Rail and road cannot cross each other underground
@@ -3294,6 +3294,13 @@ STR_ERROR_ELEVATED_RAIL_TOO_LOW :The elevated structure is too low here
 STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :Elevated structure in the way
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}Can't build ramp here...
 STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track or road must be below the selected height
+STR_UNDERGROUND_GRADE_PREVIEW_JOINED :{BLACK}Slope: {NUM} m -> {NUM} m{}Connects at both ends
+STR_UNDERGROUND_GRADE_PREVIEW_LOOSE :{BLACK}Slope: {NUM} m -> {NUM} m{}Nothing to connect to next to it
+STR_UNDERGROUND_LEVEL_LABEL :{NUM} m
+STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}Choose how track and road at other heights are shown. Orange is above the selected height, light blue is below. Hotkey: Shift+U
+STR_UNDERGROUND_OTHER_LEVELS_HIDDEN :Selected height only
+STR_UNDERGROUND_OTHER_LEVELS_FLOOR :Other heights on the floor (each on its own tile)
+STR_UNDERGROUND_OTHER_LEVELS_DEPTH :All heights at their real depth
 STR_LAYER_RAMP_TOOLTIP :{BLACK}Build a slope from the selected height to the next level down. Ctrl+Click builds it to the next level up. The slope continues the track or road next to it; without one it rises towards the edge nearest to the cursor. Underground, the view then moves to the height at the other end. On an inclined surface tile at the selected height, build an underground portal. Also press Shift to show cost estimate only
 STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height, and the tunnel tool builds a ramp up to it.
 

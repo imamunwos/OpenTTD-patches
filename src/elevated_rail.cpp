@@ -33,6 +33,7 @@
 #include "underground_road.h"
 #include "viewport_func.h"
 #include "water_map.h"
+#include "gfx_func.h"
 
 #include "table/strings.h"
 
@@ -365,6 +366,7 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 			}
 			_buried_tracks[{level - 1, tile}] = {tile, static_cast<int16_t>(level - 1), label, bits, static_cast<uint8_t>(_current_company.base()), uphill};
 			if (underground) {
+				MarkWholeScreenDirty();
 				SetBlueprintUndoGroupLevel(level);
 				RecordBlueprintUndoRailTrack(tile, DiagDirToDiagTrack(uphill), rt);
 			}

@@ -774,7 +774,9 @@ void ShowRampToolPreview(Window *w, int upper, DiagDirection uphill, const RampC
 	if (!_settings_client.gui.measure_tooltip) return;
 	const int far = GetRampFarLevel(upper, uphill, reaches);
 	const int near = far == upper ? upper - 1 : upper;
-	GuiShowTooltips(w, GetEncodedString(STR_UNDERGROUND_GRADE_PREVIEW, near * TILE_HEIGHT_STEP, far * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
+	const bool high = reaches(uphill, upper), low = reaches(ReverseDiagDir(uphill), upper - 1);
+	const StringID str = high && low ? STR_UNDERGROUND_GRADE_PREVIEW_JOINED : high || low ? STR_UNDERGROUND_GRADE_PREVIEW : STR_UNDERGROUND_GRADE_PREVIEW_LOOSE;
+	GuiShowTooltips(w, GetEncodedString(str, near * TILE_HEIGHT_STEP, far * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
 }
 
 /** Continue the underground view at the elevation to which a newly built ramp leads, so construction goes on from there. */
@@ -1864,6 +1866,35 @@ struct UndergroundViewWindow : Window {
 		if (activate) this->Activate();
 	}
 
+	static constexpr StringID _other_levels_strings[] = {STR_UNDERGROUND_OTHER_LEVELS_HIDDEN, STR_UNDERGROUND_OTHER_LEVELS_FLOOR, STR_UNDERGROUND_OTHER_LEVELS_DEPTH};
+
+	/** Choose how track and road at other elevations are shown. */
+	void SetOtherLevels(OtherLevelsView view)
+	{
+		_underground_other_levels = view;
+		MarkWholeScreenDirty();
+	}
+
+	void OnDropdownSelect(WidgetID widget, int index, int) override
+	{
+		if (widget == WID_RAT_OTHER_LEVELS) this->SetOtherLevels(static_cast<OtherLevelsView>(index));
+	}
+
+	EventState OnHotkey(int hotkey) override
+	{
+		if (hotkey == WID_RAT_OTHER_LEVELS) {
+			this->SetOtherLevels(static_cast<OtherLevelsView>((to_underlying(_underground_other_levels) + 1) % to_underlying(OtherLevelsView::End)));
+			return EventState::Handled;
+		}
+		return Window::OnHotkey(hotkey);
+	}
+
+	static inline HotkeyList hotkeys{"undergroundview", {
+		Hotkey(WKC_SHIFT | WKC_PAGEUP, "level_up", WID_RAT_SLICE_UP),
+		Hotkey(WKC_SHIFT | WKC_PAGEDOWN, "level_down", WID_RAT_SLICE_DOWN),
+		Hotkey(WKC_SHIFT | 'U', "other_levels", WID_RAT_OTHER_LEVELS),
+	}};
+
 	/** Switch between construction below and above the surface. */
 	void SetElevated(bool elevated)
 	{
@@ -1926,6 +1957,8 @@ struct UndergroundViewWindow : Window {
 			this->SetElevated(!_elevated_rail_mode);
 		} else if (widget == WID_RAT_SLICE_INPUT) {
 			ShowQueryString(std::to_string(_rail_slice_level * TILE_HEIGHT_STEP), STR_RAIL_SLICE_PROMPT, 8, this, CS_NUMERAL_SIGNED, QueryStringFlag::AcceptUnchanged);
+		} else if (widget == WID_RAT_OTHER_LEVELS) {
+			ShowDropDownMenu(this, _other_levels_strings, to_underlying(_underground_other_levels), widget, 0, 0);
 		} else if (widget == WID_RAT_SLICE_DOWN || widget == WID_RAT_SLICE_UP) {
 			/* The construction tool in use goes along to the other level. */
 			if (!_underground_rail_view) ResetObjectToPlace();
@@ -1992,6 +2025,7 @@ static constexpr std::initializer_list<NWidgetPart> _underground_view_widgets = 
 	NWidget(NWID_HORIZONTAL),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_VIEW_SURFACE), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, STR_RAIL_SLICE_SURFACE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_ELEVATED), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_BRIDGE, STR_ELEVATED_RAIL_TOOLTIP),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_OTHER_LEVELS), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_ROUTES, STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_PICK_HEIGHT), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_GOTO_LOCATION, STR_RAIL_SLICE_PICK_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_SLICE_DOWN), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_ARROW_DOWN, STR_RAIL_SLICE_HELP),
 		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RAT_SLICE_INPUT), SetToolbarMinimalSize(1), SetStringTip(STR_RAIL_SLICE_INPUT, STR_RAIL_SLICE_PROMPT), SetFill(1, 1),
@@ -2000,7 +2034,7 @@ static constexpr std::initializer_list<NWidgetPart> _underground_view_widgets = 
 };
 
 static WindowDesc _underground_view_desc(__FILE__, __LINE__, WindowPosition::Manual, "toolbar_underground", 0, 0,
-	WindowClass::UndergroundView, WindowClass::None, {}, _underground_view_widgets);
+	WindowClass::UndergroundView, WindowClass::None, {}, _underground_view_widgets, &UndergroundViewWindow::hotkeys);
 
 void ShowUndergroundView(bool activate)
 {

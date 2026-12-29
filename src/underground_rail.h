@@ -157,6 +157,14 @@ bool DrawBuriedRailDepot(const TileInfo *ti, const BuriedTrack &track, const Rai
 extern bool _underground_rail_view;
 extern int _rail_slice_level; ///< Absolute elevation of the local cut plane, in terrain levels.
 bool IsSurfaceTileVisibleAtLevel(TileIndex tile, int level);
+/** How the underground view shows track and road at other elevations than the selected one. */
+enum class OtherLevelsView : uint8_t {
+	Hidden, ///< Only the selected level.
+	Floor,  ///< Projected onto the floor of the selected level, so that every piece appears on its own tile.
+	Depth,  ///< At their real height, together with the selected level.
+	End,
+};
+extern OtherLevelsView _underground_other_levels;
 extern bool _elevated_rail_mode; ///< Construction tools build above the surface, at #_rail_slice_level.
 bool IsElevatedRailSelectionTile(TileIndex tile);
 bool IsLayeredRailSelectionTile(TileIndex tile);

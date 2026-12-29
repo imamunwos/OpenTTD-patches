@@ -4792,6 +4792,7 @@ static void ViewportDoDrawPhase2(Viewport *vp, ViewportDrawerDynamic *vdd)
 bool _underground_rail_view = false;
 int _rail_slice_level = 0;
 bool _elevated_rail_mode = false;
+OtherLevelsView _underground_other_levels = OtherLevelsView::Floor;
 
 void SetUndergroundRailView(bool enabled, int level)
 {
@@ -4834,6 +4835,146 @@ static void DrawUndergroundTunnels(Viewport *vp, DrawPixelInfo &dp)
 	}
 }
 
+/**
+ * Draw a diagram of the track and road at other elevations over the underground view, in the UI thread.
+ * What lies above the selected level is orange, what lies below is light blue. Labels tell the elevation.
+ */
+static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
+{
+	const bool depth = _underground_other_levels == OtherLevelsView::Depth;
+	auto *blitter = BlitterFactory::GetCurrentBlitter();
+	const int margin_x = UnScaleByZoom(TILE_SIZE * 2 * ZOOM_BASE, vp->zoom);
+	const int margin_y = UnScaleByZoom((TILE_SIZE + TILE_HEIGHT) * ZOOM_BASE, vp->zoom);
+	const int base_width = std::max(1, UnScaleByZoom(ZOOM_BASE, vp->zoom));
+
+	/* Labels are drawn last. Those of one tile are listed below each other. */
+	struct Label {
+		Point pos;
+		std::set<int, std::greater<int>> levels;
+	};
+	std::map<TileIndex, Label> labels;
+
+	/* Draws one tile. The edges tell to which sides the piece leads; each pair is one line. */
+	auto draw_piece = [&](TileIndex tile, int level, DiagDirection uphill, std::span<const std::pair<DiagDirection, DiagDirection>> lines, bool road, bool outline, bool label) {
+		const bool shown = level == _rail_slice_level || (uphill != DiagDirection::Invalid && level + 1 == _rail_slice_level);
+		if (shown && !depth) return;
+
+		/* On the surface the diagram follows the visible ground, not the hidden floor. */
+		const int floor = std::min<int>(_rail_slice_level, GetTileZ(tile));
+		auto project = [&](int x, int y, int rise) {
+			const Point p = RemapCoords(TileX(tile) * TILE_SIZE + x, TileY(tile) * TILE_SIZE + y, depth ? level * int(TILE_HEIGHT) + rise : floor * int(TILE_HEIGHT));
+			return Point{UnScaleByZoom(p.x, vp->zoom), UnScaleByZoom(p.y, vp->zoom)};
+		};
+		const Point middle = project(TILE_SIZE / 2, TILE_SIZE / 2, 0);
+		if (middle.x < dp.left - margin_x || middle.x >= dp.left + dp.width + margin_x || middle.y < dp.top - margin_y || middle.y >= dp.top + dp.height + margin_y) return;
+
+		const PixelColour colour = shown ? PC_WHITE : level > _rail_slice_level ? PC_ORANGE : PC_LIGHT_BLUE;
+		const bool near = shown || std::abs(level - _rail_slice_level) <= 1 || (uphill != DiagDirection::Invalid && level + 2 == _rail_slice_level);
+		/* Leave the track or road of the selected level recognisable below the diagram. */
+		const bool covered = !depth && (FindBuriedTile(_rail_slice_level, tile) != _buried_tracks.end() || FindBuriedRoadTile(_rail_slice_level, tile) != _buried_roads.end());
+		const int width = base_width * (road ? 3 : 2) - (near ? 0 : base_width);
+		const int dash = covered ? 4 * base_width : 0;
+		auto line = [&](Point a, Point b) {
+			if (!covered) GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, PC_BLACK, width + 2, 0);
+			GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, colour, width, dash);
+		};
+		auto edge = [&](DiagDirection dir) {
+			if (dir == DiagDirection::Invalid) return project(TILE_SIZE / 2, TILE_SIZE / 2, uphill == DiagDirection::Invalid ? 0 : TILE_HEIGHT / 2);
+			const auto offset = TileIndexDiffCByDiagDir(dir);
+			return project((1 + offset.x) * TILE_SIZE / 2, (1 + offset.y) * TILE_SIZE / 2, dir == uphill ? TILE_HEIGHT : 0);
+		};
+		for (const auto &[from, to] : lines) {
+			const Point a = edge(from), b = edge(to);
+			line(a, b);
+			if (road) continue;
+			/* Sleepers tell track from road. They are drawn across the line, foreshortened like the tiles. */
+			const int dx = b.x - a.x, dy = b.y - a.y;
+			const int tie = 4 * base_width;
+			const Point across = dy == 0 ? Point{0, tie} : dx == 0 ? Point{tie, 0} : (dx > 0) == (dy > 0) ? Point{tie, -tie / 2} : Point{tie, tie / 2};
+			for (int i : {1, 3, 5, 7}) {
+				const int x = a.x + dx * i / 8, y = a.y + dy * i / 8;
+				GfxDrawLine(blitter, &dp, x - across.x, y - across.y, x + across.x, y + across.y, colour, base_width, 0);
+			}
+		}
+		if (uphill != DiagDirection::Invalid && !depth) {
+			/* An arrow points up the slope. */
+			const bool x_axis = DiagDirToAxis(uphill) == Axis::X;
+			const auto offset = TileIndexDiffCByDiagDir(uphill);
+			const Point tip = edge(uphill);
+			for (int side : {-6, 6}) {
+				const int x = TILE_SIZE / 2 + offset.x * 2 + (x_axis ? 0 : side), y = TILE_SIZE / 2 + offset.y * 2 + (x_axis ? side : 0);
+				line(project(x, y, 0), tip);
+			}
+		}
+		if (outline) {
+			const Point corners[] = {project(1, 1, 0), project(TILE_SIZE - 1, 1, 0), project(TILE_SIZE - 1, TILE_SIZE - 1, 0), project(1, TILE_SIZE - 1, 0)};
+			for (size_t i = 0; i < std::size(corners); ++i) {
+				const Point &a = corners[i], &b = corners[(i + 1) % std::size(corners)];
+				GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, colour, base_width, 0);
+			}
+		}
+		/* A piece at the end of a line is where construction continues, so tell its elevation. */
+		auto is_loose = [&](DiagDirection dir) {
+			if (dir == DiagDirection::Invalid) return false;
+			const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+			const int exit = level + (dir == uphill);
+			return IsValidTile(next) && (road ? FindBuriedRoadTile(exit, next) == _buried_roads.end() : FindBuriedTile(exit, next) == _buried_tracks.end());
+		};
+		/* A road with a single half ends in the middle of the tile. */
+		if (!label) label = (road && lines.size() == 1) || std::ranges::any_of(lines, [&](const auto &l) { return is_loose(l.first) || is_loose(l.second); });
+		if (label || uphill != DiagDirection::Invalid || (TileX(tile) + TileY(tile)) % 8 == 0) {
+			auto &entry = labels.try_emplace(tile, Label{middle, {}}).first->second;
+			entry.levels.insert(level);
+			if (uphill != DiagDirection::Invalid) entry.levels.insert(level + 1);
+		}
+	};
+
+	using Lines = std::vector<std::pair<DiagDirection, DiagDirection>>;
+	Lines lines;
+	for (const auto &[key, rail] : _buried_tracks) {
+		if (rail.bits == 0 || FindElevatedRailCell(rail.level, rail.tile) != nullptr) continue;
+		lines.clear();
+		for (Track track : SetTrackBitIterator(static_cast<TrackBits>(rail.bits))) {
+			const Trackdir td = TrackToTrackdir(track);
+			lines.emplace_back(TrackdirToExitdir(ReverseTrackdir(td)), TrackdirToExitdir(td));
+		}
+		draw_piece(rail.tile, rail.level, rail.uphill, lines, false, rail.HasFacility(), false);
+	}
+	for (const auto &[key, road] : _buried_roads) {
+		if (road.bits == 0 || FindElevatedRailCell(road.level, road.tile) != nullptr) continue;
+		lines.clear();
+		for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+			if (static_cast<RoadBits>(road.bits).Any(DiagDirToRoadBits(dir))) lines.emplace_back(DiagDirection::Invalid, dir);
+		}
+		draw_piece(road.tile, road.level, road.uphill, lines, true, road.HasFacility(), false);
+	}
+	/* The mouths on the surface lead to the level of their foot. */
+	auto draw_mouth = [&](TileIndex tile, bool road) {
+		if (FindElevatedRoadRamp(tile) != nullptr) return;
+		const DiagDirection inward = GetInclinedSlopeDirection(GetTileSlope(tile));
+		if (inward == DiagDirection::Invalid) return;
+		lines.assign(1, {ReverseDiagDir(inward), inward});
+		draw_piece(tile, GetTileZ(tile), DiagDirection::Invalid, lines, road, true, true);
+	};
+	for (const auto &[tile, type] : _unfinished_portals) draw_mouth(tile, false);
+	for (const auto &[tile, type] : _unfinished_road_portals) draw_mouth(tile, true);
+
+	if (vp->zoom > ZoomLevel::Normal) return;
+	AutoRestoreBackup dpi_backup(_cur_dpi, &dp);
+	const int height = GetCharacterHeight(FontSize::Small);
+	for (const auto &[tile, label] : labels) {
+		int y = label.pos.y + 2 * base_width;
+		for (int level : label.levels) {
+			const std::string text = GetString(STR_UNDERGROUND_LEVEL_LABEL, level * TILE_HEIGHT_STEP);
+			const int half = GetStringBoundingBox(text, FontSize::Small).width / 2 + 2;
+			GfxFillRect(blitter, &dp, label.pos.x - half, y, label.pos.x + half, y + height, PC_BLACK);
+			DrawString(label.pos.x - half, label.pos.x + half, y, text, level == _rail_slice_level ? TextColour::White : level > _rail_slice_level ? TextColour::Orange : TextColour::LightBlue,
+					AlignmentH::Centre, false, FontSize::Small);
+			y += height + 1;
+		}
+	}
+}
+
 /* This is run in the main thread */
 static void ViewportDoDrawPhase3(Viewport *vp)
 {
@@ -4869,6 +5010,7 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 	{
 		DrawPixelInfo boundary_dpi = _vdd->MakeDPIForText();
 		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundTunnels(vp, boundary_dpi);
+		if (_underground_rail_view && !_elevated_rail_mode && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundOtherLevels(vp, boundary_dpi);
 		DrawExternalCityBoundaries(vp, &boundary_dpi);
 	}
 
