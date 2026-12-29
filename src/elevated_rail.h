@@ -38,6 +38,14 @@ void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner);
 
 void DrawElevatedRail(const TileInfo *ti);
 
-DiagDirection ChooseElevatedRampDirection(TileIndex tile, const std::function<bool(DiagDirection, int)> &reaches);
+struct Window;
+bool IsRampToolUsable(TileIndex tile);
+int GetRampToolUpperLevel();
+bool ShowRampToolError(TileIndex tile, int upper);
+/** Whether something at the given level on the neighbouring tile in this direction connects to a ramp. */
+using RampConnectionProc = std::function<bool(DiagDirection, int)>;
+void ShowRampToolPreview(Window *w, int upper, DiagDirection uphill, const RampConnectionProc &reaches);
+void FollowUndergroundRamp(TileIndex tile, int upper, DiagDirection uphill, const RampConnectionProc &reaches);
+DiagDirection ChooseRampDirection(TileIndex tile, int upper, const RampConnectionProc &reaches);
 
 #endif /* ELEVATED_RAIL_H */

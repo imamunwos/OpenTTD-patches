@@ -1761,8 +1761,7 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 			changes.emplace_back(t, updated, added_track, z, dir, is_aerial_bridge);
 			if (!is_aerial_bridge) {
 				if (!remove && it == _buried_tracks.end()) new_tiles++;
-				if (remove && updated == 0 && it != _buried_tracks.end() &&
-						(it->second.uphill == DiagDirection::Invalid || (it->second.level == z && it->second.uphill == dir))) removed_tiles++;
+				if (remove && updated == 0) removed_tiles++;
 			}
 		}
 		if (t == end) break;
@@ -1788,12 +1787,12 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 			auto it = is_aerial_bridge ? _buried_tracks.find({z, t}) : FindBuriedTile(z, t);
 			if (it == _buried_tracks.end()) {
 				_buried_tracks[{z, t}] = {t, static_cast<int16_t>(z), label, bits, static_cast<uint8_t>(_current_company.base()), uphill};
-			} else if (bits == 0 && (is_aerial_bridge || it->second.uphill == DiagDirection::Invalid || (it->second.level == z && it->second.uphill == uphill))) {
+			} else if (bits == 0) {
+				/* A ramp with its own slope goes together with its track; the ramp tool builds it again. */
 				_buried_tracks.erase(it);
 			} else {
 				it->second.bits = bits;
-				if (bits == 0) it->second.portal_mouth = false;
-				else it->second.label = label;
+				it->second.label = label;
 			}
 			if (!remove && HasBit(bits, added_track)) {
 				SetBlueprintUndoGroupLevel(level);

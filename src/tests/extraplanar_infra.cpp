@@ -41,6 +41,7 @@
 #include "../town_kdtree.h"
 #include "../train.h"
 #include "../tunnelbridge_cmd.h"
+#include "../terraform_cmd.h"
 #include "../underground_rail.h"
 #include "../underground_road.h"
 #include "../vehicle_func.h"
@@ -1110,4 +1111,81 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "ElevatedRail - depots, conversion and cle
 	CHECK(GetExtraplanarRailPieceExact(2, TileXY(15, 10)) == nullptr);
 	CHECK(GetExtraplanarRailPieceExact(5, TileXY(15, 10)) != nullptr);
 	CHECK(FindElevatedRailCell(5, TileXY(15, 10)) != nullptr);
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Underground ramps - rail joins two levels under a flat floor", "[underground-ramp]")
+{
+	SetFlatMapHeight(4);
+	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	const auto lay = [](uint from, uint to, int16_t level) {
+		return CmdBuriedTrack(DoCommandFlag::Execute, TileXY(to, 10), TileXY(from, 10), RAILTYPE_RAIL, TRACK_X, level, false);
+	};
+	const auto ramp = [](uint x, int16_t level, DiagDirection uphill = DiagDirection::SW, DoCommandFlags flags = DoCommandFlag::Execute) {
+		return CmdElevatedRamp(flags, TileXY(x, 10), RAILTYPE_RAIL, level, uphill);
+	};
+	/* Two ramps in a row, also below sea level. */
+	REQUIRE(lay(10, 14, -2).Succeeded());
+	REQUIRE(ramp(15, -1).Succeeded());
+	REQUIRE(ramp(16, 0).Succeeded());
+	REQUIRE(lay(17, 20, 0).Succeeded());
+	CHECK_FALSE(IsElevatedRailAbove(TileXY(15, 10)));
+	CHECK(_underground_corners.empty());
+	CHECK(FindBuriedTile(-1, TileXY(15, 10))->second.level == -2);
+	CHECK(FindBuriedTile(-1, TileXY(15, 10))->second.uphill == DiagDirection::SW);
+
+	/* A ramp needs cover, a permitted depth and two free levels. */
+	CHECK(ramp(30, 4).GetErrorMessage() == STR_ERROR_UNDERGROUND_COVER);
+	CHECK(ramp(30, 3, DiagDirection::SW, {}).Succeeded());
+	CHECK(ramp(30, -15, DiagDirection::SW, {}).Succeeded());
+	CHECK(ramp(30, -16).Failed());
+	CHECK(ramp(12, -1).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	CHECK(ramp(12, -2).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	CHECK(ramp(12, 1, DiagDirection::SW, {}).Succeeded());
+	REQUIRE(Lay(TileXY(25, 10), TileXY(25, 10), ROAD_X, 1).Succeeded());
+	CHECK(ramp(25, 1).GetErrorMessage() == STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+	CHECK(ramp(25, 2).GetErrorMessage() == STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+
+	/* Nothing else fits on either end, and the floor next to it cannot be reshaped. */
+	for (int16_t level : {-2, -1}) {
+		CHECK(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(15, 10), TileXY(15, 10), RAILTYPE_RAIL, TRACK_Y, level, false).Failed());
+		CHECK(Lay(TileXY(15, 10), TileXY(15, 10), ROAD_Y, level).Failed());
+		CHECK(CmdLevelUnderground(DoCommandFlag::Execute, TileXY(16, 11), TileXY(16, 10), false, LevelMode::Raise, -2).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	}
+
+	/* The ramp goes with its track from either level. */
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(15, 10), TileXY(15, 10), RAILTYPE_RAIL, TRACK_X, -1, true).Succeeded());
+	CHECK(FindBuriedTile(-2, TileXY(15, 10)) == _buried_tracks.end());
+	REQUIRE(ramp(15, -1).Succeeded());
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, TileXY(15, 10), TileXY(15, 10), -2, false).Succeeded());
+	CHECK(FindBuriedTile(-1, TileXY(15, 10)) == _buried_tracks.end());
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, TileXY(16, 10), TileXY(16, 10), 0, false).Succeeded());
+	CHECK(FindBuriedTile(-1, TileXY(16, 10)) == _buried_tracks.end());
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Underground ramps - road joins two levels and follows the shaped floor", "[underground-ramp]")
+{
+	SetFlatMapHeight(4);
+	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	_settings_game.construction.max_tunnel_length = 64;
+	REQUIRE(Lay(TileXY(10, 10), TileXY(14, 10), ROAD_X, 0).Succeeded());
+	REQUIRE(CmdElevatedRoadRamp(DoCommandFlag::Execute, TileXY(15, 10), ROADTYPE_ROAD, 1, DiagDirection::SW).Succeeded());
+	REQUIRE(Lay(TileXY(16, 10), TileXY(20, 10), ROAD_X, 1).Succeeded());
+	const auto ramp = FindBuriedRoadTile(1, TileXY(15, 10));
+	REQUIRE(ramp != _buried_roads.end());
+	CHECK(GetBuriedRoadExitLevel(ramp->second, DiagDirection::SW) == 1);
+	CHECK(GetBuriedRoadExitLevel(ramp->second, DiagDirection::NE) == 0);
+	CHECK(CmdElevatedRoadRamp({}, TileXY(15, 10), ROADTYPE_ROAD, 2, DiagDirection::SW).Failed());
+	CHECK(CmdLevelUnderground(DoCommandFlag::Execute, TileXY(16, 11), TileXY(16, 10), false, LevelMode::Raise, 0).GetErrorMessage() == STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+	RebuildBuriedRoadFacilities();
+	CHECK(FindBuriedRoadTile(1, TileXY(15, 10))->second.uphill == DiagDirection::SW);
+	REQUIRE(CmdConvertRoadAtLevel(DoCommandFlag::Execute, TileXY(15, 10), TileXY(15, 10), other_road, false, 1, false).Succeeded());
+	CHECK(FindBuriedRoadTile(0, TileXY(15, 10))->second.roadtype == other_road);
+	REQUIRE(Lay(TileXY(15, 10), TileXY(15, 10), ROAD_X, 1, true).Succeeded());
+	CHECK(FindBuriedRoadTile(0, TileXY(15, 10)) == _buried_roads.end());
+
+	/* Reshaping the floor carries a complete straight road along. */
+	REQUIRE(Lay(TileXY(30, 10), TileXY(30, 10), ROAD_X, 1).Succeeded());
+	REQUIRE(CmdLevelUnderground(DoCommandFlag::Execute, TileXY(31, 11), TileXY(31, 10), false, LevelMode::Raise, 1).Succeeded());
+	CHECK(FindBuriedRoadTile(1, TileXY(30, 10))->second.uphill == DiagDirection::SW);
+	CHECK(FindBuriedRoadTile(1, TileXY(30, 10))->second.bits == ROAD_X.base());
 }

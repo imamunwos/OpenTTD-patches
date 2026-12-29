@@ -2229,7 +2229,11 @@ static bool IsRoadVehicleVisibleInCut(const Vehicle *v)
 {
 	if (!_underground_rail_view || v->type != VehicleType::Road) return false;
 	const int16_t level = RoadVehicle::From(v)->buried_level;
-	return level == _rail_slice_level && IsRoadVehicleBelowGround(RoadVehicle::From(v));
+	if (!IsRoadVehicleBelowGround(RoadVehicle::From(v))) return false;
+	if (level == _rail_slice_level) return true;
+	/* A ramp is drawn on both of its levels, and so is the traffic on it. */
+	const auto ramp = FindBuriedRoadTile(GetUndergroundGround(_rail_slice_level, v->tile).second, v->tile);
+	return ramp != _buried_roads.end() && ramp->second.uphill != DiagDirection::Invalid && ramp == FindBuriedRoadTile(level, v->tile);
 }
 
 static bool IsTrainVisibleInCut(const Vehicle *v)

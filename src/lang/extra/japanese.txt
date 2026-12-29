@@ -202,6 +202,13 @@ STR_ERROR_ELEVATED_RAIL_TOO_LOW :高架の高さが足りません
 STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :高架が邪魔です
 STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}ここにスロープを建設できません...
 STR_ELEVATED_RAIL_MIXED_TRACK :高架の線路や道路は、選んだ高さより低い土地の上にだけ敷けます
+STR_UNDERGROUND_MODE :地下・高架の建設
+STR_LAYER_RAMP_TOOLTIP :{BLACK}選んだ高さから1段下へつながるスロープを建設します。Ctrl+クリックで1段上へつながるスロープになります。隣の線路や道路に続く向きになり、隣に何もなければカーソルに近い辺に向かって上がります。地下では、建設すると表示もスロープの先の高さに移ります。選んだ高さにある地表の斜面では、地下への出入口を建設します。Shiftを押しながら決定すると費用の見積が出ます
+STR_UNDERGROUND_GRADE_PREVIEW :{BLACK}スロープ: {NUM} m → {NUM} m
+STR_RAIL_SLICE_HELP :{BLACK}矢印で高さを50 mずつ変えます。高さをクリックすると数値で入力できます。選んでいる建設ツールはそのまま使えます。線路や道路を上下の段へつなぐには、トンネルのボタンでスロープを建設します。
+STR_ERROR_UNDERGROUND_COVER :地表に突き抜けてしまいます
+STR_ERROR_UNDERGROUND_NO_CROSSING :地下では線路と道路は交差できません
+STR_ERROR_UNDERGROUND_NO_CLEARANCE :上の段の床が掘り下げられていて、高さが足りません
 STR_ELEVATED_RAIL_TOOLTIP :{BLACK}高架の建設を切り替えます。線路や道路は選んだ高さの柱の上に敷かれ、トンネルのボタンでその高さまで上がるスロープを建設します。
 
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING2}

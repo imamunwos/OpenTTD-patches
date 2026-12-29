@@ -2362,17 +2362,8 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 			for (Track tr = TRACK_BEGIN; tr < TRACK_END; ++tr) RemoveBuriedSignalProgram(piece, tr);
 			if (piece.depot != UINT16_MAX) DestroyBuriedDepotIdentity(DepotID{piece.depot});
 			else if (piece.facility != UINT16_MAX) RemoveBuriedFacility(flags, BaseStation::Get(StationID{piece.facility}), piece.level, {{piece.tile, GetBuriedPlatformTrackBits(piece)}}, true);
-			const auto [slope, height] = GetUndergroundGround(level, piece.tile);
-			if (elevated || piece.uphill == DiagDirection::Invalid || (piece.level == height && piece.uphill == GetInclinedSlopeDirection(slope))) {
-				_buried_tracks.erase(it);
-				if (elevated) RemoveElevatedRailCell(key.first, key.second);
-			} else {
-				/* Preserve legacy grades whose shape is stored separately from the cut. */
-				piece.bits = 0;
-				piece.signals = piece.one_way = piece.semaphore = 0;
-				std::ranges::fill(piece.signal_styles, 0);
-				piece.portal_mouth = false;
-			}
+			_buried_tracks.erase(it);
+			if (elevated) RemoveElevatedRailCell(key.first, key.second);
 			MarkTileDirtyByTile(key.second);
 		}
 		for (const auto &[road_level, t] : roads) ClearBuriedRoadAt(flags, t, road_level);

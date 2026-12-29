@@ -9,6 +9,7 @@
 #include "base_station_base.h"
 #include "bridge_map.h"
 #include "command_func.h"
+#include "blueprint.h"
 #include "company_base.h"
 #include "company_func.h"
 #include "depot_map.h"
@@ -292,15 +293,45 @@ static CommandCost PrepareElevatedRampSite(DoCommandFlags flags, TileIndex tile,
 	return cost;
 }
 
+/** Whether a ramp with its upper end at this elevation lies below the surface of the tile. */
+static bool IsUndergroundRampSite(TileIndex tile, int level)
+{
+	return int(GetTileZ(tile)) >= level;
+}
+
+/**
+ * Check the site of an underground ramp rising by one level.
+ * The ramp carries its own slope, so the floor shared with the neighbouring tiles stays flat.
+ * @param tile Tile of the ramp.
+ * @param level Elevation of the upper end.
+ * @return Cost of the excavation, or an error.
+ */
+static CommandCost CheckUndergroundRampSite(TileIndex tile, int level)
+{
+	if (int(GetTileZ(tile)) <= level) return CommandCost(STR_ERROR_UNDERGROUND_COVER);
+	if (GetUndergroundGround(level + 1, tile).second <= level) return CommandCost(STR_ERROR_UNDERGROUND_NO_CLEARANCE);
+	for (int z : {level - 1, level}) {
+		if (GetUndergroundGround(z, tile) != std::pair{SLOPE_FLAT, z}) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+		if (const auto rail = FindBuriedTile(z, tile); rail != _buried_tracks.end()) {
+			/* Older saves kept a trackless grade after demolishing its rail. */
+			if (rail->second.bits != 0) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+			if (auto owner = CheckOwnership(static_cast<Owner>(rail->second.owner)); owner.Failed()) return owner;
+		}
+		if (FindBuriedRoadTile(z, tile) != _buried_roads.end()) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+		if (IsTunnelInWay(tile, z, ITIWF_IGNORE_BURIED_TRACK | ITIWF_IGNORE_BURIED_ROAD)) return CommandCost(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY);
+	}
+	return CommandCost(ExpensesType::Construction, TunnelExcavationCost(1));
+}
+
 /** Whether a ramp may be built with these basic parameters. */
 static bool IsValidElevatedRamp(TileIndex tile, int level, DiagDirection uphill)
 {
 	return Company::IsValidID(_current_company) && IsValidTile(tile) && IsValidDiagDirection(uphill) &&
-			level >= 1 && level <= std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
+			level > -16 && level <= std::min<int>(_settings_game.construction.map_height_limit + 1, MAX_TILE_HEIGHT);
 }
 
 /**
- * Build a railway ramp rising by one level, either from the ground or between two decks.
+ * Build a railway ramp rising by one level: from the ground, between two decks, or between two levels underground.
  * @param flags Command flags.
  * @param tile Tile of the ramp.
  * @param type Rail type.
@@ -312,8 +343,9 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 	const RailType rt = static_cast<RailType>(type);
 	if (!ValParamRailType(rt) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
 
-	bool on_ground;
-	CommandCost cost = PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
+	const bool underground = IsUndergroundRampSite(tile, level);
+	bool on_ground = false;
+	CommandCost cost = underground ? CheckUndergroundRampSite(tile, level) : PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
 	if (cost.Failed()) return cost;
 	cost.AddCost(RailBuildCost(rt));
 
@@ -325,8 +357,17 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 			AddElevatedRailCell(level, tile, ExtraplanarInfraKind::BridgeHeadRamp, _current_company, uphill);
 			_buried_tracks[{level, tile}] = {tile, level, label, bits, static_cast<uint8_t>(_current_company.base())};
 		} else {
-			AddElevatedRailCell(level - 1, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
+			if (underground) {
+				if (const auto old = FindBuriedTile(level - 1, tile); old != _buried_tracks.end()) _buried_tracks.erase(old);
+				if (const auto old = FindBuriedTile(level, tile); old != _buried_tracks.end()) _buried_tracks.erase(old);
+			} else {
+				AddElevatedRailCell(level - 1, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
+			}
 			_buried_tracks[{level - 1, tile}] = {tile, static_cast<int16_t>(level - 1), label, bits, static_cast<uint8_t>(_current_company.base()), uphill};
+			if (underground) {
+				SetBlueprintUndoGroupLevel(level);
+				RecordBlueprintUndoRailTrack(tile, DiagDirToDiagTrack(uphill), rt);
+			}
 		}
 		NotifyBuriedTrackLayoutChange();
 		MarkAllViewportMapLandscapesDirty();
@@ -336,7 +377,7 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 }
 
 /**
- * Build a road ramp rising by one level, either from the ground or between two decks.
+ * Build a road ramp rising by one level: from the ground, between two decks, or between two levels underground.
  * @param flags Command flags.
  * @param tile Tile of the ramp.
  * @param type Road type.
@@ -347,8 +388,9 @@ CommandCost CmdElevatedRoadRamp(DoCommandFlags flags, TileIndex tile, RoadType t
 {
 	if (!ValParamRoadType(type) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
 
-	bool on_ground;
-	CommandCost cost = PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
+	const bool underground = IsUndergroundRampSite(tile, level);
+	bool on_ground = false;
+	CommandCost cost = underground ? CheckUndergroundRampSite(tile, level) : PrepareElevatedRampSite(flags, tile, level, uphill, on_ground);
 	if (cost.Failed()) return cost;
 	cost.AddCost(RoadBuildCost(type) * 2);
 
@@ -360,9 +402,13 @@ CommandCost CmdElevatedRoadRamp(DoCommandFlags flags, TileIndex tile, RoadType t
 			_unfinished_road_portals.emplace(tile, static_cast<uint8_t>(type));
 		} else {
 			const int16_t low = level - 1;
-			AddElevatedRailCell(low, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
+			if (!underground) AddElevatedRailCell(low, tile, ExtraplanarInfraKind::ViaductRamp, _current_company, uphill);
 			_buried_roads.emplace(std::make_pair(low, tile), BuriedRoad{tile, low, AxisToRoadBits(DiagDirToAxis(uphill)).base(),
 					static_cast<uint8_t>(_current_company.base()), static_cast<uint8_t>(type), uphill});
+			if (underground) {
+				SetBlueprintUndoGroupLevel(level);
+				RecordBlueprintUndoBuriedRoad(tile, level, type, AxisToRoadBits(DiagDirToAxis(uphill)), DRD_NONE, DRD_NONE);
+			}
 		}
 		NotifyBuriedRoadLayoutChange();
 		MarkTileDirtyByTile(tile, VMDF_NONE, level - int(GetTileZ(tile)));

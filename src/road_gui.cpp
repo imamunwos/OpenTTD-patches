@@ -512,16 +512,20 @@ static bool RoadToolbar_CtrlChanged(Window *w)
 	return false;
 }
 
-/**
- * Choose the direction in which a new elevated road ramp rises.
- * The ramp follows the terrain or adjoining road; in open space it rises towards the edge nearest to the cursor.
- */
-static DiagDirection GetElevatedRoadRampDirection(TileIndex tile)
+/** Find road beside a ramp to which it connects. */
+static RampConnectionProc GetRoadRampConnections(TileIndex tile, int upper)
 {
-	return ChooseElevatedRampDirection(tile, [&](DiagDirection dir, int level) {
+	return [tile, upper](DiagDirection dir, int level) {
 		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
 		if (!IsValidTile(next)) return false;
 		const RoadBits towards = DiagDirToRoadBits(ReverseDiagDir(dir));
+		if (int(GetTileZ(tile)) > upper) {
+			if (_unfinished_road_portals.contains(next) && GetRoadPortalLevel(next) == level && GetRoadPortalDirection(next) == ReverseDiagDir(dir)) return true;
+			const auto road = FindBuriedRoadTile(level, next);
+			if (road == _buried_roads.end() || GetBuriedRoadExitLevel(road->second, ReverseDiagDir(dir)) != level) return false;
+			const RoadBits bits = static_cast<RoadBits>(road->second.bits);
+			return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
+		}
 		if (const auto *cell = FindElevatedRailCell(level, next); cell != nullptr) {
 			const auto road = _buried_roads.find({cell->level, next});
 			if (road == _buried_roads.end()) return false;
@@ -532,7 +536,7 @@ static DiagDirection GetElevatedRoadRampDirection(TileIndex tile)
 		if (!IsNormalRoadTile(next) || int(GetTileMaxZ(next)) != level) return false;
 		const RoadBits bits = GetRoadBits(next, GetRoadTramType(_cur_roadtype));
 		return bits.Any(towards) || (bits.Any(DiagDirToRoadBits(dir)) && CountBits(bits) == 1);
-	});
+	};
 }
 
 /** Road toolbar window handler. */
@@ -863,6 +867,13 @@ struct BuildRoadToolbarWindow : Window {
 		return Window::OnHotkey(hotkey);
 	}
 
+	bool OnTooltip([[maybe_unused]] Point pt, WidgetID widget, TooltipCloseCondition close_cond) override
+	{
+		if (widget != WID_ROT_BUILD_TUNNEL || !_underground_rail_view) return false;
+		GuiShowTooltips(this, GetEncodedString(STR_LAYER_RAMP_TOOLTIP), close_cond);
+		return true;
+	}
+
 	/** Same rule as rail: the native tunnel is opt-in, Ctrl always builds a real portal. */
 	bool UseLegacyTunnelPlacement() const
 	{
@@ -965,9 +976,13 @@ struct BuildRoadToolbarWindow : Window {
 				break;
 
 			case WID_ROT_BUILD_TUNNEL:
-				if (_elevated_rail_mode) {
-					Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
-							tile, _cur_roadtype, int16_t(_rail_slice_level), GetElevatedRoadRampDirection(tile));
+				if (IsRampToolUsable(tile)) {
+					const int upper = GetRampToolUpperLevel();
+					if (ShowRampToolError(tile, upper)) break;
+					const auto connections = GetRoadRampConnections(tile, upper);
+					const DiagDirection uphill = ChooseRampDirection(tile, upper, connections);
+					if (Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
+							tile, _cur_roadtype, int16_t(upper), uphill)) FollowUndergroundRamp(tile, upper, uphill, connections);
 				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRoadTunnel,
 							tile, TransportType::Road, _cur_roadtype);
@@ -1226,14 +1241,21 @@ struct BuildRoadToolbarWindow : Window {
 			Command<Commands::BuildTunnel>::Do(DoCommandFlag::Auto, tile, TransportType::Road, _cur_roadtype);
 			VpSetPresizeRange(tile, _build_tunnel_endtile == INVALID_TILE ? tile : _build_tunnel_endtile);
 		} else {
-			const bool valid = _elevated_rail_mode ?
-					Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(_rail_slice_level), GetElevatedRoadRampDirection(tile)).Succeeded() :
+			const bool ramp = IsValidTile(tile) && IsRampToolUsable(tile);
+			const int upper = GetRampToolUpperLevel();
+			const bool valid = ramp ?
+					!(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
+					Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(upper), ChooseRampDirection(tile, upper, GetRoadRampConnections(tile, upper))).Succeeded() :
 					Command<Commands::RoadUndergroundPortal>::Do(DoCommandFlag::Auto, tile, static_cast<uint8_t>(_cur_roadtype),
 					static_cast<int16_t>(_underground_rail_view ? _rail_slice_level : INT16_MIN)).Succeeded();
 			/* A hover preview belongs to the placement tool, not to an error window. */
 			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
 			if (_thd.square_palette != palette) SetSelectionPalette(palette);
 			VpSetPresizeRange(tile, tile);
+			if (ramp) {
+				const auto connections = GetRoadRampConnections(tile, upper);
+				ShowRampToolPreview(this, upper, ChooseRampDirection(tile, upper, connections), connections);
+			}
 		}
 	}
 
