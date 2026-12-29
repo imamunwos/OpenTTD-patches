@@ -1874,14 +1874,16 @@ static TileHighlightType GetTileHighlightType(TileIndex t)
 	 * which tiles a station already occupies. Waypoints are not stations. */
 	if (_underground_rail_view) {
 		/* Only frame stations on the slice and its immediate neighbours: a station
-		 * several levels away is not what the player is working on. */
+		 * several levels away is not what the player is working on. With the other
+		 * levels switched off, the neighbours are left out as well. */
+		const int reach = _underground_other_levels == OtherLevelsView::Hidden ? 0 : 1;
 		if (IsTileType(t, TileType::Station) && Station::IsValidID(GetStationIndex(t))) {
 			const int level = int(GetTileZ(t));
-			if (level >= _rail_slice_level - 1 && level <= _rail_slice_level + 1) return TileHighlightType::LightBlue;
+			if (std::abs(level - _rail_slice_level) <= reach) return TileHighlightType::LightBlue;
 		}
 		/* Buried platforms sit on rail tiles rather than station tiles, and a
 		 * ramp belongs to both the level it is stored on and the one above. */
-		for (int level : {_rail_slice_level - 1, _rail_slice_level, _rail_slice_level + 1}) {
+		for (int level = _rail_slice_level - reach; level <= _rail_slice_level + reach; ++level) {
 			const auto buried = _buried_tracks.find({level, t});
 			if (buried != _buried_tracks.end() && buried->second.facility != UINT16_MAX &&
 					Station::IsValidID(StationID{buried->second.facility})) return TileHighlightType::LightBlue;
