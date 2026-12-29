@@ -50,6 +50,7 @@
 #include "underground_road.h"
 #include "underground_road_cmd.h"
 #include "elevated_rail.h"
+#include "scope.h"
 #include "underground_rail.h"
 #include "newgrf_station.h"
 #include "core/backup_type.hpp"
@@ -616,7 +617,6 @@ struct BuildRoadToolbarWindow : Window {
 		else this->SetWidgetDisabledState(WID_ROT_BUILD_BRIDGE, false);
 		this->SetWidgetDisabledState(WID_ROT_BUILD_TUNNEL, _elevated_rail_mode || GetRoadTypeInfo(this->roadtype)->extra_flags.Test(RoadTypeExtraFlag::NoTunnels));
 		/* Without a selected elevation, a ramp can only lead down from the surface. */
-		this->SetWidgetDisabledState(WID_ROT_RAMP_UP, !_underground_rail_view);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildBusStation, TransportType::Road);
 			CloseWindowById(WindowClass::BuildTruckStation, TransportType::Road);
@@ -792,7 +792,6 @@ struct BuildRoadToolbarWindow : Window {
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
-		if (!_underground_rail_view && widget == WID_ROT_RAMP_UP) return;
 		bool started = false;
 		_remove_button_clicked = false;
 		_one_way_button_clicked = false;
@@ -939,12 +938,7 @@ struct BuildRoadToolbarWindow : Window {
 		_remove_button_clicked = this->IsWidgetLowered(WID_ROT_REMOVE);
 		_one_way_button_clicked = RoadTypeIsRoad(this->roadtype) ? this->IsWidgetLowered(WID_ROT_ONE_WAY) : false;
 		WidgetID action = this->last_started_action;
-		switch (action) {
-			case WID_ROT_ROAD_X: case WID_ROT_ROAD_Y: case WID_ROT_AUTOROAD:
-			case WID_ROT_DEPOT: case WID_ROT_BUS_STATION: case WID_ROT_TRUCK_STATION:
-				if (SwitchViewToOpenCut(tile)) return;
-				break;
-		}
+		tile = this->AutoHeight(tile);
 		if (IsViewAxisSwapped()) {
 			/* The icons show the direction on the screen. */
 			if (action == WID_ROT_ROAD_X) {
@@ -1006,6 +1000,7 @@ struct BuildRoadToolbarWindow : Window {
 			case WID_ROT_RAMP_DOWN:
 			case WID_ROT_RAMP_UP: {
 				const bool up = this->last_started_action == WID_ROT_RAMP_UP;
+				const auto auto_height = scope_guard([]() { EndAutoHeight(); });
 				if (ShowRampToolError(tile, up)) break;
 				const int upper = GetRampToolUpperLevel(tile, up);
 				const auto connections = GetRoadRampConnections(tile);
@@ -1035,8 +1030,35 @@ struct BuildRoadToolbarWindow : Window {
 		}
 	}
 
+	/**
+	 * Road and demolition on elevated road work from the surface view as well.
+	 * @param tile Tile picked for the tool.
+	 * @return The tile to work on.
+	 */
+	TileIndex AutoHeight(TileIndex tile)
+	{
+		switch (this->last_started_action) {
+			case WID_ROT_ROAD_X: case WID_ROT_ROAD_Y: case WID_ROT_AUTOROAD:
+				return BeginAutoHeight(tile, false, true, !_remove_button_clicked);
+			case WID_ROT_DEMOLISH:
+				return BeginAutoHeight(tile, true, true, false);
+			case WID_ROT_RAMP_DOWN: case WID_ROT_RAMP_UP:
+				return BeginAutoRamp(tile, false, this->last_started_action == WID_ROT_RAMP_UP);
+			default:
+				return tile;
+		}
+	}
+
+	void OnPlaceHover() override
+	{
+		/* A ramp tool has no tile to work on while the cursor is off the map. */
+		if (GetTileBelowCursor().x == -1) EndAutoHeight();
+		else this->AutoHeight(INVALID_TILE);
+	}
+
 	void OnPlaceObjectAbort() override
 	{
+		EndAutoHeight();
 		if (_game_mode != GameMode::Editor && (this->IsWidgetLowered(WID_ROT_BUS_STATION) || this->IsWidgetLowered(WID_ROT_TRUCK_STATION))) SetViewportCatchmentStation(nullptr, true);
 		if (_game_mode != GameMode::Editor && this->IsWidgetLowered(WID_ROT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
 
@@ -1104,6 +1126,7 @@ struct BuildRoadToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
+		const auto auto_height = scope_guard([]() { EndAutoHeight(); });
 		if (pt.x != -1) {
 			switch (select_proc) {
 				default: NOT_REACHED();
@@ -1120,6 +1143,26 @@ struct BuildRoadToolbarWindow : Window {
 				case DDSP_PLACE_ROAD_X_DIR:
 				case DDSP_PLACE_ROAD_Y_DIR:
 				case DDSP_PLACE_AUTOROAD: {
+					/* Road dragged over dug tiles from the surface goes on their floor. */
+					if (!_underground_rail_view) {
+						std::vector<TileIndex> tiles;
+						for (const TileIndex tile : TileArea(start_tile, end_tile)) tiles.push_back(tile);
+						int floor = 0;
+						const OpenCutDrag cut = ClassifyOpenCutDrag(tiles, floor);
+						if (cut == OpenCutDrag::Mixed) {
+							ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_ROAD_HERE), GetEncodedString(STR_ERROR_OPEN_CUT_NEEDS_RAMP), WarningLevel::Error);
+							break;
+						}
+						if (cut == OpenCutDrag::Floor) {
+							const bool start_half = _place_road_dir == Axis::Y ? _place_road_start_half_y : _place_road_start_half_x;
+							const DisallowedRoadDirections one_way = !_remove_button_clicked && _one_way_button_clicked ? DRD_NORTHBOUND : DRD_NONE;
+							Command<Commands::BuildLongBuriedRoad>::Post(STR_ERROR_CAN_T_BUILD_ROAD_HERE,
+									end_tile, start_tile, static_cast<uint8_t>(_cur_roadtype), static_cast<uint8_t>(_place_road_dir),
+									start_half, _place_road_end_half, _remove_button_clicked, static_cast<int16_t>(floor), one_way);
+							break;
+						}
+					}
+
 					/* A drag that ends on a road portal means "connect the surface road to
 					 * the mouth". The mouth keeps its own tile; the road stops in front of it. */
 					if (!_elevated_rail_mode && start_tile != end_tile && _unfinished_road_portals.contains(end_tile) &&
@@ -1275,6 +1318,7 @@ struct BuildRoadToolbarWindow : Window {
 	{
 		const bool up = this->IsWidgetLowered(WID_ROT_RAMP_UP);
 		if (up || this->IsWidgetLowered(WID_ROT_RAMP_DOWN)) {
+			if (IsValidTile(tile)) tile = BeginAutoRamp(tile, false, up);
 			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile, up);
 			bool valid = false;
 			const int upper = IsValidTile(tile) ? GetRampToolUpperLevel(tile, up) : 0;

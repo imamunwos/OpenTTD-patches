@@ -1188,6 +1188,80 @@ static Point GetTileFromScreenXY(int x, int y, int zoom_x, int zoom_y)
 }
 
 /**
+ * Find the elevated railway or road which a tool points at while the surface is shown: a deck seen
+ * under the cursor, or else, to carry on from it, the place next to an open end at the height of its deck.
+ * @param rail Look for railway.
+ * @param road Look for road.
+ * @param extend Also pick the places next to open ends.
+ * @param ground Tile which the cursor picks on the ground.
+ * @return Height of the deck and the tile picked at that height.
+ */
+std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground)
+{
+	if (_elevated_rail_levels.empty()) return std::nullopt;
+	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
+	if (window == nullptr) return std::nullopt;
+	const Viewport *vp = IsPtInWindowViewport(window, _cursor.pos.x, _cursor.pos.y);
+	if (vp == nullptr || vp->zoom >= ZoomLevel::DrawMap) return std::nullopt;
+	const int sx = ScaleByZoom(_cursor.pos.x - vp->left, vp->zoom) + vp->virtual_left;
+	const int sy = ScaleByZoom(_cursor.pos.y - vp->top, vp->zoom) + vp->virtual_top;
+
+	/* What is on the ground under the cursor comes before carrying on from a deck. */
+	if (IsValidTile(ground) && (IsTileType(ground, TileType::Railway) || IsTileType(ground, TileType::Road) ||
+			IsTileType(ground, TileType::Station) || IsTileType(ground, TileType::TunnelBridge))) extend = false;
+
+	std::optional<std::pair<int, TileIndex>> next_to_end;
+	for (int level = int(MAX_TILE_HEIGHT) + 1; level > 0; --level) {
+		const Point p = InverseRemapCoords(sx, sy + level * int(TILE_HEIGHT * ZOOM_BASE));
+		if (!IsInsideMM(p.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(p.y, 0, Map::MaxY() * TILE_SIZE)) continue;
+		const TileIndex tile = TileVirtXY(p.x, p.y);
+		if (level < int(GetTileZ(tile))) continue;
+		if (const auto *cell = FindElevatedRailCell(level, tile); cell != nullptr) {
+			const bool foot = cell->kind == ExtraplanarInfraKind::BridgeHeadRamp;
+			if ((rail && (_buried_tracks.contains({level, tile}) || (foot && _unfinished_portals.contains(tile)))) ||
+					(road && (_buried_roads.contains({level, tile}) || (foot && _unfinished_road_portals.contains(tile))))) {
+				return std::pair{level, tile};
+			}
+			continue;
+		}
+		if (!extend || next_to_end.has_value() || level <= int(GetTileMaxZ(tile))) continue;
+		for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+			const TileIndex from = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+			if (from == INVALID_TILE) continue;
+			const DiagDirection side = ReverseDiagDir(dir);
+			/* A deck at this height, or a ramp whose upper end comes up to it from below. */
+			bool reaches = false;
+			for (int base : {level, level - 1}) {
+				const auto *cell = FindElevatedRailCell(base, from);
+				if (cell == nullptr) continue;
+				if (cell->kind == ExtraplanarInfraKind::BridgeHeadRamp) {
+					/* A ramp from the ground has no track or road before something continues it. */
+					reaches |= cell->level == level && cell->portal_inward == side &&
+							((rail && (_unfinished_portals.contains(from) || _buried_tracks.contains({level, from}))) ||
+							(road && (_unfinished_road_portals.contains(from) || _buried_roads.contains({level, from}))));
+					continue;
+				}
+				if (rail) {
+					if (const auto it = _buried_tracks.find({base, from}); it != _buried_tracks.end()) {
+						reaches |= base == level ? (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE : it->second.uphill == side;
+					}
+				}
+				if (road) {
+					if (const auto it = _buried_roads.find({base, from}); it != _buried_roads.end()) {
+						reaches |= base == level ? static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side)) : it->second.uphill == side;
+					}
+				}
+			}
+			if (reaches) {
+				next_to_end = std::pair{level, tile};
+				break;
+			}
+		}
+	}
+	return next_to_end;
+}
+
+/**
  * Pick a bridge deck at its displayed height, independent of the ground under the cursor.
  * @param transport_type Kind of bridge to pick.
  */
@@ -6884,6 +6958,11 @@ void UpdateTileSelection()
 	HighLightStyle new_drawstyle = HT_NONE;
 	bool new_diagonal = false;
 	TileIndex new_bridge = INVALID_TILE;
+
+	/* The tool may move the view to the height of what is under the cursor. */
+	if ((_thd.place_mode & HT_DRAG_MASK) != HT_NONE && _special_mouse_mode != SpecialMouseMode::Sizing) {
+		if (Window *w = _thd.GetCallbackWnd(); w != nullptr) w->OnPlaceHover();
+	}
 
 	if ((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL) {
 		x1 = _thd.selend.x;

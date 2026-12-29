@@ -460,7 +460,8 @@ static const SpriteID SPR_OPEN_CUT_FLOOR          = SPR_WALLED_ENTRANCE_WALL + 4
 static const SpriteID SPR_OPEN_CUT_WALL           = SPR_OPEN_CUT_FLOOR + 1;    ///< Walls along the NE and NW sides.
 static const SpriteID SPR_OPEN_CUT_MOUTH          = SPR_OPEN_CUT_WALL + 2;     ///< Tunnel openings in those walls.
 static const SpriteID SPR_OPEN_CUT_RIM            = SPR_OPEN_CUT_MOUTH + 2;    ///< Edge at ground level, one for each side.
-static const SpriteID SPR_NEWGRFS_BASE = SPR_OPEN_CUT_RIM + 4;
+static const SpriteID SPR_WALLED_ENTRANCE_OPEN_PIT = SPR_OPEN_CUT_RIM + 4;    ///< Pits without a wall at the lower end, NE and NW.
+static const SpriteID SPR_NEWGRFS_BASE = SPR_WALLED_ENTRANCE_OPEN_PIT + 2;
 
 /* Manager face sprites */
 static const SpriteID SPR_GRADIENT = 874; // background gradient behind manager face

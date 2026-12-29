@@ -4,7 +4,9 @@
 #ifndef ELEVATED_RAIL_H
 #define ELEVATED_RAIL_H
 
+#include <optional>
 #include <set>
+#include <vector>
 #include <climits>
 #include <functional>
 #include "command_func.h"
@@ -35,13 +37,26 @@ Money ElevatedRailCost(TileIndex tile, int level);
 
 DiagDirection GetWalledEntranceDirection(TileIndex tile);
 bool IsWalledEntrance(TileIndex tile);
+bool IsOpenCutJoined(TileIndex tile, DiagDirection side);
 
 /** Flat tiles dug one level down between vertical walls, open to the sky. Their neighbours keep their shape. */
 extern std::set<TileIndex> _open_cuts;
 inline bool IsOpenCut(TileIndex tile) { return !_open_cuts.empty() && _open_cuts.contains(tile); }
 void DrawOpenCut(TileInfo *ti);
 void DrawOpenCutOutline(TileIndex tile);
-bool SwitchViewToOpenCut(TileIndex tile);
+/** How a drag from the surface view relates to the floors of dug tiles. */
+enum class OpenCutDrag : uint8_t {
+	None,  ///< No dug tile is touched.
+	Floor, ///< Only dug tiles and entrances of one depth: the drag lays on their floor.
+	Mixed, ///< Dug tiles and ground of another height, which cannot be joined directly.
+};
+OpenCutDrag ClassifyOpenCutDrag(const std::vector<TileIndex> &tiles, int &level);
+
+std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground);
+TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground = false);
+TileIndex BeginAutoRamp(TileIndex tile, bool rail, bool up);
+bool IsAutoHeightActive();
+void EndAutoHeight();
 bool IsVehicleBelowEntranceRoof(const struct Vehicle *v);
 void DrawWalledEntrance(TileInfo *ti);
 bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill);

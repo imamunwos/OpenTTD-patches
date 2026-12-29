@@ -124,6 +124,34 @@ bool IsWalledEntrance(TileIndex tile)
 	return GetWalledEntranceDirection(tile) != DiagDirection::Invalid;
 }
 
+/**
+ * Whether the floor level below a flat tile carries on without a wall across one of its sides:
+ * the neighbour is a dug tile, or an entrance which descends towards this tile.
+ */
+bool IsOpenCutJoined(TileIndex tile, DiagDirection side)
+{
+	const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
+	if (next == INVALID_TILE || GetTileZ(next) != GetTileZ(tile)) return false;
+	return IsOpenCut(next) || GetWalledEntranceDirection(next) == ReverseDiagDir(side);
+}
+
+/**
+ * Decide whether dragging track or road over some tiles lays it on the floor of dug tiles.
+ * @param tiles Tiles of the drag.
+ * @param[out] level Elevation of the floor, when the result is OpenCutDrag::Floor.
+ */
+OpenCutDrag ClassifyOpenCutDrag(const std::vector<TileIndex> &tiles, int &level)
+{
+	const auto cut = std::ranges::find_if(tiles, [](TileIndex t) { return IsOpenCut(t); });
+	if (cut == tiles.end()) return OpenCutDrag::None;
+	const int ground = GetTileZ(*cut);
+	for (const TileIndex t : tiles) {
+		if ((!IsOpenCut(t) && !IsWalledEntrance(t)) || int(GetTileZ(t)) != ground) return OpenCutDrag::Mixed;
+	}
+	level = ground - 1;
+	return OpenCutDrag::Floor;
+}
+
 /** Whether a vehicle on the ramp of an entrance has passed below its roof, seen from above the ground. */
 bool IsVehicleBelowEntranceRoof(const Vehicle *v)
 {
@@ -131,6 +159,7 @@ bool IsVehicleBelowEntranceRoof(const Vehicle *v)
 	const TileIndex tile = TileVirtXY(v->x_pos, v->y_pos);
 	const DiagDirection dir = GetWalledEntranceDirection(tile);
 	if (dir == DiagDirection::Invalid || (_underground_rail_view && _rail_slice_level < int(GetTileZ(tile)))) return false;
+	if (const TileIndex below = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir)); below != INVALID_TILE && IsOpenCut(below) && GetTileZ(below) == GetTileZ(tile)) return false;
 	if (v->z_pos < (int(GetTileZ(tile)) - 1) * int(TILE_HEIGHT) || v->z_pos > int(GetTileZ(tile)) * int(TILE_HEIGHT)) return false;
 	const int along = (DiagDirToAxis(dir) == Axis::X ? v->x_pos : v->y_pos) & TILE_UNIT_MASK;
 	const int progress = dir == AxisToDiagDir(DiagDirToAxis(dir)) ? along : int(TILE_SIZE) - 1 - along;

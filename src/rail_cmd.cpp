@@ -1513,6 +1513,21 @@ int ClassifyUndergroundRailDrag(TileIndex start, TileIndex end, Track track, int
 	}
 }
 
+/** The tiles which a drag of track passes over, or none when it is not a drag of track. */
+std::vector<TileIndex> GetRailDragTiles(TileIndex start, TileIndex end, Track track)
+{
+	std::vector<TileIndex> tiles;
+	Trackdir td = TrackToTrackdir(track);
+	if (start != end && ValidateAutoDrag(&td, start, end).Failed()) return tiles;
+	for (TileIndex tile = start; IsValidTile(tile); ) {
+		tiles.push_back(tile);
+		if (tile == end) break;
+		tile += ToTileIndexDiff(_trackdelta[td]);
+		if (!IsDiagonalTrackdir(td)) td = GetOtherTrackdir(td);
+	}
+	return tiles;
+}
+
 /** Whether every tile of a drag has room for elevated track, or already carries it, at this level. */
 bool IsElevatedRailDrag(TileIndex start, TileIndex end, Track track, int level)
 {

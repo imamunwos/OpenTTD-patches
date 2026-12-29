@@ -427,6 +427,9 @@ if __name__ == "__main__":
     draws += [lambda scale, r=r: render(cut_wall(r), scale) for r in ("ne", "nw")]
     draws += [lambda scale, r=r: render(cut_mouth(r), scale) for r in ("ne", "nw")]
     draws += [lambda scale, r=r: render(box(*EDGES[r], 0, 0.4, top=COPING), scale) for r in ("ne", "se", "sw", "nw")]
+    # Entrances which run out into a dug tile: without the wall at their lower end.
+    draws += [lambda scale: clipped([f for i, f in enumerate(entrance_pit("ne")) if i != 2], scale)]
+    draws += [lambda scale: clipped([f for i, f in enumerate(entrance_pit("nw")) if i != 1], scale)]
     index = pack("<B", 0) + b"".join(pack("<IBI", 4, 0xFD, i + 1) for i in range(len(draws))) + pack("<I", 0)
     body = b"".join(encode(i + 1, draw, palette, greys) for i, draw in enumerate(draws)) + pack("<I", 0)
     header = b"\x00\x00GRF\x82\r\n\x1a\n" + pack("<I", len(index))

@@ -46,6 +46,7 @@
 #include "underground_rail.h"
 #include "underground_road.h"
 #include "elevated_rail.h"
+#include "scope.h"
 #include "tunnelbridge_cmd.h"
 #include "dropdown_common_type.h"
 #include "dropdown_func.h"
@@ -183,6 +184,79 @@ static CommandContainer<Commands::ClearArea> _demolish_area_command;
 
 static std::optional<CommandContainer<Commands::ClearBuriedArea>> _buried_demolish_command;
 
+static bool _auto_height_active = false; ///< Whether the view was moved to the height of a deck.
+static int _auto_height_level = 0;       ///< Level to return to afterwards.
+static bool _auto_height_elevated = false; ///< Elevated mode to return to afterwards.
+
+/**
+ * A tool is used while the surface is shown. When it points at an elevated railway or road, or at the
+ * place next to its open end, work at that height until the drag ends or the cursor moves off.
+ * @param tile Tile picked for the tool.
+ * @param rail The tool works on railway.
+ * @param road The tool works on road.
+ * @param extend The tool may carry on from the end of a deck.
+ * @param from_ground Without a deck, start an elevated structure from the ground.
+ * @return The tile to work on.
+ */
+TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground)
+{
+	/* A view chosen by the player is left as it is. */
+	if (_underground_rail_view && !_auto_height_active) return tile;
+	Point pt;
+	{
+		AutoRestoreBackup surface(_underground_rail_view, false);
+		pt = GetTileBelowCursor();
+	}
+	const TileIndex ground = pt.x == -1 ? INVALID_TILE : TileVirtXY(pt.x, pt.y);
+	const auto pick = PickElevatedBelowCursor(rail, road, extend, ground);
+	if (!pick.has_value() && !(from_ground && ground != INVALID_TILE)) {
+		if (!_auto_height_active) return tile;
+		EndAutoHeight();
+		return ground != INVALID_TILE ? ground : tile;
+	}
+	if (!_auto_height_active) {
+		_auto_height_active = true;
+		_auto_height_level = _rail_slice_level;
+		_auto_height_elevated = _elevated_rail_mode;
+	}
+	_elevated_rail_mode = true;
+	if (!pick.has_value()) {
+		/* The view stays at the surface. */
+		SetUndergroundRailView(false, _auto_height_level);
+		return ground;
+	}
+	SetUndergroundRailView(true, pick->first);
+	return pick->second;
+}
+
+/**
+ * The ramp tool is used while the surface is shown. At the open end of a deck it works from the height of
+ * that deck, and the up slope tool otherwise starts an elevated ramp from the ground.
+ * @param tile Tile picked for the tool.
+ * @param rail The tool builds railway, otherwise road.
+ * @param up Whether the up slope tool is used.
+ * @return The tile to work on.
+ */
+TileIndex BeginAutoRamp(TileIndex tile, bool rail, bool up)
+{
+	return BeginAutoHeight(tile, rail, !rail, true, up);
+}
+
+/** Whether the height of the tool in use was determined from what is under the cursor. */
+bool IsAutoHeightActive()
+{
+	return _auto_height_active;
+}
+
+/** Return to the surface after working at the height of a deck. */
+void EndAutoHeight()
+{
+	if (!_auto_height_active) return;
+	_auto_height_active = false;
+	_elevated_rail_mode = _auto_height_elevated;
+	SetUndergroundRailView(false, _auto_height_level);
+}
+
 static void DemolishAreaConfirmationCallback(Window *, bool confirmed) {
 	if (confirmed) {
 		if (_buried_demolish_command) DoCommandPContainer(*_buried_demolish_command);
@@ -276,6 +350,24 @@ bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_t
 	switch (proc) {
 		case DDSP_DEMOLISH_AREA: {
 			_buried_demolish_command.reset();
+			/* What lies on the floor of dug tiles is removed without choosing its level first. */
+			if (!_underground_rail_view) {
+				std::vector<TileIndex> tiles;
+				bool laid = false;
+				for (OrthogonalOrDiagonalTileIterator it(start_tile, end_tile, _ctrl_pressed); *it != INVALID_TILE; ++it) {
+					tiles.push_back(*it);
+					if (!IsOpenCut(*it)) continue;
+					const int low = int(GetTileZ(*it)) - 1;
+					if (const auto rail = _buried_tracks.find({low, *it}); rail != _buried_tracks.end() && rail->second.bits != 0) laid = true;
+					if (_buried_roads.contains({low, *it})) laid = true;
+				}
+				int floor = 0;
+				if (laid && ClassifyOpenCutDrag(tiles, floor) == OpenCutDrag::Floor) {
+					_buried_demolish_command.emplace(STR_ERROR_CAN_T_CLEAR_THIS_AREA, end_tile, CmdPayload<Commands::ClearBuriedArea>::Make(start_tile, floor, _ctrl_pressed), CommandCallback::PlaySound_EXPLOSION);
+					DemolishAreaConfirmationCallback(nullptr, true);
+					return true;
+				}
+			}
 			if (_underground_rail_view) {
 				bool buried = false, surface = false, confirm = false;
 				for (OrthogonalOrDiagonalTileIterator it(start_tile, end_tile, _ctrl_pressed); *it != INVALID_TILE; ++it) {
@@ -479,7 +571,7 @@ struct TerraformToolbarWindow : Window {
 				break;
 
 			case WID_TT_DEMOLISH: // Demolish aka dynamite button
-				PlaceProc_DemolishArea(tile);
+				PlaceProc_DemolishArea(this->AutoHeight(tile));
 				break;
 
 			case WID_TT_BUY_LAND: // Buy land button
@@ -525,6 +617,7 @@ struct TerraformToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
+		const auto auto_height = scope_guard([]() { EndAutoHeight(); });
 		if (pt.x != -1 && this->last_user_action == WID_TT_DIG) {
 			Command<Commands::OpenCut>::Post(STR_ERROR_CAN_T_DIG_OPEN_CUT, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, start_tile);
 		} else if (pt.x != -1) {
@@ -544,8 +637,25 @@ struct TerraformToolbarWindow : Window {
 		}
 	}
 
+	/**
+	 * Dynamite works on elevated railway and road from the surface view as well.
+	 * @param tile Tile picked for the tool.
+	 * @return The tile to work on.
+	 */
+	TileIndex AutoHeight(TileIndex tile)
+	{
+		if (this->last_user_action != WID_TT_DEMOLISH) return tile;
+		return BeginAutoHeight(tile, true, true, false);
+	}
+
+	void OnPlaceHover() override
+	{
+		this->AutoHeight(INVALID_TILE);
+	}
+
 	void OnPlaceObjectAbort() override
 	{
+		EndAutoHeight();
 		this->RaiseButtons();
 	}
 

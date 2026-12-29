@@ -1293,4 +1293,14 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Open cuts - single tiles are dug down wit
 	CHECK_FALSE(IsOpenCut(tile));
 	CHECK(IsTileType(tile, TileType::Clear));
 	CHECK(IsOpenCut(next));
+
+	/* From the surface view, a drag over dug tiles and an entrance lays on their floor. */
+	int floor = 0;
+	REQUIRE(CmdElevatedRoadRamp(DoCommandFlag::Execute, TileXY(17, 10), ROADTYPE_ROAD, 4, DiagDirection::SW).Succeeded());
+	CHECK(ClassifyOpenCutDrag({next, TileXY(17, 10)}, floor) == OpenCutDrag::Floor);
+	CHECK(floor == 3);
+	CHECK(ClassifyOpenCutDrag({tile, next}, floor) == OpenCutDrag::Mixed);
+	CHECK(ClassifyOpenCutDrag({tile, TileXY(17, 10)}, floor) == OpenCutDrag::None);
+	CHECK(CmdBuildLongBuriedRoad(DoCommandFlag::Execute, TileXY(17, 10), next, to_underlying(ROADTYPE_ROAD), to_underlying(Axis::X), false, true, false, 3, DRD_NONE).Succeeded());
+	CHECK(FindBuriedRoadTile(3, next) != _buried_roads.end());
 }

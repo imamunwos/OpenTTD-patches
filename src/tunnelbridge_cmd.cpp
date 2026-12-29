@@ -4217,7 +4217,11 @@ void DrawWalledEntrance(TileInfo *ti)
 	const uint index = to_underlying(dir);
 	const auto [slope, z] = std::pair{ti->tileh, ti->z};
 
-	DrawGroundSprite(SPR_WALLED_ENTRANCE_PIT + index, PAL_NONE);
+	/* No roof where the ramp runs out into a dug tile. */
+	const TileIndex below = AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(GetWalledEntranceDirection(ti->tile)));
+	const bool into_cut = below != INVALID_TILE && IsOpenCut(below) && GetTileZ(below) == GetTileZ(ti->tile);
+	const bool open_end = into_cut && (dir == DiagDirection::NE || dir == DiagDirection::NW);
+	DrawGroundSprite(open_end ? SPR_WALLED_ENTRANCE_OPEN_PIT + (dir == DiagDirection::NW ? 1 : 0) : SPR_WALLED_ENTRANCE_PIT + index, PAL_NONE);
 	/* The neighbouring ground in front covers what the ramp shows beyond the edge of the hole. */
 	const int low = z / int(TILE_HEIGHT) - 1;
 	ti->z = z - int(TILE_HEIGHT);
@@ -4229,7 +4233,7 @@ void DrawWalledEntrance(TileInfo *ti)
 	}
 	ti->z = z;
 	ti->tileh = slope;
-	if (dir == DiagDirection::NE || dir == DiagDirection::NW) DrawGroundSprite(SPR_WALLED_ENTRANCE_MOUTH + (dir == DiagDirection::NW ? 1 : 0), PAL_NONE);
+	if (!into_cut && (dir == DiagDirection::NE || dir == DiagDirection::NW)) DrawGroundSprite(SPR_WALLED_ENTRANCE_MOUTH + (dir == DiagDirection::NW ? 1 : 0), PAL_NONE);
 
 	static constexpr uint8_t ROOF = 4, HEIGHT = 2;
 	static constexpr int8_t FAR = TILE_SIZE - 1, FAR_ROOF = TILE_SIZE - ROOF;
@@ -4249,7 +4253,7 @@ void DrawWalledEntrance(TileInfo *ti)
 	for (const DiagDirection side : {along_x ? DiagDirection::NW : DiagDirection::NE, along_x ? DiagDirection::SE : DiagDirection::SW}) {
 		AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_WALL + to_underlying(side), PAL_NONE, *ti, walls[to_underlying(side)]);
 	}
-	AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_COVER + index, PAL_NONE, *ti, roofs[index]);
+	if (!into_cut) AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_COVER + index, PAL_NONE, *ti, roofs[index]);
 }
 
 /**
@@ -4260,7 +4264,7 @@ void DrawOpenCutOutline(TileIndex tile)
 {
 	for (DiagDirection side = DiagDirection::NE; side < DiagDirection::End; side++) {
 		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
-		if (next != INVALID_TILE && IsOpenCut(next) && GetTileZ(next) == GetTileZ(tile)) continue;
+		if (IsOpenCutJoined(tile, side)) continue;
 		DrawGroundSprite(SPR_OPEN_CUT_RIM + to_underlying(ToView(side)), PAL_NONE);
 	}
 }
@@ -4290,7 +4294,7 @@ void DrawOpenCut(TileInfo *ti)
 	for (const DiagDirection side : EnumRange(DiagDirection::End)) {
 		const TileIndex next = AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(side));
 		const DiagDirection seen = ToView(side);
-		open[to_underlying(seen)] = next != INVALID_TILE && IsOpenCut(next) && int(GetTileZ(next)) == low + 1;
+		open[to_underlying(seen)] = IsOpenCutJoined(ti->tile, side);
 		if (open[to_underlying(seen)] || (seen != DiagDirection::NE && seen != DiagDirection::NW)) continue;
 		const uint index = seen == DiagDirection::NW ? 1 : 0;
 		DrawGroundSprite(SPR_OPEN_CUT_WALL + index, PAL_NONE);

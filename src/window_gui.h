@@ -935,6 +935,11 @@ public:
 	 */
 	virtual void OnPlaceObjectAbort() {}
 
+	/**
+	 * The cursor of a tool of this window is over the map, and no drag is in progress.
+	 */
+	virtual void OnPlaceHover() {}
+
 
 	/**
 	 * The user is dragging over the map when the tile highlight mode

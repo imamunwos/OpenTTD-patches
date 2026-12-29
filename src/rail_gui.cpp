@@ -729,6 +729,7 @@ static RailTrackCommandContainer DoRailroadTrackCmd(TileIndex start_tile, TileIn
 }
 
 int ClassifyUndergroundRailDrag(TileIndex start, TileIndex end, Track track, int level);
+std::vector<TileIndex> GetRailDragTiles(TileIndex start, TileIndex end, Track track);
 
 /** Whether this tile has a flat floor below the ground at the selected level, where the tunnel tool has no use but a ramp fits. */
 bool IsUndergroundRampFloor(TileIndex tile)
@@ -751,19 +752,6 @@ bool IsRampToolUsable(TileIndex tile, bool up)
 {
 	if (_elevated_rail_mode || IsUndergroundRampFloor(tile)) return true;
 	return !up && GetTileSlopeZ(tile) == std::pair<Slope, int>{SLOPE_FLAT, GetRampToolLevel(tile)};
-}
-
-/**
- * Track is laid on the floor of a dug tile, one level down. When a tool is used on one while the surface is shown, show that level instead.
- * @param tile Tile the tool was used on.
- * @return Whether the view was switched, so the tool has to be used again.
- */
-bool SwitchViewToOpenCut(TileIndex tile)
-{
-	if (_underground_rail_view || !IsOpenCut(tile)) return false;
-	SetUndergroundRailView(true, int(GetTileZ(tile)) - 1);
-	ShowErrorMessage(GetEncodedString(STR_OPEN_CUT_VIEW_SWITCHED), {}, WarningLevel::Info);
-	return true;
 }
 
 /** Elevation of the upper end of a ramp which leads from the starting level to the one above or below. */
@@ -842,6 +830,8 @@ void FollowRamp(TileIndex tile, bool up, DiagDirection uphill, const RampConnect
 	const int level = GetRampFarLevel(GetRampToolLevel(tile), GetRampToolUpperLevel(tile, up), uphill, reaches);
 	/* The surface is not a deck: what continues there is built with the elevated mode switched off. */
 	if (_elevated_rail_mode && (level <= int(GetTileMaxZ(tile)) || level > int(_settings_game.construction.map_height_limit))) return;
+	/* Where the height follows the cursor, there is no level to carry on at. */
+	if (IsAutoHeightActive()) return;
 	const bool from_surface = !_underground_rail_view;
 	SetUndergroundRailView(true, level);
 	if (from_surface) ShowUndergroundView(true);
@@ -924,6 +914,22 @@ static void HandleAutodirPlacement()
 	Track track = (Track)(_thd.drawstyle & HT_DIR_MASK); // 0..5
 	TileIndex start_tile = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
 	TileIndex end_tile = TileVirtXY(_thd.selend.x, _thd.selend.y);
+
+	/* Track dragged over dug tiles from the surface goes on their floor. */
+	if (!_underground_rail_view) {
+		const TileIndex first = (_thd.drawstyle & HT_RAIL) ? end_tile : start_tile;
+		int floor = 0;
+		const OpenCutDrag cut = ClassifyOpenCutDrag(GetRailDragTiles(first, end_tile, track), floor);
+		if (cut == OpenCutDrag::Mixed) {
+			ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK), GetEncodedString(STR_ERROR_OPEN_CUT_NEEDS_RAMP), WarningLevel::Error);
+			return;
+		}
+		if (cut == OpenCutDrag::Floor) {
+			Command<Commands::BuriedTrack>::Post(_remove_button_clicked ? STR_ERROR_CAN_T_REMOVE_RAILROAD_TRACK : STR_ERROR_CAN_T_BUILD_RAILROAD_TRACK,
+					CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, first, _cur_railtype, track, floor, _remove_button_clicked);
+			return;
+		}
+	}
 
 	if (_underground_rail_view) {
 		if (_thd.drawstyle & HT_RAIL) start_tile = end_tile;
@@ -1129,7 +1135,6 @@ struct BuildRailToolbarWindow : Window {
 		/* These would act on the surface below the selected deck. */
 		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL);
 		/* Without a selected elevation, a ramp can only lead down from the surface. */
-		if (!_underground_rail_view) this->DisableWidget(WID_RAT_RAMP_UP);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -1315,7 +1320,6 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick(Point pt, WidgetID widget, int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
-		if (!_underground_rail_view && widget == WID_RAT_RAMP_UP) return;
 		if (_underground_rail_view && (widget > WID_RAT_DEMOLISH && widget < WID_RAT_BUILD_BRIDGE && widget != WID_RAT_BUILD_DEPOT && widget != WID_RAT_BUILD_SIGNALS && widget != WID_RAT_BUILD_STATION && widget != WID_RAT_BUILD_WAYPOINT)) return;
 
 		_remove_button_clicked = false;
@@ -1441,12 +1445,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
-		switch (this->last_user_action) {
-			case WID_RAT_BUILD_NS: case WID_RAT_BUILD_X: case WID_RAT_BUILD_EW: case WID_RAT_BUILD_Y: case WID_RAT_AUTORAIL:
-			case WID_RAT_BUILD_DEPOT: case WID_RAT_BUILD_STATION:
-				if (SwitchViewToOpenCut(tile)) return;
-				break;
-		}
+		tile = this->AutoHeight(tile);
 		switch (GetWorldTrackWidget(this->last_user_action)) {
 			case WID_RAT_BUILD_NS:
 				VpStartPlaceSizing(tile, VPM_FIX_VERTICAL | VPM_RAILDIRS, DDSP_PLACE_RAIL);
@@ -1507,6 +1506,7 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_RAMP_DOWN:
 			case WID_RAT_RAMP_UP: {
 				const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
+				const auto auto_height = scope_guard([]() { EndAutoHeight(); });
 				if (ShowRampToolError(tile, up)) break;
 				const int upper = GetRampToolUpperLevel(tile, up);
 				const auto connections = GetRailRampConnections(tile);
@@ -1588,6 +1588,7 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
+		const auto auto_height = scope_guard([]() { EndAutoHeight(); });
 		if (pt.x != -1) {
 			switch (select_proc) {
 				default: NOT_REACHED();
@@ -1744,8 +1745,35 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
+	/**
+	 * Track and demolition on elevated railway work from the surface view as well.
+	 * @param tile Tile picked for the tool.
+	 * @return The tile to work on.
+	 */
+	TileIndex AutoHeight(TileIndex tile)
+	{
+		switch (this->last_user_action) {
+			case WID_RAT_BUILD_NS: case WID_RAT_BUILD_X: case WID_RAT_BUILD_EW: case WID_RAT_BUILD_Y: case WID_RAT_AUTORAIL:
+				return BeginAutoHeight(tile, true, false, !this->IsWidgetLowered(WID_RAT_REMOVE));
+			case WID_RAT_DEMOLISH:
+				return BeginAutoHeight(tile, true, true, false);
+			case WID_RAT_RAMP_DOWN: case WID_RAT_RAMP_UP:
+				return BeginAutoRamp(tile, true, this->last_user_action == WID_RAT_RAMP_UP);
+			default:
+				return tile;
+		}
+	}
+
+	void OnPlaceHover() override
+	{
+		/* A ramp tool has no tile to work on while the cursor is off the map. */
+		if (GetTileBelowCursor().x == -1) EndAutoHeight();
+		else this->AutoHeight(INVALID_TILE);
+	}
+
 	void OnPlaceObjectAbort() override
 	{
+		EndAutoHeight();
 		if (this->IsWidgetLowered(WID_RAT_BUILD_STATION)) SetViewportCatchmentStation(nullptr, true);
 		if (this->IsWidgetLowered(WID_RAT_BUILD_WAYPOINT)) SetViewportCatchmentWaypoint(nullptr, true);
 
@@ -1771,6 +1799,7 @@ struct BuildRailToolbarWindow : Window {
 	{
 		const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
 		if (up || this->IsWidgetLowered(WID_RAT_RAMP_DOWN)) {
+			if (IsValidTile(tile)) tile = BeginAutoRamp(tile, true, up);
 			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile, up);
 			bool valid = false;
 			const int upper = IsValidTile(tile) ? GetRampToolUpperLevel(tile, up) : 0;
