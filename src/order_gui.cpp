@@ -3814,6 +3814,38 @@ static Order MakeRailWaypointOrder(StationID id)
 	return order;
 }
 
+/**
+ * Make an order to a rail facility on a layer, underground or elevated.
+ * @param v Vehicle, or \c nullptr for a standalone order list.
+ * @param id Station or waypoint.
+ */
+static Order MakeRailFacilityOrder(const Vehicle *v, StationID id)
+{
+	Order order;
+	if (v != nullptr && !IsInfraUsageAllowed(v->type, v->owner, BaseStation::Get(id)->owner)) return order;
+	if (Waypoint::IsValidID(id)) return MakeRailWaypointOrder(id);
+	order.MakeGoToStation(id);
+	if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
+	/* Match the surface station path: the configured default
+	 * applies to layered stations too, not just NearEnd. */
+	order.SetStopLocation(_settings_client.gui.stop_location);
+	if (_settings_client.gui.new_nonstop || _settings_game.order.nonstop_only) order.SetNonStopType(ONSF_NO_STOP_AT_INTERMEDIATE_STATIONS);
+	return order;
+}
+
+/** Order for a stop which has no station tile of its own on the map. */
+static Order MakeBuriedRoadStopOrder(const Vehicle *v, StationID id)
+{
+	Order order;
+	const Station *st = Station::GetIfValid(id);
+	if (st == nullptr || (v != nullptr && !IsInfraUsageAllowed(v->type, v->owner, st->owner))) return order;
+	order.MakeGoToStation(id);
+	if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
+	if (_settings_client.gui.new_nonstop || _settings_game.order.nonstop_only) order.SetNonStopType(ONSF_NO_STOP_AT_INTERMEDIATE_STATIONS);
+	/* A road vehicle has no choice of stop location; the order default is not valid for it. */
+	order.SetStopLocation(OrderStopLocation::FarEnd);
+	return order;
+}
 
 static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile, bool select_deck = false)
 {
@@ -3828,16 +3860,7 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile, bool select_d
 				return order;
 			}
 			if (it != _buried_tracks.end() && it->second.facility != UINT16_MAX) {
-				const StationID id{it->second.facility};
-				if (!IsInfraUsageAllowed(v->type, v->owner, BaseStation::Get(id)->owner)) return order;
-				if (Waypoint::IsValidID(id)) return MakeRailWaypointOrder(id);
-				order.MakeGoToStation(id);
-				if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
-				/* Match the surface station path: the configured default
-				 * applies to buried stations too, not just NearEnd. */
-				order.SetStopLocation(_settings_client.gui.stop_location);
-				if (_settings_client.gui.new_nonstop || _settings_game.order.nonstop_only) order.SetNonStopType(ONSF_NO_STOP_AT_INTERMEDIATE_STATIONS);
-				return order;
+				return MakeRailFacilityOrder(v, StationID{it->second.facility});
 			}
 			return order;
 		}
@@ -3853,15 +3876,7 @@ static Order GetOrderCmdFromTile(const Vehicle *v, TileIndex tile, bool select_d
 				}
 				return order;
 			}
-			const StationID id = GetBuriedRoadStationAt(tile, ground);
-			if (id == StationID::Invalid()) return order;
-			if (!IsInfraUsageAllowed(v->type, v->owner, Station::Get(id)->owner)) return order;
-			order.MakeGoToStation(id);
-			if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
-			if ((_settings_client.gui.new_nonstop || _settings_game.order.nonstop_only) && v->IsGroundVehicle()) order.SetNonStopType(ONSF_NO_STOP_AT_INTERMEDIATE_STATIONS);
-			/* A road vehicle has no choice of stop location; the order default is not valid for it. */
-			order.SetStopLocation(OrderStopLocation::FarEnd);
-			return order;
+			return MakeBuriedRoadStopOrder(v, GetBuriedRoadStationAt(tile, ground));
 		}
 		return order; // Surface stations at this coordinate are above the cut.
 	}
@@ -4003,13 +4018,7 @@ static Order GetOrderCmdFromTileStandalone(TileIndex tile, bool select_deck = fa
 			return order;
 		}
 		const StationID road_id = GetBuriedRoadStationAt(tile, ground);
-		if (road_id != StationID::Invalid()) {
-			order.MakeGoToStation(road_id);
-			if (_ctrl_pressed) order.SetLoadType(OrderLoadType::FullLoadAny);
-			if (_settings_client.gui.new_nonstop || _settings_game.order.nonstop_only) order.SetNonStopType(ONSF_NO_STOP_AT_INTERMEDIATE_STATIONS);
-			order.SetStopLocation(OrderStopLocation::FarEnd);
-			return order;
-		}
+		if (road_id != StationID::Invalid()) return MakeBuriedRoadStopOrder(nullptr, road_id);
 		return order; // Surface stations at this coordinate are above the cut.
 	}
 
@@ -8124,6 +8133,20 @@ public:
 			return;
 		}
 		if (this->goto_type == OPOS_GOTO) {
+			if (!this->HasVehicle() || this->vehicle->type == VehicleType::Train || this->vehicle->type == VehicleType::Road) {
+				const Vehicle *v = this->HasVehicle() ? this->vehicle : nullptr;
+				if (const Depot *depot = GetElevatedDepotBelowCursor(); depot != nullptr) {
+					Order order;
+					if (v == nullptr || (v->type == GetDepotVehicleType(*depot) && IsInfraUsageAllowed(v->type, v->owner, GetDepotOwner(*depot)))) MakeBuriedDepotOrder(order, *depot);
+					if (!order.IsType(OT_NOTHING) && this->InsertNewOrder(order) && !_settings_client.gui.quick_goto) ResetObjectToPlace();
+					return;
+				}
+				if (const BaseStation *st = GetElevatedFacilityBelowCursor(); st != nullptr) {
+					const Order order = v != nullptr && v->type == VehicleType::Road ? MakeBuriedRoadStopOrder(v, st->index) : MakeRailFacilityOrder(v, st->index);
+					if (!order.IsType(OT_NOTHING) && this->InsertNewOrder(order) && !_settings_client.gui.quick_goto) ResetObjectToPlace();
+					return;
+				}
+			}
 			const TileIndex hit = GetRailBridgeDeckBelowCursor();
 			if (hit != INVALID_TILE && GetBridgeWaypoint(hit) != nullptr) {
 				const Order order = this->HasVehicle() ? GetOrderCmdFromTile(this->vehicle, hit, true) : GetOrderCmdFromTileStandalone(hit, true);
@@ -8180,7 +8203,9 @@ public:
 		} else if (this->goto_type == OPOS_COUPLE_STATION || this->goto_type == OPOS_WAIT_COUPLE_STATION) {
 			const Station *st = nullptr;
 
-			if (_underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level) {
+			if (const BaseStation *deck = GetElevatedFacilityBelowCursor(); deck != nullptr) {
+				if (Station::IsExpected(deck)) st = Station::From(deck);
+			} else if (_underground_rail_view && GetTileMaxZ(tile) > _rail_slice_level) {
 				/* In the cut view the surface tile says nothing about the buried station. */
 				auto it = FindBuriedTile(GetUndergroundGround(_rail_slice_level, tile).second, tile);
 				if (it != _buried_tracks.end() && it->second.facility != UINT16_MAX) {

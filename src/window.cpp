@@ -12,6 +12,7 @@
 #include "gfx_func.h"
 #include "console_func.h"
 #include "console_gui.h"
+#include "elevated_rail.h"
 #include "viewport_func.h"
 #include "progress.h"
 #include "blitter/factory.hpp"
@@ -2250,6 +2251,7 @@ static void HandlePlacePresize()
 	Point pt = GetTileBelowCursor();
 	if (pt.x == -1) {
 		_thd.selend.x = -1;
+		ClearRampToolPreview();
 		return;
 	}
 

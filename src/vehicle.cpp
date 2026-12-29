@@ -8,6 +8,7 @@
 /** @file vehicle.cpp Base implementations of all vehicles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
@@ -58,6 +59,7 @@
 #include "bridge_map.h"
 #include "tunnel_map.h"
 #include "depot_map.h"
+#include "disaster_vehicle.h"
 #include "gamelog.h"
 #include "tracerestrict.h"
 #include "linkgraph/linkgraph.h"
@@ -2183,11 +2185,12 @@ static void DoDrawVehicle(const Vehicle *v, bool inside_cut = false)
 
 	ViewportSortableSpriteSpecialFlags special_flags = (!IsValidDirection(v->direction) || IsDiagonalDirection(v->direction)) ? VSSF_NONE : VSSSF_SORT_SPECIAL | VSSSF_SORT_DIAG_VEH;
 
+	const Point pos = WorldToViewPoint(v->x_pos, v->y_pos);
 	StartSpriteCombine();
 	for (uint i = 0; i < v->sprite_seq.count; ++i) {
 		PaletteID pal2 = v->sprite_seq.seq[i].pal;
 		if (!pal2 || v->vehstatus.Test(VehState::Crashed)) pal2 = pal;
-		AddSortableSpriteToDraw(v->sprite_seq.seq[i].sprite, pal2, v->x_pos, v->y_pos, v->z_pos, v->bounds, shadowed, nullptr, special_flags);
+		AddSortableSpriteToDraw(v->sprite_seq.seq[i].sprite, pal2, pos.x, pos.y, v->z_pos, v->bounds, shadowed, nullptr, special_flags);
 	}
 	EndSpriteCombine();
 }
@@ -2229,7 +2232,11 @@ static bool IsRoadVehicleVisibleInCut(const Vehicle *v)
 {
 	if (!_underground_rail_view || v->type != VehicleType::Road) return false;
 	const int16_t level = RoadVehicle::From(v)->buried_level;
-	return level != INT16_MIN && level == _rail_slice_level;
+	if (!IsRoadVehicleBelowGround(RoadVehicle::From(v))) return false;
+	if (level == _rail_slice_level) return true;
+	/* A ramp is drawn on both of its levels, and so is the traffic on it. */
+	const auto ramp = FindBuriedRoadTile(GetUndergroundGround(_rail_slice_level, v->tile).second, v->tile);
+	return ramp != _buried_roads.end() && ramp->second.uphill != DiagDirection::Invalid && ramp == FindBuriedRoadTile(level, v->tile);
 }
 
 static bool IsTrainVisibleInCut(const Vehicle *v)
@@ -2271,7 +2278,7 @@ void ViewportAddVehiclesIntl(DrawPixelInfo *dpi)
 				const bool inside_cut = IsTrainVisibleInCut(v);
 				const bool road_cut = IsRoadVehicleVisibleInCut(v);
 				/* Like a train on buried rail: a buried road vehicle is only shown at its own cut plane. */
-				const bool road_hidden = v->type == VehicleType::Road && RoadVehicle::From(v)->buried_level != INT16_MIN && !road_cut;
+				const bool road_hidden = v->type == VehicleType::Road && !road_cut && IsRoadVehicleBelowGround(RoadVehicle::From(v));
 				if (road_hidden) { v = v->hash_viewport_next; continue; }
 				if (inside_cut || road_cut || v->IsDrawn()) {
 					if (update_vehicles &&
@@ -2296,7 +2303,7 @@ void ViewportAddVehiclesIntl(DrawPixelInfo *dpi)
 							t <= v->coord.bottom &&
 							r >= v->coord.left &&
 							b >= v->coord.top) {
-						if (inside_cut || road_cut || !_underground_rail_view || v->z_pos <= _rail_slice_level * int(TILE_HEIGHT)) DoDrawVehicle(v, inside_cut || road_cut);
+						if (inside_cut || road_cut || !_underground_rail_view || v->z_pos <= GetElevatedViewCeiling(TileVirtXY(v->x_pos, v->y_pos)) * int(TILE_HEIGHT)) DoDrawVehicle(v, inside_cut || road_cut);
 					}
 				}
 				v = v->hash_viewport_next;
@@ -2415,8 +2422,8 @@ Vehicle *CheckClickOnVehicle(const Viewport *vp, int x, int y)
 
 			while (v != nullptr) {
 				if (!v->vehstatus.Test(VehState::Unclickable) &&
-					((IsRoadVehicleVisibleInCut(v) || v->type != VehicleType::Road || RoadVehicle::From(v)->buried_level == INT16_MIN) &&
-					(IsTrainVisibleInCut(v) || IsRoadVehicleVisibleInCut(v) || (v->IsDrawn() && (!_underground_rail_view || v->z_pos <= _rail_slice_level * int(TILE_HEIGHT))))) &&
+					((IsRoadVehicleVisibleInCut(v) || v->type != VehicleType::Road || !IsRoadVehicleBelowGround(RoadVehicle::From(v))) &&
+					(IsTrainVisibleInCut(v) || IsRoadVehicleVisibleInCut(v) || (v->IsDrawn() && (!_underground_rail_view || v->z_pos <= GetElevatedViewCeiling(TileVirtXY(v->x_pos, v->y_pos)) * int(TILE_HEIGHT))))) &&
 					x >= v->coord.left && x <= v->coord.right &&
 					y >= v->coord.top && y <= v->coord.bottom) {
 
@@ -3329,6 +3336,16 @@ void VehicleEnterDepot(Vehicle *v)
 }
 
 /**
+ * Get the position of the origin of the vehicle's sprites. The sprite bounds are relative to the rotated view.
+ * @return Position in viewports.
+ */
+Point Vehicle::GetSpriteOrigin() const
+{
+	const Point pos = WorldToViewPoint(this->x_pos, this->y_pos);
+	return RemapViewCoords(pos.x + this->bounds.origin.x + this->bounds.offset.x, pos.y + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+}
+
+/**
  * Update the vehicle on the viewport, updating the right hash and setting the
  *  new coordinates.
  * @param dirty Mark the (new and old) coordinates of the vehicle as dirty.
@@ -3339,7 +3356,7 @@ void Vehicle::UpdateViewport(bool dirty)
 	if (IsHeadless()) return;
 
 	/* z-bounds are not used. */
-	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+	Point pt = this->GetSpriteOrigin();
 	this->UpdateViewportAt(pt, dirty);
 }
 
@@ -3376,7 +3393,7 @@ void Vehicle::UpdateViewportDeferred()
 {
 	Rect new_coord = ConvertRect<Rect16, Rect>(this->sprite_seq_bounds);
 
-	Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+	Point pt = this->GetSpriteOrigin();
 	new_coord.left   += pt.x;
 	new_coord.top    += pt.y;
 	new_coord.right  += pt.x + 2 * ZOOM_BASE;
@@ -3385,6 +3402,50 @@ void Vehicle::UpdateViewportDeferred()
 	UpdateVehicleViewportHashDeferred(this, new_coord.left, new_coord.top);
 
 	this->coord = new_coord;
+}
+
+/** Update the sprites and the screen coordinates of all vehicles after the displayed map has been rotated. */
+void RefreshVehiclesAfterViewRotation()
+{
+	if (IsHeadless()) return;
+
+	auto refresh = [](auto *v) {
+		v->UpdateImageStateUsingMapDirection(v->sprite_seq);
+		v->UpdateSpriteSeqBound();
+	};
+
+	for (Vehicle *v : Vehicle::Iterate()) {
+		v->UpdateDeltaXY();
+		switch (v->type) {
+			case VehicleType::Train: refresh(Train::From(v)); break;
+			case VehicleType::Road: refresh(RoadVehicle::From(v)); break;
+			case VehicleType::Ship: refresh(Ship::From(v)); break;
+
+			case VehicleType::Aircraft:
+				if (Aircraft::From(v)->IsNormalAircraft()) {
+					refresh(Aircraft::From(v));
+
+					/* The shadow and the rotor depend on the aircraft. */
+					Vehicle *shadow = v->Next();
+					shadow->sprite_seq.CopyWithoutPalette(v->sprite_seq);
+					shadow->UpdateSpriteSeqBound();
+					if (v->subtype == AIR_HELICOPTER) {
+						Vehicle *rotor = shadow->Next();
+						GetRotorImage(Aircraft::From(v), EngineImageType::OnMap, &rotor->sprite_seq);
+						rotor->UpdateSpriteSeqBound();
+					}
+				}
+				break;
+
+			case VehicleType::Disaster: DisasterVehicle::From(v)->UpdateImage(); break;
+
+			default: break;
+		}
+	}
+
+	for (Vehicle *v : Vehicle::Iterate()) {
+		if (v->coord.left != INVALID_COORD) v->UpdateViewport(false);
+	}
 }
 
 /**
@@ -4001,8 +4062,8 @@ void Vehicle::BeginLoading(bool timetable_arrival_booked)
 		const Train *loading = Train::From(this)->GetStationLoadingVehicle();
 		const Station *deck = loading->track == TRACK_BIT_WORMHOLE ? GetBridgePlatform(TileVirtXY(loading->x_pos, loading->y_pos)) : nullptr;
 		const auto buried = _buried_tracks.find({GetUndergroundDisplayLevel(loading->z_pos), TileVirtXY(loading->x_pos, loading->y_pos)});
-		const bool below = loading->vehstatus.Test(VehState::Hidden) && buried != _buried_tracks.end() && buried->second.facility == this->last_station_visited.base();
-		assert_tile(below || IsTileType(station_tile, TileType::Station) || (deck != nullptr && deck->index == this->last_station_visited &&
+		const bool layered = IsTrainOnBuriedRail(loading) && buried != _buried_tracks.end() && buried->second.facility == this->last_station_visited.base();
+		assert_tile(layered || IsTileType(station_tile, TileType::Station) || (deck != nullptr && deck->index == this->last_station_visited &&
 				deck->train_station.Contains(TileVirtXY(loading->x_pos, loading->y_pos))), station_tile);
 #endif
 	} else {

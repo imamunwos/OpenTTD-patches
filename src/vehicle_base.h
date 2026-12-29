@@ -1093,6 +1093,7 @@ public:
 	}
 
 	void UpdateViewport(bool dirty);
+	Point GetSpriteOrigin() const;
 	void UpdateViewportAt(Point pt, bool dirty);
 	void UpdateViewportDeferred();
 	void UpdatePositionAndViewport();
@@ -1956,7 +1957,7 @@ public:
 		extern std::vector<Rect> _viewport_vehicle_normal_redraw_rects;
 		extern std::vector<Rect> _viewport_vehicle_map_redraw_rects;
 
-		Point pt = RemapCoords(this->x_pos + this->bounds.origin.x + this->bounds.offset.x, this->y_pos + this->bounds.origin.y + this->bounds.offset.y, this->z_pos);
+		Point pt = this->GetSpriteOrigin();
 		if (EXPECTED_TYPE >= VehicleType::CompanyEnd || IsPointInViewportVehicleRedrawArea(_viewport_vehicle_normal_redraw_rects, pt)) {
 			UpdateViewportNormalViewportMode(force_update);
 			return;

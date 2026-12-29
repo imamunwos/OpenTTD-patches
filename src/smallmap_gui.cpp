@@ -673,7 +673,13 @@ static constexpr VehicleTypeIndexArray<PixelColour, VehicleType::End> _vehicle_t
 	InvalidateWindowClassesData(WindowClass::IndustryCargoes, NUM_INDUSTRYTYPES);
 }
 
-inline Point SmallMapWindow::TileToPixel(int tx, int ty) const
+/**
+ * Get the pixel position of a point in the rotated view.
+ * @param tx X view coordinate.
+ * @param ty Y view coordinate.
+ * @return Position in the smallmap.
+ */
+inline Point SmallMapWindow::ViewToPixel(int tx, int ty) const
 {
 	return {
 		(ty - tx) * 2 / this->zoom + this->scroll_x,
@@ -682,12 +688,23 @@ inline Point SmallMapWindow::TileToPixel(int tx, int ty) const
 }
 
 /**
- * Determine the tile relative to the base tile of the smallmap, and the pixel position at
- * that tile for a point in the smallmap.
+ * Get the pixel position of a point on the map.
+ * @param tx X world coordinate.
+ * @param ty Y world coordinate.
+ * @return Position in the smallmap.
+ */
+inline Point SmallMapWindow::TileToPixel(int tx, int ty) const
+{
+	const Point view = WorldToViewPoint(tx, ty);
+	return this->ViewToPixel(view.x, view.y);
+}
+
+/**
+ * Determine the view coordinates of a point in the smallmap.
  * @param px       Horizontal coordinate of the pixel.
  * @param py       Vertical coordinate of the pixel.
  */
-inline Point SmallMapWindow::PixelToTile(int px, int py) const
+inline Point SmallMapWindow::PixelToView(int px, int py) const
 {
 	px -= this->scroll_x;
 	py -= this->scroll_y;
@@ -696,6 +713,17 @@ inline Point SmallMapWindow::PixelToTile(int px, int py) const
 		(py * 2 - px) * this->zoom / 4,
 		(py * 2 + px) * this->zoom / 4,
 	};
+}
+
+/**
+ * Determine the world coordinates of a point in the smallmap.
+ * @param px       Horizontal coordinate of the pixel.
+ * @param py       Vertical coordinate of the pixel.
+ */
+inline Point SmallMapWindow::PixelToTile(int px, int py) const
+{
+	const Point view = this->PixelToView(px, py);
+	return ViewToWorldPixel(view.x, view.y);
 }
 
 /**
@@ -727,7 +755,7 @@ void SmallMapWindow::SetZoomLevel(ZoomLevelChange change, const Point *zoom_pt)
 			}
 			assert(cur_index <= MAX_ZOOM_INDEX);
 
-			tile = this->PixelToTile(zoom_pt->x, zoom_pt->y);
+			tile = this->PixelToView(zoom_pt->x, zoom_pt->y);
 			new_index = Clamp(cur_index + ((change == ZoomLevelChange::ZoomIn) ? -1 : 1), MIN_ZOOM_INDEX, MAX_ZOOM_INDEX);
 			break;
 
@@ -739,7 +767,7 @@ void SmallMapWindow::SetZoomLevel(ZoomLevelChange change, const Point *zoom_pt)
 		this->ui_zoom = ui_zoomlevels[new_index];
 		this->zoom = this->tile_zoom * TILE_SIZE / this->ui_zoom;
 		if (cur_index >= 0) {
-			Point new_tile = this->TileToPixel(tile.x, tile.y);
+			Point new_tile = this->ViewToPixel(tile.x, tile.y);
 			this->scroll_x += zoom_pt->x - new_tile.x;
 			this->scroll_y += zoom_pt->y - new_tile.y;
 		}
@@ -834,8 +862,8 @@ inline uint32_t SmallMapWindow::GetTileColours(const TileArea &ta) const
  * Draws one column of tiles of the small map in a certain mode onto the screen buffer, skipping the shifted rows in between.
  *
  * @param dst Pointer to a part of the screen buffer to write to.
- * @param xc The X coordinate of the first tile in the column.
- * @param yc The Y coordinate of the first tile in the column
+ * @param xc The X view coordinate of the first tile in the column.
+ * @param yc The Y view coordinate of the first tile in the column
  * @param pitch Number of pixels to advance in the screen buffer each time a pixel is written.
  * @param reps Number of lines to draw
  * @param start_pos Position of first pixel to draw.
@@ -846,29 +874,31 @@ inline uint32_t SmallMapWindow::GetTileColours(const TileArea &ta) const
 void SmallMapWindow::DrawSmallMapColumn(void *dst, uint xc, uint yc, int pitch, int reps, int start_pos, int end_pos, int y, int end_y, Blitter *blitter) const
 {
 	void *dst_ptr_abs_end = blitter->MoveTo(_screen.dst_ptr, 0, _screen.height);
-	uint min_xy = _settings_game.construction.freeform_edges ? 1 : 0;
+
+	/* Range of the tiles of the map in the rotated view. */
+	const int min_xy = _settings_game.construction.freeform_edges ? 1 : 0;
+	const Point corner1 = WorldToViewTile(min_xy, min_xy);
+	const Point corner2 = WorldToViewTile(Map::MaxX() - 1, Map::MaxY() - 1);
+	const Point first = {std::min(corner1.x, corner2.x), std::min(corner1.y, corner2.y)};
+	const Point last = {std::max(corner1.x, corner2.x), std::max(corner1.y, corner2.y)};
 
 	int hidden_x = std::max(0, -start_pos);
 	int hidden_idx = hidden_x / this->ui_zoom;
 	int hidden_mod = hidden_x % this->ui_zoom;
 
 	do {
-		/* Check if the tile (xc,yc) is within the map range */
-		if (xc >= Map::MaxX() || yc >= Map::MaxY()) continue;
+		/* Determine the part of the tiles (xc, yc, xc + this->tile_zoom, yc + this->tile_zoom) which is within the map range. */
+		const Point north = {std::max<int>(xc, first.x), std::max<int>(yc, first.y)};
+		const Point south = {std::min<int>(xc + this->tile_zoom - 1, last.x), std::min<int>(yc + this->tile_zoom - 1, last.y)};
+		if (north.x > south.x || north.y > south.y) continue;
 
 		/* Check if the dst pointer points to a pixel inside the screen buffer */
 		if (dst < _screen.dst_ptr) continue;
 		if (dst >= dst_ptr_abs_end) continue;
 
-		/* Construct tilearea covered by (xc, yc, xc + this->zoom, yc + this->zoom) such that it is within min_xy limits. */
-		TileArea ta;
-		if (min_xy == 1 && (xc == 0 || yc == 0)) {
-			if (this->tile_zoom == 1) continue; // The tile area is empty, don't draw anything.
-			ta = TileArea(TileXY(std::max(min_xy, xc), std::max(min_xy, yc)), this->tile_zoom - (xc == 0), this->tile_zoom - (yc == 0));
-		} else {
-			ta = TileArea(TileXY(xc, yc), this->tile_zoom, this->tile_zoom);
-		}
-		ta.ClampToMap(); // Clamp to map boundaries (may contain TileType::Void tiles!).
+		const Point world1 = ViewToWorldTile(north.x, north.y);
+		const Point world2 = ViewToWorldTile(south.x, south.y);
+		const TileArea ta(TileXY(world1.x, world1.y), TileXY(world2.x, world2.y));
 
 		uint32_t tile_colours = this->GetTileColours(ta);
 		auto get_val_colour = [tile_colours](uint8_t idx) -> PixelColour {
@@ -920,7 +950,8 @@ void SmallMapWindow::DrawVehicles(const DrawPixelInfo *dpi, Blitter *blitter) co
 		if (v->vehstatus.Any({VehState::Hidden, VehState::Unclickable})) continue;
 
 		/* Remap into flat coordinates. */
-		Point pt = this->TileToPixel(v->x_pos & ~TILE_UNIT_MASK, v->y_pos & ~TILE_UNIT_MASK);
+		const Point tile = WorldToViewTile(v->x_pos / (int)TILE_SIZE, v->y_pos / (int)TILE_SIZE);
+		Point pt = this->ViewToPixel(tile.x * TILE_SIZE, tile.y * TILE_SIZE);
 
 		int y = pt.y - dpi->top;
 		int x = pt.x - 1 * this->ui_zoom - dpi->left; // Offset X coordinate.
@@ -1044,12 +1075,12 @@ void SmallMapWindow::DrawSmallMap(DrawPixelInfo *dpi, bool draw_indicators) cons
 	GfxFillRect(dpi->left, dpi->top, dpi->left + dpi->width - 1, dpi->top + dpi->height - 1, map_clear_color);
 
 	/* Which tile is displayed at (dpi->left, dpi->top)? */
-	Point tile = this->PixelToTile(dpi->left, dpi->top);
+	Point tile = this->PixelToView(dpi->left, dpi->top);
 	int tile_x = tile.x / (int)TILE_SIZE + this->tile_zoom;
 	int tile_y = tile.y / (int)TILE_SIZE - 2 * this->tile_zoom;
 	tile_x -= tile_x % this->tile_zoom;
 	tile_y -= tile_y % this->tile_zoom;
-	Point tile_pos = this->TileToPixel(tile_x * TILE_SIZE, tile_y * TILE_SIZE);
+	Point tile_pos = this->ViewToPixel(tile_x * TILE_SIZE, tile_y * TILE_SIZE);
 	int dx = tile_pos.x - dpi->left;
 	int dy = tile_pos.y - dpi->top;
 
@@ -1648,6 +1679,7 @@ int SmallMapWindow::GetPositionOnLegend(Point pt)
  * - data = 0: Displayed industries at the industry chain window have changed.
  * - data = 1: Companies have changed.
  * - data = 2: Cheat changing the maximum heightlevel has been used, rebuild our heightlevel-to-colour index
+ * - data = 3: The displayed map has been rotated.
  * @param gui_scope Whether the call is done from GUI scope. You may not do everything when not in GUI scope. See #InvalidateWindowData() for details.
  */
 /* virtual */ void SmallMapWindow::OnInvalidateData(int data, bool gui_scope)
@@ -1667,6 +1699,11 @@ int SmallMapWindow::GetPositionOnLegend(Point pt)
 
 		case 2:
 			this->RebuildColourIndexIfNecessary();
+			break;
+
+		case 3:
+			this->SmallMapCenterOnCurrentPos();
+			if (this->overlay != nullptr) this->overlay->SetDirty();
 			break;
 
 		default: NOT_REACHED();
@@ -1836,7 +1873,7 @@ void SmallMapWindow::ScreenshotCallbackHandler(void *buf, uint y, uint pitch, ui
 	dpi.left = 0;
 	dpi.top = y;
 
-	this->scroll_x = (dpi.width / 2) - ((16 * ((int)Map::SizeY() - (int)Map::SizeX())) / this->zoom);
+	this->scroll_x = (dpi.width / 2) - ((16 * ((int)Map::SizeY() - (int)Map::SizeX()) * (IsViewAxisSwapped() ? -1 : 1)) / this->zoom);
 	this->scroll_y = 0;
 
 	/* make the screenshot */

@@ -168,7 +168,7 @@ void FindStationsAroundSelection()
 	TileArea location(TileVirtXY(_thd.pos.x, _thd.pos.y), _thd.size.x / TILE_SIZE - 1, _thd.size.y / TILE_SIZE - 1);
 
 	if constexpr (std::is_same_v<T, StationTypeFilter>) {
-		if (_underground_rail_view && GetTileMaxZ(location.tile) > _rail_slice_level) {
+		if (IsLayeredRailSelectionTile(location.tile)) {
 			TileArea footprint(location.tile, std::max(1, _thd.size.x / int(TILE_SIZE)), std::max(1, _thd.size.y / int(TILE_SIZE)));
 			Station *adjacent = nullptr;
 			auto result = FindAdjacentUndergroundStation(footprint, _rail_slice_level, _local_company, adjacent);
@@ -3001,7 +3001,7 @@ static void AddNearbyStation(TileIndex tile, TileArea *ctx)
 	}
 
 	if constexpr (std::is_same_v<T, StationTypeFilter>) {
-		for (int z = int(GetTileZ(tile)) - 1; z <= int(GetTileZ(tile)); ++z) {
+		for (const int z : GetLayersNearSurface(tile)) {
 			auto it = _buried_tracks.find({z, tile});
 			if (it != _buried_tracks.end() && it->second.facility != UINT16_MAX) {
 				auto *below = Station::GetIfValid(StationID{it->second.facility});

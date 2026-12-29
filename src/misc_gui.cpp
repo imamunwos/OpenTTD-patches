@@ -509,9 +509,9 @@ struct AboutWindow : public Window {
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
-		if (widget == WID_A_WEBSITE) return "Website: https://www.openttd.org";
-		if (widget == WID_A_WEBSITE1) return "Patchpack thread: https://www.tt-forums.net/viewtopic.php?t=92910";
-		if (widget == WID_A_WEBSITE2) return "Patchpack Github: https://github.com/pulsexlb/OpenTTD-patches";
+		if (widget == WID_A_WEBSITE) return GetString(STR_ABOUT_WEBSITE, "https://www.openttd.org");
+		if (widget == WID_A_WEBSITE1) return GetString(STR_ABOUT_PATCHPACK_THREAD, "https://www.tt-forums.net/viewtopic.php?t=92910");
+		if (widget == WID_A_WEBSITE2) return GetString(STR_ABOUT_PATCHPACK_GITHUB, "https://github.com/pulsexlb/OpenTTD-patches");
 		if (widget == WID_A_COPYRIGHT) return GetString(STR_ABOUT_COPYRIGHT_OPENTTD, _openttd_revision_year);
 		return this->Window::GetWidgetString(widget, stringid);
 	}

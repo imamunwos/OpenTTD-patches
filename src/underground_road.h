@@ -75,11 +75,12 @@ inline auto FindBuriedRoadTile(int level, TileIndex tile)
 	return it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid ? it : _buried_roads.end();
 }
 
-/** Uphill direction of a surface mouth, Invalid when the tile is no inclined slope. */
-inline DiagDirection GetRoadPortalDirection(TileIndex tile)
-{
-	return GetInclinedSlopeDirection(GetTileSlope(tile));
-}
+/** Direction leading from the surface into a mouth, Invalid when the tile is neither an elevated ramp nor an inclined slope. */
+DiagDirection GetRoadPortalDirection(TileIndex tile);
+/** Level of the road behind a mouth: the foot of the slope for a tunnel, the upper end for an elevated ramp. */
+int GetRoadPortalLevel(TileIndex tile);
+/** Whether this road vehicle drives below the ground, where only the cut view shows it. */
+bool IsRoadVehicleBelowGround(const RoadVehicle *v);
 
 /** One directed road piece on a buried level; a ramp occupies both endpoint levels. */
 struct BuriedRoadStep {
@@ -141,10 +142,15 @@ CommandCost CmdBuriedRoadStation(DoCommandFlags flags, TileIndex end, TileIndex 
 		RoadStopClassID spec_class, uint16_t spec_index, StationID join = StationID::Invalid());
 
 /** Draw the mouth of a surface road portal instead of the owned-land marker. */
-void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, [[maybe_unused]] uint8_t roadtype);
+void DrawRoadPortalMouth(TileInfo *ti, DiagDirection dir, uint8_t roadtype);
 
-/** Draw the buried road occupying this tile at the current cut plane. */
-void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road);
+/**
+ * Draw a layered road.
+ * @param ti Shape and height of the road.
+ * @param road The road to draw.
+ * @param elevated Whether the road lies on a deck instead of on the floor of the current cut plane.
+ */
+void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &road, bool elevated = false);
 /** The road pieces visible at this level, empty when nothing is buried here. */
 std::pair<const BuriedRoad *, RoadBits> GetBuriedRoadForView(int level, TileIndex tile);
 

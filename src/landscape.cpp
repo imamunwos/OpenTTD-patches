@@ -97,6 +97,8 @@ int GetSlopePixelZ_MaxZ(TileIndex tile, uint x, uint y, [[maybe_unused]] bool gr
 	return GetTileMaxPixelZ(tile);
 }
 
+uint8_t _view_rotation = 0;
+
 /** landscape slope => sprite */
 extern const SlopeIndexArray<uint8_t> _slope_to_sprite_offset = {
 	0, 1, 2, 3, 4, 5, 6,  7, 8, 9, 10, 11, 12, 13, 14, 0,
@@ -144,13 +146,28 @@ Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
 {
 	if (clamped != nullptr) *clamped = false; // Not clamping yet.
 
-	/* Initial x/y world coordinate is like if the landscape
+	/* Initial x/y view coordinate is like if the landscape
 	 * was completely flat on height 0. */
-	Point pt = InverseRemapCoords(x, y);
+	Point pt = InverseRemapViewCoords(x, y);
 
-	const uint min_coord = _settings_game.construction.freeform_edges ? TILE_SIZE : 0;
-	const uint max_x = Map::MaxX() * TILE_SIZE - 1;
-	const uint max_y = Map::MaxY() * TILE_SIZE - 1;
+	/* The iteration below goes towards the front of the view, so it uses view coordinates. */
+	auto get_z = [](int x, int y) {
+		const Point world = ViewToWorldPixel(x, y);
+		return GetSlopePixelZ(world.x, world.y);
+	};
+	auto get_z_outside_map = [](int x, int y) {
+		const Point world = ViewToWorldPixel(x, y);
+		return GetSlopePixelZOutsideMap(world.x, world.y);
+	};
+
+	/* The valid range of the map in view coordinates. */
+	const int min_coord = _settings_game.construction.freeform_edges ? TILE_SIZE : 0;
+	const Point corner1 = WorldToViewTile(min_coord / TILE_SIZE, min_coord / TILE_SIZE);
+	const Point corner2 = WorldToViewTile(Map::MaxX() - 1, Map::MaxY() - 1);
+	const int min_x = std::min(corner1.x, corner2.x) * TILE_SIZE;
+	const int min_y = std::min(corner1.y, corner2.y) * TILE_SIZE;
+	const int max_x = std::max(corner1.x, corner2.x) * TILE_SIZE + TILE_SIZE - 1;
+	const int max_y = std::max(corner1.y, corner2.y) * TILE_SIZE + TILE_SIZE - 1;
 
 	if (clamp_to_map) {
 		/* Bring the coordinates near to a valid range. At the top we allow a number
@@ -158,8 +175,8 @@ Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
 		 * the map possibly being drawn higher due to the extra height levels. */
 		int extra_tiles = CeilDiv(_settings_game.construction.map_height_limit * TILE_HEIGHT, TILE_PIXELS);
 		Point old_pt = pt;
-		pt.x = Clamp(pt.x, -extra_tiles * TILE_SIZE, max_x);
-		pt.y = Clamp(pt.y, -extra_tiles * TILE_SIZE, max_y);
+		pt.x = Clamp<int>(pt.x, -extra_tiles * TILE_SIZE, max_x);
+		pt.y = Clamp<int>(pt.y, -extra_tiles * TILE_SIZE, max_y);
 		if (clamped != nullptr) *clamped = (pt.x != old_pt.x) || (pt.y != old_pt.y);
 	}
 
@@ -170,25 +187,25 @@ Point InverseRemapCoords2(int x, int y, bool clamp_to_map, bool *clamped)
 	 * So give it a z-malus of 4 in the first iterations. */
 	int z = 0;
 	if (clamp_to_map) {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, 4) - 4, min_coord, max_x), Clamp(pt.y + std::max(z, 4) - 4, min_coord, max_y)) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZ(Clamp(pt.x + std::max(z, m) - m, min_coord, max_x), Clamp(pt.y + std::max(z, m) - m, min_coord, max_y)) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZ(Clamp(pt.x + z,             min_coord, max_x), Clamp(pt.y + z,             min_coord, max_y)) / 2;
+		for (int i = 0; i < 5; i++) z = get_z(Clamp(pt.x + std::max(z, 4) - 4, min_x, max_x), Clamp(pt.y + std::max(z, 4) - 4, min_y, max_y)) / 2;
+		for (int m = 3; m > 0; m--) z = get_z(Clamp(pt.x + std::max(z, m) - m, min_x, max_x), Clamp(pt.y + std::max(z, m) - m, min_y, max_y)) / 2;
+		for (int i = 0; i < 5; i++) z = get_z(Clamp(pt.x + z,             min_x, max_x), Clamp(pt.y + z,             min_y, max_y)) / 2;
 	} else {
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, 4) - 4, pt.y + std::max(z, 4) - 4) / 2;
-		for (int m = 3; m > 0; m--) z = GetSlopePixelZOutsideMap(pt.x + std::max(z, m) - m, pt.y + std::max(z, m) - m) / 2;
-		for (int i = 0; i < 5; i++) z = GetSlopePixelZOutsideMap(pt.x + z,             pt.y + z            ) / 2;
+		for (int i = 0; i < 5; i++) z = get_z_outside_map(pt.x + std::max(z, 4) - 4, pt.y + std::max(z, 4) - 4) / 2;
+		for (int m = 3; m > 0; m--) z = get_z_outside_map(pt.x + std::max(z, m) - m, pt.y + std::max(z, m) - m) / 2;
+		for (int i = 0; i < 5; i++) z = get_z_outside_map(pt.x + z,             pt.y + z            ) / 2;
 	}
 
 	pt.x += z;
 	pt.y += z;
 	if (clamp_to_map) {
 		Point old_pt = pt;
-		pt.x = Clamp(pt.x, min_coord, max_x);
-		pt.y = Clamp(pt.y, min_coord, max_y);
+		pt.x = Clamp(pt.x, min_x, max_x);
+		pt.y = Clamp(pt.y, min_y, max_y);
 		if (clamped != nullptr) *clamped = *clamped || (pt.x != old_pt.x) || (pt.y != old_pt.y);
 	}
 
-	return pt;
+	return ViewToWorldPixel(pt.x, pt.y);
 }
 
 /**
@@ -388,19 +405,21 @@ uint GetFoundationSpriteBlock(TileIndex tile)
 {
 	auto [slope, z] = GetFoundationPixelSlope(tile);
 	uint block = 0;
-	if (!HasFoundation(tile, slope, z, DiagDirection::NW)) block += 1;
-	if (!HasFoundation(tile, slope, z, DiagDirection::NE)) block += 2;
+	/* The walls at the far edges of the view. */
+	if (!HasFoundation(tile, slope, z, ToWorld(DiagDirection::NW))) block += 1;
+	if (!HasFoundation(tile, slope, z, ToWorld(DiagDirection::NE))) block += 2;
 	return block;
 }
 
 /**
  * Draw foundation \a f at tile \a ti. Updates \a ti.
  * @param ti Tile to draw foundation on
- * @param f  Foundation to draw
+ * @param f  Foundation to draw, as it is on the map. It is converted to the rotated view here.
  */
 void DrawFoundation(TileInfo *ti, Foundation f)
 {
 	if (!IsFoundation(f)) return;
+	f = ToView(f);
 
 	/* Two part foundations must be drawn separately */
 	assert(f != Foundation::SteepBoth);

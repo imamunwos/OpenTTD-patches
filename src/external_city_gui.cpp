@@ -105,14 +105,27 @@ static IntervalTimer<TimerGameRealtime> flight_radar_refresh({TimeType::Millisec
  }
 });
 
+/**
+ * Get the horizontal distance on the screen between consecutive tiles of a map edge.
+ * @param edge The edge.
+ * @return Signed distance in viewport coordinates.
+ */
+static int GetBoundaryScreenStep(DiagDirection edge)
+{
+ const bool along_y = edge == DiagDirection::NE || edge == DiagDirection::SW;
+ const Point delta = WorldToViewDelta(along_y ? 0 : 1, along_y ? 1 : 0);
+ return (delta.y - delta.x) * 2 * TILE_SIZE * ZOOM_BASE;
+}
+
 void DrawExternalFlightBeacons()
 {
  if (!_settings_game.vehicle.external_connections || IsInvisibilitySet(TransparencyOption::Structures)) return;
  for (const auto *region : ExternalBoundary::Iterate()) {
   if (!ExternalCity::IsValidID(region->city) || GetExternalFlightGateway(*region) == INVALID_TILE) continue;
   const auto p = FlightBeaconPosition(*region);
-  AddSortableSpriteToDraw(SPR_AIRPORT_APRON, PAL_NONE, p.x - 7, p.y - 7, p.z, {{}, {16, 16, 0}, {}});
-  AddSortableSpriteToDraw(FlightRadarSprite(), PAL_NONE, p.x, p.y, p.z, {{}, {2, 2, 8}, {}}, IsTransparencySet(TransparencyOption::Structures));
+  const Point view = WorldToViewPoint(p.x, p.y);
+  AddSortableSpriteToDraw(SPR_AIRPORT_APRON, PAL_NONE, view.x - 7, view.y - 7, p.z, {{}, {16, 16, 0}, {}});
+  AddSortableSpriteToDraw(FlightRadarSprite(), PAL_NONE, view.x, view.y, p.z, {{}, {2, 2, 8}, {}}, IsTransparencySet(TransparencyOption::Structures));
  }
 }
 
@@ -482,7 +495,7 @@ static std::optional<ExternalCityLabel> GetExternalCityLabel(const Viewport *vp,
   if (first>last) return std::nullopt;
   const TileIndex origin = BoundaryTile(region->edge,low);
   const int origin_x=RemapCoords(TileX(origin)*TILE_SIZE+TILE_SIZE/2,TileY(origin)*TILE_SIZE+TILE_SIZE/2,0).x;
-  const int step=(region->edge==DiagDirection::NE||region->edge==DiagDirection::SW?1:-1)*2*TILE_SIZE*ZOOM_BASE;
+  const int step=GetBoundaryScreenStep(region->edge);
   const int a=(vp->virtual_left-origin_x)/step+int(low), b=(vp->virtual_left+vp->virtual_width-origin_x)/step+int(low);
   if (std::max(a,b)+2<int(first) || std::min(a,b)-2>int(last)) return std::nullopt;
   const uint visible_first=uint(std::max<int>(first,std::min(a,b)-2));
@@ -590,7 +603,7 @@ void DrawExternalCityBoundaries(const Viewport *vp, DrawPixelInfo *dpi)
 		if (first>last) return;
 		const TileIndex origin = BoundaryTile(region->edge,low);
 		const int origin_x=RemapCoords(TileX(origin)*TILE_SIZE+TILE_SIZE/2,TileY(origin)*TILE_SIZE+TILE_SIZE/2,0).x;
-		const int step=(region->edge==DiagDirection::NE||region->edge==DiagDirection::SW?1:-1)*2*TILE_SIZE*ZOOM_BASE;
+		const int step=GetBoundaryScreenStep(region->edge);
 		const int a=(vp->virtual_left-origin_x)/step+int(low), b=(vp->virtual_left+vp->virtual_width-origin_x)/step+int(low);
 		if (std::max(a,b)+2<int(first) || std::min(a,b)-2>int(last)) return;
 		const uint visible_first=uint(std::max<int>(first,std::min(a,b)-2));

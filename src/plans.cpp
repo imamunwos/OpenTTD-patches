@@ -35,8 +35,9 @@ void BasePlanLine::UpdateVisualExtents()
 	int max_y = INT_MIN;
 
 	for (TileIndex t : this->tiles) {
-		const int tile_x = TileX(t);
-		const int tile_y = TileY(t);
+		const Point view = WorldToViewTile(TileX(t), TileY(t));
+		const int tile_x = view.x;
+		const int tile_y = view.y;
 		const int x = tile_y - tile_x;
 		const int y = tile_y + tile_x;
 

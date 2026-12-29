@@ -8,6 +8,7 @@
 /** @file signal.cpp Functions related to rail signals updating. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "underground_rail.h"
 #include "underground_reservation.h"
 #include "debug.h"
@@ -293,7 +294,7 @@ static bool _buried_signal_blocks_dirty = false;
 
 void AddBuriedTrackToSignalBuffer(const UndergroundRouteStep &step)
 {
-	if (_buried_tracks.empty() && _unfinished_portals.empty()) return;
+	if (_buried_tracks.empty() && !HasAnyExtraplanarPortals()) return;
 	_buried_signal_updates.insert({step.tile, step.entry_level, TrackdirToExitdir(ReverseTrackdir(step.direction))});
 	_buried_signal_updates.insert({step.tile, step.exit_level, TrackdirToExitdir(step.direction)});
 }
@@ -1327,6 +1328,10 @@ void UpdateSignalsInBuffer()
 	if (_buried_signal_blocks_dirty) {
 		_buried_signal_blocks_dirty = false;
 		for (const auto &[tile, label] : _unfinished_portals) {
+			if (const auto portal = GetBuriedRailPortal(tile)) AddBuriedTrackToSignalBuffer(*portal);
+		}
+		for (const auto &[tile, levels] : _elevated_rail_levels) {
+			if (!IsElevatedGroundRamp(tile)) continue;
 			if (const auto portal = GetBuriedRailPortal(tile)) AddBuriedTrackToSignalBuffer(*portal);
 		}
 		for (auto &[key, rail] : _buried_tracks) {

@@ -200,6 +200,7 @@ uint16_t GetIndustryTileCallback(CallbackID callback, uint32_t param1, uint32_t 
 
 bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const IndustryTileSpec *inds)
 {
+	const ViewBuildingPart part = GetViewBuildingPart(ti->tile);
 	if (ti->tileh != SLOPE_FLAT) {
 		bool draw_old_one = true;
 		if (inds->callback_mask.Test(IndustryTileCallbackMask::DrawFoundations)) {
@@ -211,14 +212,16 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 		if (draw_old_one) DrawFoundation(ti, Foundation::Leveled);
 	}
 
-	IndustryTileResolverObject object(gfx, ti->tile, i);
+	ScopedMirroredSprites mirrored(part.mirrored);
+	ScopedViewCallbacks callbacks(ti->tile == part.tile);
+	IndustryTileResolverObject object(gfx, part.tile, i);
 
 	const SpriteGroup *group = object.Resolve();
 	if (group == nullptr || group->type != SGT_TILELAYOUT) return false;
 
 	/* Limit the building stage to the number of stages supplied. */
 	const TileLayoutSpriteGroup *tlgroup = (const TileLayoutSpriteGroup *)group;
-	uint8_t stage = GetIndustryConstructionStage(ti->tile);
+	uint8_t stage = GetIndustryConstructionStage(part.tile);
 	IndustryDrawTileLayout(ti, tlgroup, i->random_colour, stage);
 	return true;
 }

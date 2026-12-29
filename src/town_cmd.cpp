@@ -8,6 +8,7 @@
 /** @file town_cmd.cpp Handling of town tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
 #include "road.h"
@@ -291,12 +292,12 @@ Money HouseSpec::GetRemovalCost() const
 static bool TryBuildTownHouse(Town *t, TileIndex tile, TownExpandModes modes);
 static Town *CreateRandomTown(uint attempts, uint32_t townnameparts, TownSize size, bool city, TownLayout layout);
 
-static void TownDrawHouseLift(const TileInfo *ti)
+static void TownDrawHouseLift(TileIndex tile)
 {
-	AddChildSpriteScreen(SPR_LIFT, PAL_NONE, 14, 60 - GetLiftPosition(ti->tile));
+	AddChildSpriteScreen(SPR_LIFT, PAL_NONE, 14, 60 - GetLiftPosition(tile));
 }
 
-typedef void TownDrawTileProc(const TileInfo *ti);
+typedef void TownDrawTileProc(TileIndex tile);
 static TownDrawTileProc * const _town_draw_tile_procs[1] = {
 	TownDrawHouseLift
 };
@@ -304,7 +305,8 @@ static TownDrawTileProc * const _town_draw_tile_procs[1] = {
 /** @copydoc DrawTileProc */
 static void DrawTile_Town(TileInfo *ti, DrawTileProcParams params)
 {
-	HouseID house_id = GetHouseType(ti->tile);
+	const ViewBuildingPart part = GetViewBuildingPart(ti->tile);
+	HouseID house_id = GetHouseType(part.tile);
 
 	if (house_id >= NEW_HOUSE_OFFSET) {
 		/* Houses don't necessarily need new graphics. If they don't have a
@@ -319,10 +321,11 @@ static void DrawTile_Town(TileInfo *ti, DrawTileProcParams params)
 	}
 
 	/* Retrieve pointer to the draw town tile struct */
-	const DrawBuildingsTileStruct *dcts = &_town_draw_tile_data[house_id << 4 | TileHash2Bit(ti->x, ti->y) << 2 | GetHouseBuildingStage(ti->tile)];
+	const DrawBuildingsTileStruct *dcts = &_town_draw_tile_data[house_id << 4 | TileHash2Bit(TileX(ti->tile) * TILE_SIZE, TileY(ti->tile) * TILE_SIZE) << 2 | GetHouseBuildingStage(part.tile)];
 
 	if (ti->tileh != SLOPE_FLAT) DrawFoundation(ti, Foundation::Leveled);
 
+	ScopedMirroredSprites mirrored(part.mirrored);
 	DrawGroundSprite(dcts->ground.sprite, dcts->ground.pal);
 
 	/* If houses are invisible, do not draw the upper part */
@@ -339,7 +342,7 @@ static void DrawTile_Town(TileInfo *ti, DrawTileProcParams params)
 	{
 		int proc = dcts->draw_proc - 1;
 
-		if (proc >= 0) _town_draw_tile_procs[proc](ti);
+		if (proc >= 0) _town_draw_tile_procs[proc](part.tile);
 	}
 }
 
@@ -449,7 +452,7 @@ void Town::UpdateVirtCoord(bool only_if_label_changed)
 	this->UpdateLabel();
 	if (only_if_label_changed && label_rating == this->town_label_rating) return;
 
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapTileCoords(this->xy);
 
 	if (_viewport_sign_kdtree_valid && this->cache.sign.kdtree_valid()) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(this->index));
 
@@ -2899,6 +2902,7 @@ static inline CommandCost CanBuildHouseHere(TileIndex tile, TownID town, CanBuil
 
 	/* building under a bridge? */
 	if (IsBridgeAbove(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	if (CommandCost ret = CheckBuildBelowElevatedRail(tile, ELEVATED_RAIL_NEVER_BELOW); ret.Failed()) return ret;
 
 	/* We might be replacing an existing house, otherwise check if we can clear land. */
 	if (!(flags.Test(CanBuildHouseHereFlag::Replace) && GetTileType(tile) == TileType::House)) {
@@ -3925,7 +3929,7 @@ static CommandCost TownActionBuildStatue(Town *t, DoCommandFlags flags)
 		/* Statues can be build on slopes, just like houses. Only the steep slopes is a no go. */
 		if (IsSteepSlope(GetTileSlope(tile))) continue;
 		/* Don't build statues under bridges. */
-		if (IsBridgeAbove(tile)) continue;
+		if (IsBridgeAbove(tile) || IsElevatedRailAbove(tile)) continue;
 
 		/* A clear-able open space is always preferred. */
 		if ((IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees)) && CheckClearTile(tile)) {

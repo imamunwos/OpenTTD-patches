@@ -7,6 +7,7 @@ add_test_files(
     command.cpp
     blueprint.cpp
     enum_over_optimisation.cpp
+    extraplanar_infra.cpp
     flatset_type.cpp
     format_target.cpp
     history_func.cpp
@@ -21,6 +22,7 @@ add_test_files(
     serialisation.cpp
     string_consumer.cpp
     string_func.cpp
+    sprite_smoothing.cpp
     strings_func.cpp
     test_bitset.cpp
     test_main.cpp
@@ -29,6 +31,7 @@ add_test_files(
     test_network_debug.cpp
     test_network_revision.cpp
     test_script_admin.cpp
+    test_view_rotation.cpp
     test_window_desc.cpp
     tilearea.cpp
     train_decouple.cpp

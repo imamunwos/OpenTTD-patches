@@ -44,6 +44,7 @@
 #include "newgrf_roadstop.h"
 #include "tile_cmd.h"
 #include "underground_road.h"
+#include "elevated_rail.h"
 #include "buried_rail_depot.h"
 #include "slope_func.h"
 
@@ -66,20 +67,22 @@ static int UpdateRoadVehicleInclination(RoadVehicle *v, bool new_tile, bool upda
 	}
 
 	const int old_z = v->z_pos;
-	v->z_pos = (buried ? v->buried_level : GetTileZ(v->tile)) * int(TILE_HEIGHT);
-	if (buried) {
-		const auto it = FindBuriedRoadTile(v->buried_level, v->tile);
-		if (it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid) {
-			const BuriedRoad &road = it->second;
-			const Axis axis = DiagDirToAxis(road.uphill);
-			const int along = (axis == Axis::X ? v->x_pos : v->y_pos) & TILE_UNIT_MASK;
-			/* Sample the same physical grade in either direction, including while reversing.
-			 * Use the surface slope's rounding at the two tile boundaries. */
-			const int progress = road.uphill == AxisToDiagDir(axis) ? along + 1 : int(TILE_SIZE) - along;
-			const int low = GetBuriedRoadExitLevel(road, ReverseDiagDir(road.uphill));
-			const int high = GetBuriedRoadExitLevel(road, road.uphill);
-			v->z_pos = low * int(TILE_HEIGHT) + (high - low) * progress * int(TILE_HEIGHT) / int(TILE_SIZE);
-		}
+	int low = buried ? v->buried_level : GetTileZ(v->tile);
+	DiagDirection uphill = DiagDirection::Invalid;
+	if (!buried) {
+		if (const auto *ramp = FindElevatedRoadRamp(v->tile); ramp != nullptr) uphill = ramp->portal_inward;
+	} else if (const auto it = FindBuriedRoadTile(v->buried_level, v->tile); it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid) {
+		low = it->second.level;
+		uphill = it->second.uphill;
+	}
+	v->z_pos = low * int(TILE_HEIGHT);
+	if (uphill != DiagDirection::Invalid) {
+		const Axis axis = DiagDirToAxis(uphill);
+		const int along = (axis == Axis::X ? v->x_pos : v->y_pos) & TILE_UNIT_MASK;
+		/* Sample the same physical grade in either direction, including while reversing.
+		 * Use the surface slope's rounding at the two tile boundaries. */
+		const int progress = uphill == AxisToDiagDir(axis) ? along + 1 : int(TILE_SIZE) - along;
+		v->z_pos += progress * int(TILE_HEIGHT) / int(TILE_SIZE);
 	}
 	v->gv_flags.Reset({GroundVehicleFlag::GoingUp, GroundVehicleFlag::GoingDown});
 	v->UpdateViewport(true, update_delta);
@@ -215,6 +218,8 @@ static void GetRoadVehIcon(EngineID engine, EngineImageType image_type, VehicleS
 void RoadVehicle::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
 {
 	uint8_t spritenum = this->spritenum;
+
+	if (image_type == EngineImageType::OnMap) direction = ToView(direction);
 
 	if (IsCustomVehicleSpriteNum(spritenum)) {
 		if (spritenum == CUSTOM_VEHICLE_SPRITENUM_REVERSED) direction = ReverseDir(direction);
@@ -556,10 +561,12 @@ void RoadVehicle::MarkDirty()
 
 void RoadVehicle::UpdateDeltaXY()
 {
+	const Direction direction = ToView(this->direction);
+
 	/* Set common defaults. */
 	this->bounds = {{-1, -1, 0}, {3, 3, 6}, {}};
 
-	if (!IsDiagonalDirection(this->direction)) {
+	if (!IsDiagonalDirection(direction)) {
 		static const DiagDirectionIndexArray<Point> _sign_table{{{
 			/* x, y */
 			{-1, -1}, // Direction::N
@@ -571,11 +578,11 @@ void RoadVehicle::UpdateDeltaXY()
 		int half_shorten = (VEHICLE_LENGTH - this->gcache.cached_veh_length) / 2;
 
 		/* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
-		this->bounds.offset.x -= half_shorten * _sign_table[DirToDiagDir(this->direction)].x;
-		this->bounds.offset.y -= half_shorten * _sign_table[DirToDiagDir(this->direction)].y;
+		this->bounds.offset.x -= half_shorten * _sign_table[DirToDiagDir(direction)].x;
+		this->bounds.offset.y -= half_shorten * _sign_table[DirToDiagDir(direction)].y;
 	} else {
 		/* Unlike trains, road vehicles do not have their offsets moved to the centre. */
-		switch (this->direction) {
+		switch (direction) {
 				/* Shorten southern corner of the bounding box according the vehicle length. */
 			case Direction::NE:
 				this->bounds.origin.x = -3;
@@ -1575,7 +1582,7 @@ static bool RoadVehLeaveDepot(RoadVehicle *v, bool first)
 	v->x_pos = x;
 	v->y_pos = y;
 	v->UpdatePosition();
-	v->UpdateInclination(true, true);
+	UpdateRoadVehicleInclination(v, true, true);
 
 	InvalidateWindowData(WindowClass::VehicleDepot, buried_depot != nullptr ? BuriedDepotWindowNumber(buried_depot->index) : v->tile.base());
 
@@ -1602,7 +1609,7 @@ static void RoadVehReleasePlacedPart(RoadVehicle *v)
 	v->x_pos = TileX(v->tile) * TILE_SIZE + rdp[RVC_DEFAULT_START_FRAME].x;
 	v->y_pos = TileY(v->tile) * TILE_SIZE + rdp[RVC_DEFAULT_START_FRAME].y;
 	v->UpdatePosition();
-	v->UpdateInclination(true, true);
+	UpdateRoadVehicleInclination(v, true, true);
 	v->UpdateIsDrawn();
 }
 
@@ -2136,7 +2143,9 @@ again:
 					case TRACKDIR_RVREV_SW: needed = ROAD_NE; break;
 					case TRACKDIR_RVREV_NW: needed = ROAD_SE; break;
 				}
+				const bool on_layer = v->buried_level != INT16_MIN || _unfinished_road_portals.contains(v->tile);
 				auto tile_turn_ok = [&]() -> bool {
+					if (on_layer) return false;
 					if (IsNormalRoadTile(tile)) {
 						return !HasRoadWorks(tile) && HasTileAnyRoadType(tile, v->compatible_roadtypes) && (needed & GetRoadBits(tile, RoadTramType::Tram)) != ROAD_NONE;
 					} else if (IsRoadCustomBridgeHeadTile(tile)) {
@@ -2156,7 +2165,7 @@ again:
 					 *   going to cause the tram to split up.
 					 * - Or the front of the tram can drive over the next tile.
 					 */
-				} else if (!v->IsFrontEngine() || !CanBuildTramTrackOnTile(v->owner, tile, v->roadtype, needed) || GetAnyRoadBits(v->tile, RoadTramType::Tram, false).Reset(needed).Any()) {
+				} else if (on_layer || !v->IsFrontEngine() || !CanBuildTramTrackOnTile(v->owner, tile, v->roadtype, needed) || GetAnyRoadBits(v->tile, RoadTramType::Tram, false).Reset(needed).Any()) {
 					/*
 					 * Taking the 'small' corner for trams only happens when:
 					 * - We are not the from vehicle of an articulated tram.
@@ -2167,8 +2176,11 @@ again:
 					 * the tram needs to start at an offset in the tram turning 'code'
 					 * for 'big' corners. It furthermore does not go to the next tile,
 					 * so that needs to be fixed too.
+					 *
+					 * On a deck or underground there is no loop beyond the end of the track.
 					 */
 					tile = v->tile;
+					tile_level = v->buried_level;
 					start_frame = RVC_TURN_AROUND_START_FRAME_SHORT_TRAM;
 				} else {
 					/* The company can build on the next tile, so wait till they do. */
@@ -2285,7 +2297,7 @@ again:
 		Trackdir dir;
 		uint turn_around_start_frame = RVC_TURN_AROUND_START_FRAME;
 
-		if (RoadTypeIsTram(v->roadtype) && !IsRoadDepotTile(v->tile) && HasExactlyOneBit(GetAnyRoadBits(v->tile, RoadTramType::Tram, false))) {
+		if (RoadTypeIsTram(v->roadtype) && v->buried_level == INT16_MIN && !IsRoadDepotTile(v->tile) && HasExactlyOneBit(GetAnyRoadBits(v->tile, RoadTramType::Tram, false))) {
 			/*
 			 * The tram is turning around with one tram 'roadbit'. This means that
 			 * it is using the 'big' corner 'drive data'. However, to support the

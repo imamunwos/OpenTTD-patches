@@ -8,6 +8,7 @@
 /** @file object_cmd.cpp Handling of object tiles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "blueprint.h"
 #include "clear_map.h"
 
@@ -377,6 +378,12 @@ CommandCost CmdBuildObject(DoCommandFlags flags, TileIndex tile, ObjectType type
 	}
 	if (cost.Failed()) return cost;
 
+	if (type != OBJECT_OWNED_LAND) {
+		for (TileIndex t : ta) {
+			if (CommandCost ret = CheckBuildBelowElevatedRail(t, ELEVATED_RAIL_NEVER_BELOW); ret.Failed()) return ret;
+		}
+	}
+
 	/* Finally do a check for bridges. */
 	if (type < NEW_OBJECT_OFFSET || !_settings_game.construction.allow_grf_objects_under_bridges) {
 		for (TileIndex t : ta) {
@@ -580,6 +587,12 @@ Foundation GetFoundation_Object(TileIndex tile, Slope tileh);
 /** @copydoc DrawTileProc */
 static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 {
+	if (IsElevatedGroundRamp(ti->tile)) {
+		/* Only the ground: the ramp is drawn with the rest of the elevated railway. */
+		DrawClearLandTile(ti, 3);
+		DrawBridgeMiddle(ti);
+		return;
+	}
 	if (!_unfinished_portals.empty()) {
 		auto it = _unfinished_portals.find(ti->tile);
 		if (it != _unfinished_portals.end()) {
@@ -609,7 +622,7 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		if (spec->ctrl_flags.Test(ObjectCtrlFlag::EdgeFoundation)) {
 			uint8_t flags = spec->edge_foundation[obj->view];
 			DiagDirection edge = (DiagDirection)GB(flags, 0, 2);
-			Slope incline = InclinedSlope(edge);
+			Slope incline = InclinedSlope(ToView(edge));
 			Foundation foundation = GetFoundation_Object(ti->tile, ti->tileh);
 			switch (foundation) {
 				case Foundation::None:
@@ -645,7 +658,8 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		PaletteID palette = to == OWNER_NONE ? PAL_NONE : GetCompanyPalette(to);
 
 		if (type == OBJECT_HQ) {
-			TileIndexDiffCUnsigned diff = TileIndexToTileIndexDiffCUnsigned(ti->tile, Object::GetByTile(ti->tile)->location.tile);
+			const TileArea &location = Object::GetByTile(ti->tile)->location;
+			const Point diff = WorldToViewInRect(TileX(ti->tile) - TileX(location.tile), TileY(ti->tile) - TileY(location.tile), location.w, location.h);
 			dts = &_object_hq[GetCompanyHQSize(ti->tile) << 2 | diff.y << 1 | diff.x];
 		} else {
 			dts = &_objects[type];
@@ -725,6 +739,7 @@ static void ReallyClearObjectTile(Object *o)
 		if (road != _buried_roads.end()) road->second.portal_mouth = false;
 		NotifyBuriedRoadLayoutChange();
 	}
+	if (IsElevatedGroundRamp(mouth)) RemoveElevatedGroundRamp(mouth);
 	const auto rail_portal = GetBuriedRailPortal(mouth);
 	if (_unfinished_portals.erase(mouth) != 0) {
 		if (rail_portal && Company::IsValidID(GetTileOwner(mouth))) {
@@ -799,7 +814,12 @@ static CommandCost ClearTile_Object(TileIndex tile, DoCommandFlags flags)
 	const ObjectSpec *spec = ObjectSpec::Get(type);
 
 	CommandCost cost(ExpensesType::Construction, spec->GetClearCost() * ta.w * ta.h / 5);
-	if (_unfinished_portals.contains(tile)) {
+	if (IsElevatedGroundRamp(tile)) {
+		const bool road = _unfinished_road_portals.contains(tile);
+		cost = CommandCost(ExpensesType::Construction, _price[road ? Price::ClearRoad : Price::ClearRail] + _price[Price::ClearBridge]);
+		if (auto ret = CheckElevatedRampRemoval(tile); ret.Failed()) return ret;
+		if (auto ret = EnsureNoVehicleOnGround(tile); ret.Failed()) return ret;
+	} else if (_unfinished_portals.contains(tile)) {
 		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearRail]);
 		const int16_t mouth_level = static_cast<int16_t>(GetTileZ(tile));
 		for (const auto &[id, claim] : _underground_reservations.Claims()) {
@@ -1158,7 +1178,7 @@ static bool TryBuildLighthouseNearTile(TileIndex coast_tile)
 
 	/* Find a suitable tile nearby to build. */
 	for (TileIndex build_tile : SpiralTileSequence(coast_tile, 3)) {
-		if (!IsTileType(build_tile, TileType::Clear) || !IsTileFlat(build_tile) || IsBridgeAbove(build_tile)) continue;
+		if (!IsTileType(build_tile, TileType::Clear) || !IsTileFlat(build_tile) || IsBridgeAbove(build_tile) || IsElevatedRailAbove(build_tile)) continue;
 		BuildObject(OBJECT_LIGHTHOUSE, build_tile);
 
 		/* Generate rocks from each coast tile surrounding the chosen coast tile. This is done because we don't have
@@ -1266,7 +1286,7 @@ static bool TryBuildTransmitter()
 {
 	TileIndex tile = RandomTile();
 	int h;
-	if (IsTileType(tile, TileType::Clear) && IsTileFlat(tile, &h) && h >= 4 && !IsBridgeAbove(tile)) {
+	if (IsTileType(tile, TileType::Clear) && IsTileFlat(tile, &h) && h >= 4 && !IsBridgeAbove(tile) && !IsElevatedRailAbove(tile)) {
 		for (auto t : SpiralTileSequence(tile, 9)) {
 			if (IsObjectTypeTile(t, OBJECT_TRANSMITTER)) return false;
 		}
@@ -1391,7 +1411,7 @@ static int GetObjectEffectiveZ(TileIndex tile, const ObjectSpec *spec, int z, Sl
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
-	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
+	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile) || IsElevatedGroundRamp(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
 	ObjectType type = GetObjectType(tile);
 
 	auto update_water_class = [&]() {

@@ -146,6 +146,7 @@ struct ObjectScopeResolver : public ScopeResolver {
 	const ObjectSpec *spec; ///< Specification of the object type.
 	TileIndex tile;         ///< The tile related to the object.
 	uint8_t view;           ///< The view of the object.
+	std::optional<uint32_t> drawn_position = std::nullopt; ///< While drawing in a rotated view: value of variable 40 to use, #view is then the view to draw.
 
 	/**
 	 * Constructor of an object scope resolver.

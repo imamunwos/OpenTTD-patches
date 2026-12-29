@@ -35,6 +35,8 @@ Viewport *IsPtInWindowViewport(const Window *w, int x, int y);
 Point TranslateXYToTileCoord(const Viewport *vp, int x, int y, bool clamp_to_map = true);
 Point GetTileBelowCursor();
 TileIndex GetRailBridgeDeckBelowCursor();
+struct BaseStation *GetElevatedFacilityBelowCursor();
+const struct Depot *GetElevatedDepotBelowCursor();
 TileIndex GetBridgeDeckBelowCursor(TransportType transport_type);
 struct Waypoint;
 void DrawBridgeWaypointSelection(const TileInfo &deck, const Waypoint *wp);
@@ -203,5 +205,7 @@ struct ViewportRouteLabel {
 /** Draw a client route: one line between each pair of stops, and a label box at each labelled stop. */
 void SetViewportClientRoute(const std::vector<StationID> &stations, const std::vector<ViewportRouteLabel> &labels, Colours colour = Colours::White);
 void RemoveViewportClientRoute();
+
+Point GetRotatedViewportPosition(const Viewport &vp, Point pt, uint8_t rotation);
 
 #endif /* VIEWPORT_FUNC_H */

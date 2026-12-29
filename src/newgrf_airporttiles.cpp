@@ -512,6 +512,8 @@ bool DrawNewAirportTile(TileInfo *ti, Station *st, const AirportTileSpec *airts)
 	if (draw_foundation) DrawFoundation(ti, Foundation::Leveled);
 
 	const PaletteID palette = Company::IsValidID(st->owner) ? GetCompanyPalette(st->owner) : PALETTE_TO_GREY;
+	/* There is only artwork for one side, mirroring keeps the runways in place. */
+	ScopedMirroredSprites mirrored(IsViewAxisSwapped());
 	AirportDrawTileLayout(ti, group, palette);
 	return true;
 }

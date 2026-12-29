@@ -306,7 +306,7 @@ struct Train final : public GroundVehicle<Train, VehicleType::Train> {
 	int GetDisplayMaxSpeed() const override { return this->vcache.cached_max_speed; }
 	RailType GetRunningRailType() const
 	{
-		if (this->track == TRACK_BIT_DEPOT || (this->vehstatus.Test(VehState::Hidden) && IsTrainOnBuriedRail(this))) return this->GetUndergroundRunningRailType();
+		if (this->track == TRACK_BIT_DEPOT || IsTrainOnBuriedRail(this)) return this->GetUndergroundRunningRailType();
 		return GetRailTypeByTrackBit(this->tile, this->track);
 	}
 	DiagDirection GetDepotFacing() const;

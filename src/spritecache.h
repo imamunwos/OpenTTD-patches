@@ -36,6 +36,7 @@ enum SpriteCacheCtrlFlags {
 	SCC_PAL_ZOOM_START            =  0, ///< Start bit of present zoom levels in palette mode.
 	SCC_32BPP_ZOOM_START          =  6, ///< Start bit of present zoom levels in 32bpp mode.
 	SCCF_WARNED                   = 12, ///< True iff the user has been warned about incorrect use of this sprite.
+	SCCF_MIRRORED                 = 13, ///< True iff the image is mirrored horizontally after loading, see GetMirroredSprite.
 };
 
 extern uint _sprite_cache_size;
@@ -83,6 +84,7 @@ size_t GetGRFSpriteOffset(uint32_t id);
 bool LoadNextSprite(SpriteID load_index, SpriteFile &file, uint file_sprite_id);
 bool SkipSpriteData(SpriteFile &file, uint8_t type, uint16_t num);
 void DupSprite(SpriteID old_spr, SpriteID new_spr);
+SpriteID GetMirroredSprite(SpriteID sprite);
 
 #if !defined(DEDICATED)
 uint32_t GetSpriteMainColour(SpriteID sprite_id, PaletteID palette_id);

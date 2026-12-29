@@ -437,7 +437,22 @@ static const uint16_t AIRTYPE_SPRITE_TOTAL_COUNT           = AIRTYPE_SPRITE_COUN
 
 /* From where can we start putting NewGRFs? */
 static const SpriteID SPR_DIAGONAL_PLATFORMS_BASE = SPR_AIRTYPE_BASE + AIRTYPE_SPRITE_TOTAL_COUNT;
-static const SpriteID SPR_NEWGRFS_BASE = SPR_DIAGONAL_PLATFORMS_BASE + 32;
+/* Decks and piers of elevated railways and roads, see media/baseset/elevated_decks.py.
+ * Halves of a tile are ordered N, S, W, E. */
+static const SpriteID SPR_ELEVATED_DECK           = SPR_DIAGONAL_PLATFORMS_BASE + 32; ///< Whole tile and four halves.
+static const SpriteID SPR_ELEVATED_PARAPET        = SPR_ELEVATED_DECK + 5;     ///< One for each DiagDirection.
+static const SpriteID SPR_ELEVATED_PARAPET_CUT    = SPR_ELEVATED_PARAPET + 4;  ///< Along the cut of the four halves.
+static const SpriteID SPR_ELEVATED_EDGE           = SPR_ELEVATED_PARAPET_CUT + 4; ///< Edge without a parapet, SE and SW.
+static const SpriteID SPR_ELEVATED_RAMP           = SPR_ELEVATED_EDGE + 2;     ///< One for each uphill DiagDirection, as the following.
+static const SpriteID SPR_ELEVATED_RAMP_BACK      = SPR_ELEVATED_RAMP + 4;
+static const SpriteID SPR_ELEVATED_RAMP_FRONT     = SPR_ELEVATED_RAMP_BACK + 4;
+static const SpriteID SPR_ELEVATED_RAMP_WALL      = SPR_ELEVATED_RAMP_FRONT + 4; ///< Front with a retaining wall down to the ground.
+static const SpriteID SPR_ELEVATED_PIER_HEAD      = SPR_ELEVATED_RAMP_WALL + 4; ///< One for each Axis of the route.
+static const SpriteID SPR_ELEVATED_PIER_SHAFT     = SPR_ELEVATED_PIER_HEAD + 2;
+static const SpriteID SPR_ELEVATED_PIER_SHAFT_TOP = SPR_ELEVATED_PIER_SHAFT + 1;
+static const SpriteID SPR_ELEVATED_PIER_FOOT      = SPR_ELEVATED_PIER_SHAFT_TOP + 1;
+static const SpriteID SPR_ELEVATED_SHADOW         = SPR_ELEVATED_PIER_FOOT + 1; ///< Whole tile and four halves.
+static const SpriteID SPR_NEWGRFS_BASE = SPR_ELEVATED_SHADOW + 5;
 
 /* Manager face sprites */
 static const SpriteID SPR_GRADIENT = 874; // background gradient behind manager face

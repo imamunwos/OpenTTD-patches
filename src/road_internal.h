@@ -20,5 +20,6 @@ RoadBits CleanUpRoadBits(const TileIndex tile, RoadBits org_rb);
 CommandCost CheckAllowRemoveRoad(TileIndex tile, RoadBits remove, Owner owner, RoadTramType rtt, DoCommandFlags flags, bool town_check = true);
 
 void DrawRoadCatenary(const TileInfo *ti);
+void DrawRoadTypeCatenary(const TileInfo *ti, RoadType rt, RoadBits rb, Owner owner);
 
 #endif /* ROAD_INTERNAL_H */

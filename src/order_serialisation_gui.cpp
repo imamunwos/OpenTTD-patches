@@ -174,7 +174,7 @@ struct OrderListImportErrorsWindow : GeneralVehicleWindow
 		};
 
 		if (this->errs.global.size() > 0) {
-			DrawSectionTitle("[Global Errors]");
+			DrawSectionTitle(GetString(STR_ORDER_IMPORT_ERRORS_GLOBAL));
 
 			for (const OrderImportErrors::Error &err : this->errs.global) {
 				if (CheckVisibleAndIncrementRow()) {
@@ -184,11 +184,11 @@ struct OrderListImportErrorsWindow : GeneralVehicleWindow
 		}
 
 		if (this->errs.schedule.size() > 0) {
-			DrawSectionTitle("[Dispatch Errors]");
+			DrawSectionTitle(GetString(STR_ORDER_IMPORT_ERRORS_DISPATCH));
 
 			for (const auto &[key, value] : this->errs.schedule) {
 				if (CheckVisibleAndIncrementRow()) {
-					DrawRawString(fmt::format("Schedule {} :", key));
+					DrawRawString(GetString(STR_ORDER_IMPORT_ERRORS_SCHEDULE, key));
 				}
 				for (const auto &err : value) {
 					if (CheckVisibleAndIncrementRow()) {
@@ -199,7 +199,7 @@ struct OrderListImportErrorsWindow : GeneralVehicleWindow
 		}
 
 		if (this->errs.order.size() > 0) {
-			DrawSectionTitle("[Order Errors]");
+			DrawSectionTitle(GetString(STR_ORDER_IMPORT_ERRORS_ORDER));
 
 			AutoRestoreBackup flag_backup(const_cast<Vehicle *>(this->vehicle)->vehicle_flags, this->saved_vehicle_flags);
 			AutoRestoreBackup order_backup(const_cast<Vehicle *>(this->vehicle)->orders, const_cast<OrderList *>(&this->saved_orders));
