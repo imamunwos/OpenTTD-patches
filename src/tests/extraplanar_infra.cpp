@@ -13,11 +13,13 @@
 #include "../economy_func.h"
 #include "../elevated_rail.h"
 #include "../engine_base.h"
+#include "../landscape_cmd.h"
 #include "../extraplanar_infra.h"
 #include "../extraplanar_rail.h"
 #include "../extraplanar_reservation.h"
 #include "../map_func.h"
 #include "../network/network.h"
+#include "../newgrf_object.h"
 #include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
 #include "../order_base.h"
@@ -1117,6 +1119,7 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Underground ramps - rail joins two levels
 {
 	SetFlatMapHeight(4);
 	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	Company::Get(_current_company)->clear_limit = UINT32_MAX;
 	const auto lay = [](uint from, uint to, int16_t level) {
 		return CmdBuriedTrack(DoCommandFlag::Execute, TileXY(to, 10), TileXY(from, 10), RAILTYPE_RAIL, TRACK_X, level, false);
 	};
@@ -1134,7 +1137,8 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Underground ramps - rail joins two levels
 	CHECK(FindBuriedTile(-1, TileXY(15, 10))->second.uphill == DiagDirection::SW);
 
 	/* A ramp needs cover, a permitted depth and two free levels. */
-	CHECK(ramp(30, 4).GetErrorMessage() == STR_ERROR_UNDERGROUND_COVER);
+	/* At the height of flat ground it becomes an entrance from the surface. */
+	CHECK(ramp(30, 4, DiagDirection::SW, {}).Succeeded());
 	CHECK(ramp(30, 3, DiagDirection::SW, {}).Succeeded());
 	CHECK(ramp(30, -15, DiagDirection::SW, {}).Succeeded());
 	CHECK(ramp(30, -16).Failed());
@@ -1188,4 +1192,60 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Underground ramps - road joins two levels
 	REQUIRE(CmdLevelUnderground(DoCommandFlag::Execute, TileXY(31, 11), TileXY(31, 10), false, LevelMode::Raise, 1).Succeeded());
 	CHECK(FindBuriedRoadTile(1, TileXY(30, 10))->second.uphill == DiagDirection::SW);
 	CHECK(FindBuriedRoadTile(1, TileXY(30, 10))->second.bits == ROAD_X.base());
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Walled entrances - flat ground leads to the level below on a single tile", "[walled-entrance]")
+{
+	/* The entrances stand on object tiles, whose size comes from the object table. */
+	ResetObjects();
+	SetFlatMapHeight(4);
+	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	Company::Get(_current_company)->clear_limit = UINT32_MAX;
+	_settings_game.construction.max_tunnel_length = 64;
+	const TileIndex rail = TileXY(15, 10), road = TileXY(15, 20);
+
+	/* Track on both sides: below the ground on the left, the entrance rises towards the right. */
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(14, 10), TileXY(10, 10), RAILTYPE_RAIL, TRACK_X, 3, false).Succeeded());
+	CHECK(CmdElevatedRamp({}, rail, RAILTYPE_RAIL, 4, DiagDirection::SW).Succeeded());
+	REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, rail, RAILTYPE_RAIL, 4, DiagDirection::SW).Succeeded());
+	CHECK(IsWalledEntrance(rail));
+	CHECK(GetWalledEntranceDirection(rail) == DiagDirection::NE);
+	CHECK(GetTileSlope(rail) == SLOPE_FLAT);
+	CHECK(GetTileZ(rail) == 4);
+	CHECK(IsTileType(rail, TileType::Object));
+	const auto portal = GetExtraplanarPortalInfo(rail);
+	REQUIRE(portal.has_value());
+	CHECK(portal->surface_level == 4);
+	CHECK(portal->level == 3);
+	CHECK(portal->inward_dir == DiagDirection::NE);
+	CHECK_FALSE(portal->hides_vehicle);
+	CHECK(CmdElevatedRamp({}, rail, RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_ALREADY_BUILT);
+
+	REQUIRE(Lay(TileXY(10, 20), TileXY(14, 20), ROAD_X, 3).Succeeded());
+	REQUIRE(CmdElevatedRoadRamp(DoCommandFlag::Execute, road, ROADTYPE_ROAD, 4, DiagDirection::SW).Succeeded());
+	CHECK(GetRoadPortalDirection(road) == DiagDirection::NE);
+	CHECK(GetRoadPortalLevel(road) == 3);
+
+	/* The ramp goes with its surface tile, and the tile goes with the ramp. */
+	REQUIRE(Command<Commands::LandscapeClear>::Do(DoCommandFlag::Execute, rail).Succeeded());
+	CHECK_FALSE(IsWalledEntrance(rail));
+	CHECK_FALSE(_unfinished_portals.contains(rail));
+	CHECK(FindBuriedTile(3, rail) == _buried_tracks.end());
+	CHECK(IsTileType(rail, TileType::Clear));
+	REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, rail, RAILTYPE_RAIL, 4, DiagDirection::SW).Succeeded());
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, rail, rail, RAILTYPE_RAIL, TRACK_X, 3, true).Succeeded());
+	CHECK_FALSE(_unfinished_portals.contains(rail));
+	CHECK(IsTileType(rail, TileType::Clear));
+	REQUIRE(CmdElevatedRamp(DoCommandFlag::Execute, rail, RAILTYPE_RAIL, 4, DiagDirection::SW).Succeeded());
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, rail, rail, 3, false).Succeeded());
+	CHECK(IsTileType(rail, TileType::Clear));
+	CHECK(FindBuriedTile(3, rail) == _buried_tracks.end());
+	REQUIRE(CmdClearBuriedArea(DoCommandFlag::Execute, road, road, 3, false).Succeeded());
+	CHECK(IsTileType(road, TileType::Clear));
+	CHECK(_unfinished_road_portals.empty());
+	CHECK(FindBuriedRoadTile(3, road) == _buried_roads.end());
+
+	/* Not on top of what already lies below. */
+	CHECK(CmdElevatedRamp({}, TileXY(12, 10), RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	CHECK(CmdElevatedRamp({}, TileXY(12, 20), RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_MUST_REMOVE_ROAD_FIRST);
 }

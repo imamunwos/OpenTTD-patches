@@ -1596,6 +1596,7 @@ static CommandCost CmdBuriedSignalImpl(DoCommandFlags flags, TileIndex end, Tile
 		if (!IsValidTile(tile)) return CMD_ERROR;
 		const auto voxel = QueryExtraplanarVoxel(level, tile);
 		if (level > _settings_game.construction.map_height_limit && voxel.domain != ExtraplanarVoxelDomain::AerialBridge) return CMD_ERROR;
+		if (!remove && (IsWalledEntrance(tile) && level >= int(GetTileZ(tile)) - 1)) return CommandCost(STR_ERROR_CAN_T_BUILD_SIGNALS_HERE);
 		if (!remove && (voxel.infra_kind == ExtraplanarInfraKind::BridgeHeadRamp || voxel.infra_kind == ExtraplanarInfraKind::ViaductRamp)) return CommandCost(STR_ERROR_CAN_T_BUILD_SIGNALS_HERE);
 		const auto it = voxel.domain == ExtraplanarVoxelDomain::AerialBridge ? _buried_tracks.find({voxel.infra->level, tile}) : FindBuriedTile(level, tile);
 		if (it == _buried_tracks.end() || !HasBit(it->second.bits, TrackdirToTrack(td))) return CommandCost(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
@@ -1731,6 +1732,11 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 			it = FindBuriedTile(z, t);
 			if (!remove && int(GetTileZ(t)) <= z + GetSlopeMaxZ(slope)) return CommandCost(STR_ERROR_UNDERGROUND_COVER);
 			if (IsTunnelInWay(t, z, ITIWF_IGNORE_BURIED_TRACK) || (slope != SLOPE_FLAT && IsTunnelInWay(t, z + 1, ITIWF_IGNORE_BURIED_TRACK))) return CommandCost(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY);
+			if (remove && IsWalledEntrance(t) && level == int(GetTileZ(t)) - 1) {
+				/* The entrance goes as a whole, together with its surface tile. */
+				auto removal = Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Reset({DoCommandFlag::Execute, DoCommandFlag::Auto}), t);
+				if (removal.Failed()) return removal;
+			}
 			/* No level crossings underground: rail and road never share a tile on one level. A grade counts on both of its levels. */
 			if (!remove && FindBuriedRoadTile(z, t) != _buried_roads.end()) return CommandCost(STR_ERROR_UNDERGROUND_NO_CROSSING);
 		}
@@ -1783,6 +1789,10 @@ CommandCost CmdBuriedTrack(DoCommandFlags flags, TileIndex end, TileIndex start,
 					}
 					RemoveElevatedRailCell(z, t);
 				}
+			}
+			if (bits == 0 && !is_aerial_bridge && IsWalledEntrance(t) && level == int(GetTileZ(t)) - 1) {
+				Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Reset(DoCommandFlag::Auto), t);
+				continue;
 			}
 			auto it = is_aerial_bridge ? _buried_tracks.find({z, t}) : FindBuriedTile(z, t);
 			if (it == _buried_tracks.end()) {
@@ -2688,7 +2698,10 @@ static bool CheckSignalAutoFill(TileIndex &tile, Trackdir &td, int16_t &level, i
 
 	const auto mouth = GetBuriedRailPortal(tile);
 	int exit_level = level;
-	if (mouth && mouth->entry_level == level && TrackdirToTrack(td) == TrackdirToTrack(mouth->direction)) {
+	/* An entrance on flat ground leads to the level below the surface. */
+	const bool walled = mouth && IsWalledEntrance(tile);
+	if (mouth && (walled && td != mouth->direction ? mouth->exit_level : mouth->entry_level) == level && TrackdirToTrack(td) == TrackdirToTrack(mouth->direction)) {
+		if (walled && td == mouth->direction) exit_level = mouth->exit_level;
 		if (td == ReverseTrackdir(mouth->direction)) {
 			level = INT16_MIN;
 			return CheckSignalAutoFill(tile, td, level, signal_ctr, remove, allow_station, allow_buried);
@@ -2701,7 +2714,7 @@ static bool CheckSignalAutoFill(TileIndex &tile, Trackdir &td, int16_t &level, i
 		exit_level = piece->exit_level;
 	}
 
-	if (candidate && candidate->entry_level == exit_level && travel == ReverseDiagDir(TrackdirToExitdir(candidate->direction))) {
+	if (candidate && (IsWalledEntrance(next) ? candidate->exit_level : candidate->entry_level) == exit_level && travel == ReverseDiagDir(TrackdirToExitdir(candidate->direction))) {
 		if (GetTileOwner(next) != _current_company) return false;
 		const auto rail = _buried_tracks.find({exit_level, next});
 		if (!remove && rail != _buried_tracks.end() && rail->second.signals != 0) return false;
@@ -3217,23 +3230,25 @@ static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flag
 	const CommandCost no_track(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
 	const auto *deck = elevated ? FindElevatedRailCell(level, tile) : nullptr;
 	if (elevated && deck == nullptr) return no_track;
-	const bool surface = !elevated && IsSurfaceTileVisibleAtLevel(tile, level);
+	/* The ramp of an entrance on flat ground is one piece with its mouth, from either level. */
+	const DiagDirection walled = elevated ? DiagDirection::Invalid : GetWalledEntranceDirection(tile);
+	const bool surface = !elevated && (IsSurfaceTileVisibleAtLevel(tile, level) || (walled != DiagDirection::Invalid && level == int(GetTileZ(tile)) - 1));
 	const auto mouth = surface ? _unfinished_portals.find(tile) : _unfinished_portals.end();
 	if (surface && mouth == _unfinished_portals.end()) return std::nullopt;
-	const int floor = deck != nullptr ? deck->level : surface ? GetTileZ(tile) : GetUndergroundGround(level, tile).second;
+	const int floor = deck != nullptr ? deck->level : surface ? int(GetTileZ(tile)) - (walled != DiagDirection::Invalid) : GetUndergroundGround(level, tile).second;
 	auto buried = surface || elevated ? _buried_tracks.find({floor, tile}) : FindBuriedTile(floor, tile);
 	BuriedTrack *rail = buried == _buried_tracks.end() ? nullptr : &buried->second;
 	TrackBits bits;
 	if (surface) {
 		if (!IsTileType(tile, TileType::Object) || !IsObjectType(tile, OBJECT_OWNED_LAND)) return CMD_ERROR;
-		const auto dir = GetInclinedSlopeDirection(GetTileSlope(tile));
+		const auto dir = walled != DiagDirection::Invalid ? walled : GetInclinedSlopeDirection(GetTileSlope(tile));
 		if (dir == DiagDirection::Invalid) return CMD_ERROR;
 		bits = TrackToTrackBits(DiagDirToDiagTrack(dir));
 		if (track != INVALID_TRACK && !HasBit(bits, track)) return no_track;
 		/* A signal record may accompany this mouth. Don't touch a crossing,
 		 * station, lower ramp, or a piece owned by a different company. */
 		if (rail != nullptr && (rail->level != floor || rail->owner != GetTileOwner(tile).base() || rail->label != mouth->second ||
-				rail->bits != bits || rail->uphill != DiagDirection::Invalid || rail->HasFacility())) rail = nullptr;
+				rail->bits != bits || (rail->uphill != DiagDirection::Invalid && walled == DiagDirection::Invalid) || rail->HasFacility())) rail = nullptr;
 	} else {
 		if (rail == nullptr || rail->bits == 0 || (track != INVALID_TRACK && !HasBit(rail->bits, track))) return no_track;
 		bits = static_cast<TrackBits>(rail->bits);
@@ -3260,7 +3275,7 @@ static std::optional<CommandCost> ConvertSelectedLayeredRail(DoCommandFlags flag
 	}
 	if (surface) {
 		for (const Train *part : VehiclesOnTile<VehicleType::Train>(tile)) {
-			if (TileVirtXY(part->x_pos, part->y_pos) == tile && part->z_pos == floor * int(TILE_HEIGHT)) {
+			if (TileVirtXY(part->x_pos, part->y_pos) == tile && (part->z_pos == floor * int(TILE_HEIGHT) || walled != DiagDirection::Invalid)) {
 				return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
 			}
 		}

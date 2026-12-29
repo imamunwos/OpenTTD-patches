@@ -32,6 +32,12 @@ CommandCost CheckBuildBelowElevatedRail(TileIndex tile, int clearance);
 CommandCost CheckElevatedRailTerraform(TileIndex tile, int z_min, int z_max);
 Money ElevatedRailCost(TileIndex tile, int level);
 
+DiagDirection GetWalledEntranceDirection(TileIndex tile);
+bool IsWalledEntrance(TileIndex tile);
+bool IsVehicleBelowEntranceRoof(const struct Vehicle *v);
+void DrawWalledEntrance(TileInfo *ti);
+bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill);
+
 void RemoveElevatedGroundRamp(TileIndex tile);
 CommandCost CheckElevatedRampRemoval(TileIndex tile);
 void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner);
@@ -56,8 +62,9 @@ struct RampToolPreview {
 };
 extern RampToolPreview _ramp_tool_preview;
 
-bool IsRampToolUsable(TileIndex tile);
-int GetRampToolUpperLevel(bool up);
+bool IsRampToolUsable(TileIndex tile, bool up);
+bool IsUndergroundRampFloor(TileIndex tile);
+int GetRampToolUpperLevel(TileIndex tile, bool up);
 bool ShowRampToolError(TileIndex tile, bool up);
 void ShowRampToolPreview(Window *w, TileIndex tile, bool up, DiagDirection uphill, bool valid, const RampConnectionProc &reaches);
 void ClearRampToolPreview();

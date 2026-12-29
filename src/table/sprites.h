@@ -452,7 +452,11 @@ static const SpriteID SPR_ELEVATED_PIER_SHAFT     = SPR_ELEVATED_PIER_HEAD + 2;
 static const SpriteID SPR_ELEVATED_PIER_SHAFT_TOP = SPR_ELEVATED_PIER_SHAFT + 1;
 static const SpriteID SPR_ELEVATED_PIER_FOOT      = SPR_ELEVATED_PIER_SHAFT_TOP + 1;
 static const SpriteID SPR_ELEVATED_SHADOW         = SPR_ELEVATED_PIER_FOOT + 1; ///< Whole tile and four halves.
-static const SpriteID SPR_NEWGRFS_BASE = SPR_ELEVATED_SHADOW + 5;
+static const SpriteID SPR_WALLED_ENTRANCE_PIT     = SPR_ELEVATED_SHADOW + 5;   ///< One for each DiagDirection in which the entrance descends.
+static const SpriteID SPR_WALLED_ENTRANCE_MOUTH   = SPR_WALLED_ENTRANCE_PIT + 4; ///< Opening below the roof, NE and NW.
+static const SpriteID SPR_WALLED_ENTRANCE_COVER   = SPR_WALLED_ENTRANCE_MOUTH + 2; ///< Roof at the lower end, one for each DiagDirection.
+static const SpriteID SPR_WALLED_ENTRANCE_WALL    = SPR_WALLED_ENTRANCE_COVER + 4; ///< Along each side of the tile.
+static const SpriteID SPR_NEWGRFS_BASE = SPR_WALLED_ENTRANCE_WALL + 4;
 
 /* Manager face sprites */
 static const SpriteID SPR_GRADIENT = 874; // background gradient behind manager face

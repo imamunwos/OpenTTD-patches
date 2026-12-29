@@ -730,29 +730,42 @@ static RailTrackCommandContainer DoRailroadTrackCmd(TileIndex start_tile, TileIn
 
 int ClassifyUndergroundRailDrag(TileIndex start, TileIndex end, Track track, int level);
 
-/**
- * Whether the tunnel tool builds a ramp between two levels on this tile, instead of a portal or tunnel.
- * Underground that is the case wherever the floor of the selected level is flat; a shaped floor or the surface takes a portal.
- */
-bool IsRampToolUsable(TileIndex tile)
+/** Whether this tile has a flat floor below the ground at the selected level, where the tunnel tool has no use but a ramp fits. */
+bool IsUndergroundRampFloor(TileIndex tile)
 {
 	if (_elevated_rail_mode) return true;
 	return _underground_rail_view && int(GetTileZ(tile)) > _rail_slice_level && GetUndergroundGround(_rail_slice_level, tile) == std::pair{SLOPE_FLAT, _rail_slice_level};
 }
 
-/** Elevation of the upper end of a ramp which leads from the selected level to the one above or below. */
-int GetRampToolUpperLevel(bool up)
+/** Elevation at which the ramp tool starts: the selected one, or the surface while no level is selected. */
+static int GetRampToolLevel(TileIndex tile)
 {
-	return _rail_slice_level + (up ? 1 : 0);
+	return _underground_rail_view ? _rail_slice_level : int(GetTileZ(tile));
+}
+
+/**
+ * Whether the ramp tool works on this tile.
+ * Flat ground at the starting level takes an entrance to the level below.
+ */
+bool IsRampToolUsable(TileIndex tile, bool up)
+{
+	if (_elevated_rail_mode || IsUndergroundRampFloor(tile)) return true;
+	return !up && GetTileSlopeZ(tile) == std::pair<Slope, int>{SLOPE_FLAT, GetRampToolLevel(tile)};
+}
+
+/** Elevation of the upper end of a ramp which leads from the starting level to the one above or below. */
+int GetRampToolUpperLevel(TileIndex tile, bool up)
+{
+	return GetRampToolLevel(tile) + (up ? 1 : 0);
 }
 
 /** Tell why the ramp tool does not work on a tile, before any command is sent. Returns whether an error was shown. */
 bool ShowRampToolError(TileIndex tile, bool up)
 {
 	StringID reason;
-	if (!IsRampToolUsable(tile)) {
+	if (!IsRampToolUsable(tile, up)) {
 		reason = STR_ERROR_RAMP_TOOL_BELOW_GROUND;
-	} else if (_elevated_rail_mode && int(GetTileZ(tile)) >= GetRampToolUpperLevel(up)) {
+	} else if (_elevated_rail_mode && int(GetTileZ(tile)) >= GetRampToolUpperLevel(tile, up)) {
 		/* The command would dig an underground ramp. */
 		reason = STR_ELEVATED_RAIL_MIXED_TRACK;
 	} else {
@@ -764,16 +777,17 @@ bool ShowRampToolError(TileIndex tile, bool up)
 
 /**
  * Elevation to which a new ramp leads, seen from the track or road it continues.
+ * @param start Elevation at which the ramp tool started.
  * @param upper Elevation of the upper end.
  * @param uphill Direction in which the ramp rises.
  * @param reaches Whether something at the given level on the neighbouring tile in this direction connects to the ramp.
- * @return The end without a connection, or without exactly one connection the end which is not at the selected level.
+ * @return The end without a connection, or without exactly one connection the end which is not at the starting level.
  */
-static int GetRampFarLevel(int upper, DiagDirection uphill, const RampConnectionProc &reaches)
+static int GetRampFarLevel(int start, int upper, DiagDirection uphill, const RampConnectionProc &reaches)
 {
 	const bool high = reaches(uphill, upper), low = reaches(ReverseDiagDir(uphill), upper - 1);
 	if (high != low) return high ? upper - 1 : upper;
-	return upper == _rail_slice_level ? upper - 1 : upper;
+	return upper == start ? upper - 1 : upper;
 }
 
 RampToolPreview _ramp_tool_preview;
@@ -799,22 +813,25 @@ void ClearRampToolPreview()
 /** Show at the cursor where a new ramp leads: an arrow in the viewport, and a tooltip with the elevations. */
 void ShowRampToolPreview(Window *w, TileIndex tile, bool up, DiagDirection uphill, bool valid, const RampConnectionProc &reaches)
 {
-	SetRampToolPreview({tile, _rail_slice_level, up, valid, up ? uphill : ReverseDiagDir(uphill)});
+	const int start = GetRampToolLevel(tile);
+	SetRampToolPreview({tile, start, up, valid, up ? uphill : ReverseDiagDir(uphill)});
 	if (!_settings_client.gui.measure_tooltip) return;
-	const int upper = GetRampToolUpperLevel(up);
+	const int upper = GetRampToolUpperLevel(tile, up);
 	const bool high = reaches(uphill, upper), low = reaches(ReverseDiagDir(uphill), upper - 1);
 	const StringID str = high && low ? STR_UNDERGROUND_GRADE_PREVIEW_JOINED : high || low ? STR_UNDERGROUND_GRADE_PREVIEW : STR_UNDERGROUND_GRADE_PREVIEW_LOOSE;
-	GuiShowTooltips(w, GetEncodedString(str, _rail_slice_level * TILE_HEIGHT_STEP, (_rail_slice_level + (up ? 1 : -1)) * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
+	GuiShowTooltips(w, GetEncodedString(str, start * TILE_HEIGHT_STEP, (start + (up ? 1 : -1)) * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
 }
 
 /** Continue the view at the elevation to which a newly built ramp leads, so construction goes on from there. */
 void FollowRamp(TileIndex tile, bool up, DiagDirection uphill, const RampConnectionProc &reaches)
 {
 	if (_shift_pressed) return;
-	const int level = GetRampFarLevel(GetRampToolUpperLevel(up), uphill, reaches);
+	const int level = GetRampFarLevel(GetRampToolLevel(tile), GetRampToolUpperLevel(tile, up), uphill, reaches);
 	/* The surface is not a deck: what continues there is built with the elevated mode switched off. */
 	if (_elevated_rail_mode && (level <= int(GetTileMaxZ(tile)) || level > int(_settings_game.construction.map_height_limit))) return;
+	const bool from_surface = !_underground_rail_view;
 	SetUndergroundRailView(true, level);
+	if (from_surface) ShowUndergroundView(true);
 }
 
 /**
@@ -829,16 +846,17 @@ void FollowRamp(TileIndex tile, bool up, DiagDirection uphill, const RampConnect
 DiagDirection ChooseRampDirection(TileIndex tile, bool up, const RampConnectionProc &reaches)
 {
 	const auto [slope, ground] = GetTileSlopeZ(tile);
-	if (const DiagDirection dir = GetInclinedSlopeDirection(slope); dir != DiagDirection::Invalid && ground == GetRampToolUpperLevel(up) - 1) return dir;
+	if (const DiagDirection dir = GetInclinedSlopeDirection(slope); dir != DiagDirection::Invalid && ground == GetRampToolUpperLevel(tile, up) - 1) return dir;
 
 	const int x = _tile_fract_coords.x, y = _tile_fract_coords.y;
 	const DiagDirection cursor = x + y < int(TILE_SIZE) ? (x < y ? DiagDirection::NE : DiagDirection::NW) : (x < y ? DiagDirection::SE : DiagDirection::SW);
 
+	const int level = GetRampToolLevel(tile);
 	auto choose = [&]() {
 		for (bool start : {true, false}) {
 			DiagDirection found = DiagDirection::Invalid;
 			for (DiagDirection dir : EnumRange(DiagDirection::End)) {
-				if (!(start ? reaches(ReverseDiagDir(dir), _rail_slice_level) : reaches(dir, _rail_slice_level + (up ? 1 : -1)))) continue;
+				if (!(start ? reaches(ReverseDiagDir(dir), level) : reaches(dir, level + (up ? 1 : -1)))) continue;
 				if (dir == cursor) return dir;
 				if (found == DiagDirection::Invalid) found = dir;
 			}
@@ -868,14 +886,14 @@ void DrawRampToolIcon(const Rect &r, bool up, bool lowered)
 }
 
 /** Find track beside a ramp to which it connects. */
-static RampConnectionProc GetRailRampConnections(TileIndex tile, int upper)
+static RampConnectionProc GetRailRampConnections(TileIndex tile)
 {
-	return [tile, upper](DiagDirection dir, int level) {
+	return [tile](DiagDirection dir, int level) {
 		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
 		if (!IsValidTile(next)) return false;
-		if (int(GetTileZ(tile)) > upper) {
+		if (int(GetTileZ(tile)) > level) {
 			const DiagDirection back = ReverseDiagDir(dir);
-			if (const auto portal = GetBuriedRailPortal(next); portal.has_value() && GetTileZ(next) == level && GetInclinedSlopeDirection(GetTileSlope(next)) == back) return true;
+			if (const auto portal = GetExtraplanarPortalInfo(next); portal.has_value() && portal->kind == ExtraplanarPortalKind::UndergroundTunnel && portal->level == level && portal->inward_dir == back) return true;
 			const auto rail = FindBuriedTile(level, next);
 			return rail != _buried_tracks.end() && rail->second.level + (rail->second.uphill == back) == level &&
 					(static_cast<TrackBits>(rail->second.bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE;
@@ -1097,8 +1115,8 @@ struct BuildRailToolbarWindow : Window {
 		}
 		/* These would act on the surface below the selected deck. */
 		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL);
-		/* Ramps lead from the selected elevation, so there must be one. */
-		if (!_underground_rail_view) this->SetWidgetsDisabledState(true, WID_RAT_RAMP_DOWN, WID_RAT_RAMP_UP);
+		/* Without a selected elevation, a ramp can only lead down from the surface. */
+		if (!_underground_rail_view) this->DisableWidget(WID_RAT_RAMP_UP);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -1284,7 +1302,7 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick(Point pt, WidgetID widget, int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
-		if (!_underground_rail_view && (widget == WID_RAT_RAMP_DOWN || widget == WID_RAT_RAMP_UP)) return;
+		if (!_underground_rail_view && widget == WID_RAT_RAMP_UP) return;
 		if (_underground_rail_view && (widget > WID_RAT_DEMOLISH && widget < WID_RAT_BUILD_BRIDGE && widget != WID_RAT_BUILD_DEPOT && widget != WID_RAT_BUILD_SIGNALS && widget != WID_RAT_BUILD_STATION && widget != WID_RAT_BUILD_WAYPOINT)) return;
 
 		_remove_button_clicked = false;
@@ -1471,8 +1489,8 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_RAMP_UP: {
 				const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
 				if (ShowRampToolError(tile, up)) break;
-				const int upper = GetRampToolUpperLevel(up);
-				const auto connections = GetRailRampConnections(tile, upper);
+				const int upper = GetRampToolUpperLevel(tile, up);
+				const auto connections = GetRailRampConnections(tile);
 				const DiagDirection uphill = ChooseRampDirection(tile, up, connections);
 				if (Command<Commands::ElevatedRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::PlaySound_CONSTRUCTION_RAIL, tile, _cur_railtype, int16_t(upper), uphill)) {
 					FollowRamp(tile, up, uphill, connections);
@@ -1481,7 +1499,7 @@ struct BuildRailToolbarWindow : Window {
 			}
 
 			case WID_RAT_BUILD_TUNNEL:
-				if (IsRampToolUsable(tile)) {
+				if (IsUndergroundRampFloor(tile)) {
 					ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE), GetEncodedString(STR_ERROR_TUNNEL_USE_RAMP_TOOL), WarningLevel::Error);
 				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildLegacyRailTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRailTunnel, tile, _cur_railtype);
@@ -1734,19 +1752,19 @@ struct BuildRailToolbarWindow : Window {
 	{
 		const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
 		if (up || this->IsWidgetLowered(WID_RAT_RAMP_DOWN)) {
-			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile);
+			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile, up);
 			bool valid = false;
-			const int upper = GetRampToolUpperLevel(up);
+			const int upper = IsValidTile(tile) ? GetRampToolUpperLevel(tile, up) : 0;
 			DiagDirection uphill = DiagDirection::Invalid;
 			if (usable) {
-				uphill = ChooseRampDirection(tile, up, GetRailRampConnections(tile, upper));
+				uphill = ChooseRampDirection(tile, up, GetRailRampConnections(tile));
 				valid = !(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
 						Command<Commands::ElevatedRamp>::Do(DoCommandFlag::Auto, tile, _cur_railtype, int16_t(upper), uphill).Succeeded();
 			}
 			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
 			if (_thd.square_palette != palette) SetSelectionPalette(palette);
 			VpSetPresizeRange(tile, tile);
-			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRailRampConnections(tile, upper));
+			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRailRampConnections(tile));
 			else ClearRampToolPreview();
 			return;
 		}
@@ -1935,7 +1953,7 @@ Window *ShowBuildRailToolbar(RailType railtype)
 static int GetUndergroundViewLevel(TileIndex tile)
 {
 	if (!IsValidTile(tile)) return _rail_slice_level;
-	if (_unfinished_portals.contains(tile)) return int(GetTileZ(tile));
+	if (const auto portal = GetExtraplanarPortalInfo(tile); portal.has_value() && _unfinished_portals.contains(tile)) return portal->level;
 
 	int best = INT_MIN;
 	for (const auto &[position, track] : _buried_tracks) {

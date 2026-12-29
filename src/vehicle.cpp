@@ -2232,6 +2232,8 @@ static bool IsRoadVehicleVisibleInCut(const Vehicle *v)
 {
 	if (!_underground_rail_view || v->type != VehicleType::Road) return false;
 	const int16_t level = RoadVehicle::From(v)->buried_level;
+	/* The ramp of an entrance on flat ground lies open to the level below. */
+	if (level == INT16_MIN && _rail_slice_level == int(GetTileZ(v->tile)) - 1 && IsWalledEntrance(v->tile)) return true;
 	if (!IsRoadVehicleBelowGround(RoadVehicle::From(v))) return false;
 	if (level == _rail_slice_level) return true;
 	/* A ramp is drawn on both of its levels, and so is the traffic on it. */
@@ -2279,7 +2281,7 @@ void ViewportAddVehiclesIntl(DrawPixelInfo *dpi)
 				const bool road_cut = IsRoadVehicleVisibleInCut(v);
 				/* Like a train on buried rail: a buried road vehicle is only shown at its own cut plane. */
 				const bool road_hidden = v->type == VehicleType::Road && !road_cut && IsRoadVehicleBelowGround(RoadVehicle::From(v));
-				if (road_hidden) { v = v->hash_viewport_next; continue; }
+				if (road_hidden || (v->IsGroundVehicle() && IsVehicleBelowEntranceRoof(v))) { v = v->hash_viewport_next; continue; }
 				if (inside_cut || road_cut || v->IsDrawn()) {
 					if (update_vehicles &&
 							HasBit(v->vcache.cached_veh_flags, VCF_IMAGE_REFRESH) &&

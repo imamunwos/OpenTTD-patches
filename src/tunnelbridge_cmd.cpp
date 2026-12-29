@@ -1472,7 +1472,7 @@ static void PlaceSurfaceRailPortal(TileIndex tile, CompanyID owner, uint32_t rai
 }
 
 /** Check the deck and supports above the surface opening of an underground railway. */
-static bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill)
+bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill)
 {
 	if (!IsBridgeAbove(tile)) return true;
 	const auto bridge = GetBridgeAboveInfo(tile);
@@ -1526,6 +1526,7 @@ CommandCost CmdUndergroundPortal(DoCommandFlags flags, TileIndex tile, uint8_t t
 	}
 	if (FindBuriedRoadTile(GetTileZ(tile), tile) != _buried_roads.end()) return CommandCost(STR_ERROR_UNDERGROUND_NO_CROSSING);
 	const auto uphill = GetInclinedSlopeDirection(GetTileSlope(tile));
+	if (IsWalledEntrance(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
 	if (uphill == DiagDirection::Invalid || HasTileWaterGround(tile) || !HasUndergroundPortalBridgeClearance(tile, uphill) ||
 			_unfinished_portals.contains(tile) || IsTileType(tile, TileType::TunnelBridge) || IsTunnelInWay(tile, GetTileZ(tile))) return CommandCost(STR_ERROR_UNDERGROUND_PORTALS);
 	auto clear = Command<Commands::LandscapeClear>::Do(flags, tile);
@@ -4203,6 +4204,52 @@ static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const Extraplan
 	} else if (!ground_ramp || ti->tileh == SLOPE_FLAT) {
 		DrawElevatedRampEdges(ti, deck.z, ToView(road.uphill), ground_ramp);
 	}
+}
+
+/**
+ * Draw the entrance on a flat tile which leads down to the level below: a ramp between vertical walls, with a roof over its lower end.
+ * @param ti Surface tile.
+ */
+void DrawWalledEntrance(TileInfo *ti)
+{
+	const DiagDirection dir = ToView(GetWalledEntranceDirection(ti->tile));
+	if (dir == DiagDirection::Invalid) return;
+	const uint index = to_underlying(dir);
+	const auto [slope, z] = std::pair{ti->tileh, ti->z};
+
+	DrawGroundSprite(SPR_WALLED_ENTRANCE_PIT + index, PAL_NONE);
+	/* The neighbouring ground in front covers what the ramp shows beyond the edge of the hole. */
+	const int low = z / int(TILE_HEIGHT) - 1;
+	ti->z = z - int(TILE_HEIGHT);
+	ti->tileh = InclinedSlope(ReverseDiagDir(dir));
+	if (const auto rail = _buried_tracks.find({low, ti->tile}); rail != _buried_tracks.end()) {
+		DrawBuriedTrack(ti, rail->second, static_cast<TrackBits>(rail->second.bits));
+	} else if (const auto road = _buried_roads.find({low, ti->tile}); road != _buried_roads.end()) {
+		DrawBuriedRoad(ti, road->second);
+	}
+	ti->z = z;
+	ti->tileh = slope;
+	if (dir == DiagDirection::NE || dir == DiagDirection::NW) DrawGroundSprite(SPR_WALLED_ENTRANCE_MOUTH + (dir == DiagDirection::NW ? 1 : 0), PAL_NONE);
+
+	static constexpr uint8_t ROOF = 4, HEIGHT = 2;
+	static constexpr int8_t FAR = TILE_SIZE - 1, FAR_ROOF = TILE_SIZE - ROOF;
+	static constexpr std::array<SpriteBounds, 4> walls{{
+		{{0, 0, 0}, {1, TILE_SIZE, HEIGHT}, {}}, // NE
+		{{0, FAR, 0}, {TILE_SIZE, 1, HEIGHT}, {0, -FAR, 0}}, // SE
+		{{FAR, 0, 0}, {1, TILE_SIZE, HEIGHT}, {-FAR, 0, 0}}, // SW
+		{{0, 0, 0}, {TILE_SIZE, 1, HEIGHT}, {}}, // NW
+	}};
+	static constexpr std::array<SpriteBounds, 4> roofs{{
+		{{0, 0, 0}, {ROOF, TILE_SIZE, HEIGHT}, {}}, // NE
+		{{0, FAR_ROOF, 0}, {TILE_SIZE, ROOF, HEIGHT}, {0, -FAR_ROOF, 0}}, // SE
+		{{FAR_ROOF, 0, 0}, {ROOF, TILE_SIZE, HEIGHT}, {-FAR_ROOF, 0, 0}}, // SW
+		{{0, 0, 0}, {TILE_SIZE, ROOF, HEIGHT}, {}}, // NW
+	}};
+	const bool along_x = DiagDirToAxis(dir) == Axis::X;
+	for (const DiagDirection side : {along_x ? DiagDirection::NW : DiagDirection::NE, along_x ? DiagDirection::SE : DiagDirection::SW}) {
+		AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_WALL + to_underlying(side), PAL_NONE, *ti, walls[to_underlying(side)]);
+	}
+	AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_COVER + index, PAL_NONE, *ti, roofs[index]);
 }
 
 /**

@@ -5160,7 +5160,8 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 	}
 	/* The mouths on the surface lead to the level of their foot. */
 	auto draw_mouth = [&](TileIndex tile, bool road) {
-		if (FindElevatedRoadRamp(tile) != nullptr) return;
+		/* The ramp of an entrance on flat ground is among the pieces above. */
+		if (FindElevatedRoadRamp(tile) != nullptr || IsWalledEntrance(tile)) return;
 		const DiagDirection inward = GetInclinedSlopeDirection(GetTileSlope(tile));
 		if (inward == DiagDirection::Invalid) return;
 		lines.assign(1, {ReverseDiagDir(inward), inward});
@@ -5223,7 +5224,7 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 		DrawPixelInfo boundary_dpi = _vdd->MakeDPIForText();
 		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundTunnels(vp, boundary_dpi);
 		if (_underground_rail_view && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundOtherLevels(vp, boundary_dpi);
-		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawRampToolPreview(vp, boundary_dpi);
+		if (vp->zoom < ZoomLevel::DrawMap) DrawRampToolPreview(vp, boundary_dpi);
 		DrawExternalCityBoundaries(vp, &boundary_dpi);
 	}
 

@@ -70,7 +70,12 @@ static int UpdateRoadVehicleInclination(RoadVehicle *v, bool new_tile, bool upda
 	int low = buried ? v->buried_level : GetTileZ(v->tile);
 	DiagDirection uphill = DiagDirection::Invalid;
 	if (!buried) {
-		if (const auto *ramp = FindElevatedRoadRamp(v->tile); ramp != nullptr) uphill = ramp->portal_inward;
+		if (const auto *ramp = FindElevatedRoadRamp(v->tile); ramp != nullptr) {
+			uphill = ramp->portal_inward;
+		} else if (const DiagDirection down = GetWalledEntranceDirection(v->tile); down != DiagDirection::Invalid) {
+			uphill = ReverseDiagDir(down);
+			--low;
+		}
 	} else if (const auto it = FindBuriedRoadTile(v->buried_level, v->tile); it != _buried_roads.end() && it->second.uphill != DiagDirection::Invalid) {
 		low = it->second.level;
 		uphill = it->second.uphill;

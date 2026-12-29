@@ -381,8 +381,8 @@ static void CommitUndergroundReservationLoad()
 		for (size_t i = claim.first + 1; i < claim.route.size(); ++i) {
 			const auto &previous = claim.route[i - 1];
 			const auto &entry = claim.route[i];
-			/* Unlike a portal, the foot of an elevated ramp joins two levels. */
-			const auto bad_slope = [](const auto &piece) { return piece.entry_level != piece.exit_level && !IsElevatedGroundRamp(piece.tile); };
+			/* Unlike a portal on a slope, the foot of an elevated ramp and an entrance on flat ground join two levels. */
+			const auto bad_slope = [](const auto &piece) { return piece.entry_level != piece.exit_level && !IsElevatedGroundRamp(piece.tile) && !IsWalledEntrance(piece.tile); };
 			if (!entry.Continues(previous) && (!IsBuriedPortalExit(previous) ||
 					!HasExtraplanarPortal(entry.tile) || IsBuriedPortalExit(entry) || bad_slope(entry) || bad_slope(previous))) {
 				SlErrorCorrupt("Invalid gap between underground reservations");

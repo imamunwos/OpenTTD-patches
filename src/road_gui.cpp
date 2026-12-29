@@ -269,6 +269,11 @@ void CcElevatedRoadRamp(const CommandCost &result, TileIndex tile, [[maybe_unuse
 {
 	CcPlaySound_CONSTRUCTION_OTHER(result, tile);
 	if (result.Failed()) return;
+	if (IsWalledEntrance(tile) && int(GetTileZ(tile)) == level) {
+		ConnectRoadToStructure(tile, uphill);
+		ConnectRoadToLayeredStructure(tile, ReverseDiagDir(uphill), level - 1);
+		return;
+	}
 	ConnectRoadToLayeredStructure(tile, uphill, level);
 	if (FindElevatedRoadRamp(tile) != nullptr && GetRoadPortalLevel(tile) == level) {
 		ConnectRoadToStructure(tile, ReverseDiagDir(uphill));
@@ -513,13 +518,13 @@ static bool RoadToolbar_CtrlChanged(Window *w)
 }
 
 /** Find road beside a ramp to which it connects. */
-static RampConnectionProc GetRoadRampConnections(TileIndex tile, int upper)
+static RampConnectionProc GetRoadRampConnections(TileIndex tile)
 {
-	return [tile, upper](DiagDirection dir, int level) {
+	return [tile](DiagDirection dir, int level) {
 		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
 		if (!IsValidTile(next)) return false;
 		const RoadBits towards = DiagDirToRoadBits(ReverseDiagDir(dir));
-		if (int(GetTileZ(tile)) > upper) {
+		if (int(GetTileZ(tile)) > level) {
 			if (_unfinished_road_portals.contains(next) && GetRoadPortalLevel(next) == level && GetRoadPortalDirection(next) == ReverseDiagDir(dir)) return true;
 			const auto road = FindBuriedRoadTile(level, next);
 			if (road == _buried_roads.end() || GetBuriedRoadExitLevel(road->second, ReverseDiagDir(dir)) != level) return false;
@@ -610,8 +615,8 @@ struct BuildRoadToolbarWindow : Window {
 		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_ROT_BUILD_BRIDGE, WID_ROT_BUILD_WAYPOINT);
 		else this->SetWidgetDisabledState(WID_ROT_BUILD_BRIDGE, false);
 		this->SetWidgetDisabledState(WID_ROT_BUILD_TUNNEL, _elevated_rail_mode || GetRoadTypeInfo(this->roadtype)->extra_flags.Test(RoadTypeExtraFlag::NoTunnels));
-		/* Ramps lead from the selected elevation, so there must be one. */
-		this->SetWidgetsDisabledState(!_underground_rail_view, WID_ROT_RAMP_DOWN, WID_ROT_RAMP_UP);
+		/* Without a selected elevation, a ramp can only lead down from the surface. */
+		this->SetWidgetDisabledState(WID_ROT_RAMP_UP, !_underground_rail_view);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildBusStation, TransportType::Road);
 			CloseWindowById(WindowClass::BuildTruckStation, TransportType::Road);
@@ -787,7 +792,7 @@ struct BuildRoadToolbarWindow : Window {
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
-		if (!_underground_rail_view && (widget == WID_ROT_RAMP_DOWN || widget == WID_ROT_RAMP_UP)) return;
+		if (!_underground_rail_view && widget == WID_ROT_RAMP_UP) return;
 		bool started = false;
 		_remove_button_clicked = false;
 		_one_way_button_clicked = false;
@@ -996,8 +1001,8 @@ struct BuildRoadToolbarWindow : Window {
 			case WID_ROT_RAMP_UP: {
 				const bool up = this->last_started_action == WID_ROT_RAMP_UP;
 				if (ShowRampToolError(tile, up)) break;
-				const int upper = GetRampToolUpperLevel(up);
-				const auto connections = GetRoadRampConnections(tile, upper);
+				const int upper = GetRampToolUpperLevel(tile, up);
+				const auto connections = GetRoadRampConnections(tile);
 				const DiagDirection uphill = ChooseRampDirection(tile, up, connections);
 				if (Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
 						tile, _cur_roadtype, int16_t(upper), uphill)) FollowRamp(tile, up, uphill, connections);
@@ -1005,7 +1010,7 @@ struct BuildRoadToolbarWindow : Window {
 			}
 
 			case WID_ROT_BUILD_TUNNEL:
-				if (IsRampToolUsable(tile)) {
+				if (IsUndergroundRampFloor(tile)) {
 					ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE), GetEncodedString(STR_ERROR_TUNNEL_USE_RAMP_TOOL), WarningLevel::Error);
 				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRoadTunnel,
@@ -1264,19 +1269,19 @@ struct BuildRoadToolbarWindow : Window {
 	{
 		const bool up = this->IsWidgetLowered(WID_ROT_RAMP_UP);
 		if (up || this->IsWidgetLowered(WID_ROT_RAMP_DOWN)) {
-			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile);
+			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile, up);
 			bool valid = false;
-			const int upper = GetRampToolUpperLevel(up);
+			const int upper = IsValidTile(tile) ? GetRampToolUpperLevel(tile, up) : 0;
 			DiagDirection uphill = DiagDirection::Invalid;
 			if (usable) {
-				uphill = ChooseRampDirection(tile, up, GetRoadRampConnections(tile, upper));
+				uphill = ChooseRampDirection(tile, up, GetRoadRampConnections(tile));
 				valid = !(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
 						Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(upper), uphill).Succeeded();
 			}
 			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
 			if (_thd.square_palette != palette) SetSelectionPalette(palette);
 			VpSetPresizeRange(tile, tile);
-			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRoadRampConnections(tile, upper));
+			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRoadRampConnections(tile));
 			else ClearRampToolPreview();
 			return;
 		}
