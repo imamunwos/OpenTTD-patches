@@ -67,6 +67,17 @@ const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile)
 	return above != nullptr && above->IsElevated() && above->kind == ExtraplanarInfraKind::BridgeHeadRamp ? above : nullptr;
 }
 
+/** Highest elevation shown on a tile while a level is selected: one above it on a ramp which starts there, see #DrawElevatedRail. */
+int GetElevatedViewCeiling(TileIndex tile)
+{
+	if (!_elevated_rail_mode) return _rail_slice_level;
+	const auto *cell = FindElevatedRailCell(_rail_slice_level, tile);
+	if (cell == nullptr) return _rail_slice_level;
+	const bool foot = (cell->kind == ExtraplanarInfraKind::ViaductRamp && cell->level == _rail_slice_level) ||
+			(cell->kind == ExtraplanarInfraKind::BridgeHeadRamp && cell->level == _rail_slice_level + 1);
+	return _rail_slice_level + (foot ? 1 : 0);
+}
+
 /** Whether the surface of this tile carries the foot of an elevated railway. */
 bool IsElevatedGroundRamp(TileIndex tile)
 {

@@ -37,15 +37,32 @@ CommandCost CheckElevatedRampRemoval(TileIndex tile);
 void ChangeOwnerOfElevatedRail(Owner old_owner, Owner new_owner);
 
 void DrawElevatedRail(const TileInfo *ti);
+int GetElevatedViewCeiling(TileIndex tile);
 
+struct Rect;
 struct Window;
-bool IsRampToolUsable(TileIndex tile);
-int GetRampToolUpperLevel();
-bool ShowRampToolError(TileIndex tile, int upper);
 /** Whether something at the given level on the neighbouring tile in this direction connects to a ramp. */
 using RampConnectionProc = std::function<bool(DiagDirection, int)>;
-void ShowRampToolPreview(Window *w, int upper, DiagDirection uphill, const RampConnectionProc &reaches);
-void FollowUndergroundRamp(TileIndex tile, int upper, DiagDirection uphill, const RampConnectionProc &reaches);
-DiagDirection ChooseRampDirection(TileIndex tile, int upper, const RampConnectionProc &reaches);
+
+/** The ramp which the tool would build at the cursor. */
+struct RampToolPreview {
+	TileIndex tile = INVALID_TILE;
+	int level = 0; ///< Elevation at which the ramp starts.
+	bool up = false; ///< Whether it leads to the level above instead of the one below.
+	bool valid = false; ///< Whether it can be built.
+	DiagDirection direction = DiagDirection::Invalid; ///< Direction in which it leads.
+
+	bool operator==(const RampToolPreview &) const = default;
+};
+extern RampToolPreview _ramp_tool_preview;
+
+bool IsRampToolUsable(TileIndex tile);
+int GetRampToolUpperLevel(bool up);
+bool ShowRampToolError(TileIndex tile, bool up);
+void ShowRampToolPreview(Window *w, TileIndex tile, bool up, DiagDirection uphill, bool valid, const RampConnectionProc &reaches);
+void ClearRampToolPreview();
+void FollowRamp(TileIndex tile, bool up, DiagDirection uphill, const RampConnectionProc &reaches);
+DiagDirection ChooseRampDirection(TileIndex tile, bool up, const RampConnectionProc &reaches);
+void DrawRampToolIcon(const Rect &r, bool up, bool lowered);
 
 #endif /* ELEVATED_RAIL_H */

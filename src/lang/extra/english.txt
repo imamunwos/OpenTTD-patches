@@ -3261,7 +3261,7 @@ STR_PASSENGER_DESTINATION_KNOWN :{YELLOW}{CARGO_SHORT} · destination assigned
 STR_RAIL_SLICE_SURFACE                                          :Surface
 STR_RAIL_SLICE_PICK_TOOLTIP :{BLACK}Click ground or a portal to open the underground view at that elevation.
 STR_RAIL_SLICE_ELEVATION :{BLACK}{NUM} m
-STR_RAIL_SLICE_HELP :{BLACK}Use the arrows or Shift+Page Up and Shift+Page Down to change elevation by 50 m, or click the height to enter it. The construction tool in use stays selected. To lead track or road to the next level, use the tunnel tool. Close the underground toolbar to return to the surface.
+STR_RAIL_SLICE_HELP :{BLACK}Use the arrows or Shift+Page Up and Shift+Page Down to change elevation by 50 m, or click the height to enter it. The construction tool in use stays selected. To lead track or road to the next level, use the slope down and slope up buttons of the construction toolbar. Close the underground toolbar to return to the surface.
 STR_ERROR_UNDERGROUND_PORTALS :Build the portal on an inclined, clear surface tile.
 STR_ERROR_UNDERGROUND_COVER :The tunnel would break through the surface
 STR_ERROR_UNDERGROUND_NO_CROSSING :Rail and road cannot cross each other underground
@@ -3297,12 +3297,15 @@ STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track or road must be b
 STR_UNDERGROUND_GRADE_PREVIEW_JOINED :{BLACK}Slope: {NUM} m -> {NUM} m{}Connects at both ends
 STR_UNDERGROUND_GRADE_PREVIEW_LOOSE :{BLACK}Slope: {NUM} m -> {NUM} m{}Nothing to connect to next to it
 STR_UNDERGROUND_LEVEL_LABEL :{NUM} m
-STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}Choose how track and road at other heights are shown. Orange is above the selected height, light blue is below. Hotkey: Shift+U
-STR_UNDERGROUND_OTHER_LEVELS_HIDDEN :Selected height only
+STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}Show or hide track and road above and below the selected height. Orange is above, light blue is below. The arrow on the right chooses how they are shown. Hotkey: Shift+U
+STR_UNDERGROUND_OTHER_LEVELS_BUTTON :Above and below
 STR_UNDERGROUND_OTHER_LEVELS_FLOOR :Other heights on the floor (each on its own tile)
 STR_UNDERGROUND_OTHER_LEVELS_DEPTH :All heights at their real depth
-STR_LAYER_RAMP_TOOLTIP :{BLACK}Build a slope from the selected height to the next level down. Ctrl+Click builds it to the next level up. The slope continues the track or road next to it; without one it rises towards the edge nearest to the cursor. Underground, the view then moves to the height at the other end. On an inclined surface tile at the selected height, build an underground portal. Also press Shift to show cost estimate only
-STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height, and the tunnel tool builds a ramp up to it.
+STR_LAYER_RAMP_DOWN_TOOLTIP :{BLACK}Slope down: build a slope from the selected height to the next height down. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. The view then moves to the height at the other end. Available in underground or elevated construction. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Down
+STR_LAYER_RAMP_UP_TOOLTIP :{BLACK}Slope up: build a slope from the selected height to the next height up. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. The view then moves to the height at the other end. Available in underground or elevated construction. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Up
+STR_ERROR_RAMP_TOOL_BELOW_GROUND :A slope between underground heights needs a flat floor below the ground. To enter from the surface, use the tunnel button on an inclined tile
+STR_ERROR_TUNNEL_USE_RAMP_TOOL :A tunnel entrance needs an inclined surface tile. To lead to the next height, use the slope down or slope up button
+STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height. The slope down and slope up buttons lead to the next height, or to the ground.
 
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter

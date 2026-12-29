@@ -27,6 +27,8 @@ enum RoadToolbarWidgets : WidgetID {
 	WID_ROT_BUILD_TUNNEL,   ///< Build tunnel.
 	WID_ROT_REMOVE,         ///< Remove road.
 	WID_ROT_CONVERT_ROAD,   ///< Convert road.
+	WID_ROT_RAMP_DOWN,      ///< Build a slope from the selected elevation to the one below.
+	WID_ROT_RAMP_UP,        ///< Build a slope from the selected elevation to the one above.
 };
 
 /** Widgets of the #BuildRoadDepotWindow class. */

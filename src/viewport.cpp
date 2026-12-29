@@ -4835,9 +4835,34 @@ static void DrawUndergroundTunnels(Viewport *vp, DrawPixelInfo &dp)
 	}
 }
 
+/** Draw an arrow along the ramp which the ramp tool would build at the cursor, in the UI thread. */
+static void DrawRampToolPreview(Viewport *vp, DrawPixelInfo &dp)
+{
+	const RampToolPreview &ramp = _ramp_tool_preview;
+	if (!IsValidTile(ramp.tile) || (_thd.place_mode & HT_TUNNEL) == 0 || TileVirtXY(_thd.pos.x, _thd.pos.y) != ramp.tile) return;
+	auto *blitter = BlitterFactory::GetCurrentBlitter();
+	const bool x_axis = DiagDirToAxis(ramp.direction) == Axis::X;
+	const auto offset = TileIndexDiffCByDiagDir(ramp.direction);
+	/* Position by the way along the ramp, from -8 to 8, and the distance from its middle line. */
+	auto project = [&](int along, int side) {
+		const int rise = (along + int(TILE_SIZE) / 2) * int(TILE_HEIGHT) / int(TILE_SIZE);
+		const Point p = RemapCoords(TileX(ramp.tile) * TILE_SIZE + TILE_SIZE / 2 + offset.x * along + (x_axis ? 0 : side),
+				TileY(ramp.tile) * TILE_SIZE + TILE_SIZE / 2 + offset.y * along + (x_axis ? side : 0),
+				ramp.level * int(TILE_HEIGHT) + (ramp.up ? rise : -rise));
+		return Point{UnScaleByZoom(p.x, vp->zoom), UnScaleByZoom(p.y, vp->zoom)};
+	};
+	const Point tail = project(-8, 0), tip = project(8, 0), left = project(1, -5), right = project(1, 5);
+	const int width = std::max(2, UnScaleByZoom(3 * ZOOM_BASE, vp->zoom));
+	for (bool outline : {true, false}) {
+		const PixelColour colour = outline ? PC_BLACK : !ramp.valid ? PC_RED : ramp.up ? PC_ORANGE : PC_LIGHT_BLUE;
+		for (const Point &from : {tail, left, right}) GfxDrawLine(blitter, &dp, from.x, from.y, tip.x, tip.y, colour, width + (outline ? 2 : 0), 0);
+	}
+}
+
 /**
  * Draw a diagram of the track and road at other elevations over the underground view, in the UI thread.
  * What lies above the selected level is orange, what lies below is light blue. Labels tell the elevation.
+ * While building decks, the lower ones are in sight, so only those above the selected level are drawn.
  */
 static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 {
@@ -4857,10 +4882,11 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 	/* Draws one tile. The edges tell to which sides the piece leads; each pair is one line. */
 	auto draw_piece = [&](TileIndex tile, int level, DiagDirection uphill, std::span<const std::pair<DiagDirection, DiagDirection>> lines, bool road, bool outline, bool label) {
 		const bool shown = level == _rail_slice_level || (uphill != DiagDirection::Invalid && level + 1 == _rail_slice_level);
-		if (shown && !depth) return;
+		if (shown && (!depth || _elevated_rail_mode)) return;
+		if (_elevated_rail_mode && level < _rail_slice_level) return;
 
 		/* On the surface the diagram follows the visible ground, not the hidden floor. */
-		const int floor = std::min<int>(_rail_slice_level, GetTileZ(tile));
+		const int floor = _elevated_rail_mode ? _rail_slice_level : std::min<int>(_rail_slice_level, GetTileZ(tile));
 		auto project = [&](int x, int y, int rise) {
 			const Point p = RemapCoords(TileX(tile) * TILE_SIZE + x, TileY(tile) * TILE_SIZE + y, depth ? level * int(TILE_HEIGHT) + rise : floor * int(TILE_HEIGHT));
 			return Point{UnScaleByZoom(p.x, vp->zoom), UnScaleByZoom(p.y, vp->zoom)};
@@ -4932,7 +4958,7 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 	using Lines = std::vector<std::pair<DiagDirection, DiagDirection>>;
 	Lines lines;
 	for (const auto &[key, rail] : _buried_tracks) {
-		if (rail.bits == 0 || FindElevatedRailCell(rail.level, rail.tile) != nullptr) continue;
+		if (rail.bits == 0 || (FindElevatedRailCell(rail.level, rail.tile) != nullptr) != _elevated_rail_mode) continue;
 		lines.clear();
 		for (Track track : SetTrackBitIterator(static_cast<TrackBits>(rail.bits))) {
 			const Trackdir td = TrackToTrackdir(track);
@@ -4941,7 +4967,7 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 		draw_piece(rail.tile, rail.level, rail.uphill, lines, false, rail.HasFacility(), false);
 	}
 	for (const auto &[key, road] : _buried_roads) {
-		if (road.bits == 0 || FindElevatedRailCell(road.level, road.tile) != nullptr) continue;
+		if (road.bits == 0 || (FindElevatedRailCell(road.level, road.tile) != nullptr) != _elevated_rail_mode) continue;
 		lines.clear();
 		for (DiagDirection dir : EnumRange(DiagDirection::End)) {
 			if (static_cast<RoadBits>(road.bits).Any(DiagDirToRoadBits(dir))) lines.emplace_back(DiagDirection::Invalid, dir);
@@ -4956,8 +4982,10 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 		lines.assign(1, {ReverseDiagDir(inward), inward});
 		draw_piece(tile, GetTileZ(tile), DiagDirection::Invalid, lines, road, true, true);
 	};
-	for (const auto &[tile, type] : _unfinished_portals) draw_mouth(tile, false);
-	for (const auto &[tile, type] : _unfinished_road_portals) draw_mouth(tile, true);
+	if (!_elevated_rail_mode) {
+		for (const auto &[tile, type] : _unfinished_portals) draw_mouth(tile, false);
+		for (const auto &[tile, type] : _unfinished_road_portals) draw_mouth(tile, true);
+	}
 
 	if (vp->zoom > ZoomLevel::Normal) return;
 	AutoRestoreBackup dpi_backup(_cur_dpi, &dp);
@@ -5010,7 +5038,8 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 	{
 		DrawPixelInfo boundary_dpi = _vdd->MakeDPIForText();
 		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundTunnels(vp, boundary_dpi);
-		if (_underground_rail_view && !_elevated_rail_mode && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundOtherLevels(vp, boundary_dpi);
+		if (_underground_rail_view && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundOtherLevels(vp, boundary_dpi);
+		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawRampToolPreview(vp, boundary_dpi);
 		DrawExternalCityBoundaries(vp, &boundary_dpi);
 	}
 

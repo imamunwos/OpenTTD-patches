@@ -8,6 +8,7 @@
 /** @file vehicle.cpp Base implementations of all vehicles. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
@@ -2300,7 +2301,7 @@ void ViewportAddVehiclesIntl(DrawPixelInfo *dpi)
 							t <= v->coord.bottom &&
 							r >= v->coord.left &&
 							b >= v->coord.top) {
-						if (inside_cut || road_cut || !_underground_rail_view || v->z_pos <= _rail_slice_level * int(TILE_HEIGHT)) DoDrawVehicle(v, inside_cut || road_cut);
+						if (inside_cut || road_cut || !_underground_rail_view || v->z_pos <= GetElevatedViewCeiling(TileVirtXY(v->x_pos, v->y_pos)) * int(TILE_HEIGHT)) DoDrawVehicle(v, inside_cut || road_cut);
 					}
 				}
 				v = v->hash_viewport_next;
@@ -2420,7 +2421,7 @@ Vehicle *CheckClickOnVehicle(const Viewport *vp, int x, int y)
 			while (v != nullptr) {
 				if (!v->vehstatus.Test(VehState::Unclickable) &&
 					((IsRoadVehicleVisibleInCut(v) || v->type != VehicleType::Road || !IsRoadVehicleBelowGround(RoadVehicle::From(v))) &&
-					(IsTrainVisibleInCut(v) || IsRoadVehicleVisibleInCut(v) || (v->IsDrawn() && (!_underground_rail_view || v->z_pos <= _rail_slice_level * int(TILE_HEIGHT))))) &&
+					(IsTrainVisibleInCut(v) || IsRoadVehicleVisibleInCut(v) || (v->IsDrawn() && (!_underground_rail_view || v->z_pos <= GetElevatedViewCeiling(TileVirtXY(v->x_pos, v->y_pos)) * int(TILE_HEIGHT))))) &&
 					x >= v->coord.left && x <= v->coord.right &&
 					y >= v->coord.top && y <= v->coord.bottom) {
 

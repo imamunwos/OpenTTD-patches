@@ -4213,7 +4213,8 @@ void DrawElevatedRail(const TileInfo *ti)
 		const bool ground_ramp = cell.kind == ExtraplanarInfraKind::BridgeHeadRamp;
 		const bool ramp = ground_ramp || cell.kind == ExtraplanarInfraKind::ViaductRamp;
 		const int low = ground_ramp ? level - 1 : level;
-		if (_underground_rail_view && low + ramp > _rail_slice_level) continue;
+		/* While building decks, a ramp shows on both of its levels, so it stays in sight after following it down. */
+		if (_underground_rail_view && low + (ramp && !_elevated_rail_mode) > _rail_slice_level) continue;
 		const auto *rail = GetExtraplanarRailPieceExact(level, ti->tile);
 		TileInfo deck = *ti;
 		deck.z = low * int(TILE_HEIGHT);

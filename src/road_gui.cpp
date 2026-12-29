@@ -609,6 +609,9 @@ struct BuildRoadToolbarWindow : Window {
 			WID_ROT_TRUCK_STATION);
 		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_ROT_BUILD_BRIDGE, WID_ROT_BUILD_WAYPOINT);
 		else this->SetWidgetDisabledState(WID_ROT_BUILD_BRIDGE, false);
+		this->SetWidgetDisabledState(WID_ROT_BUILD_TUNNEL, _elevated_rail_mode || GetRoadTypeInfo(this->roadtype)->extra_flags.Test(RoadTypeExtraFlag::NoTunnels));
+		/* Ramps lead from the selected elevation, so there must be one. */
+		this->SetWidgetsDisabledState(!_underground_rail_view, WID_ROT_RAMP_DOWN, WID_ROT_RAMP_UP);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildBusStation, TransportType::Road);
 			CloseWindowById(WindowClass::BuildTruckStation, TransportType::Road);
@@ -740,7 +743,10 @@ struct BuildRoadToolbarWindow : Window {
 		switch (widget) {
 			case WID_ROT_ROAD_X: return GetRoadTypeInfo(this->roadtype)->cursor.road_nwse;
 			case WID_ROT_ROAD_Y: return GetRoadTypeInfo(this->roadtype)->cursor.road_swne;
-			case WID_ROT_AUTOROAD: return GetRoadTypeInfo(this->roadtype)->cursor.autoroad;
+			case WID_ROT_AUTOROAD:
+			case WID_ROT_RAMP_DOWN:
+			case WID_ROT_RAMP_UP:
+				return GetRoadTypeInfo(this->roadtype)->cursor.autoroad;
 			case WID_ROT_DEMOLISH: return ANIMCURSOR_DEMOLISH;
 			case WID_ROT_DEPOT: return GetRoadTypeInfo(this->roadtype)->cursor.depot;
 			case WID_ROT_BUILD_WAYPOINT: return SPR_CURSOR_WAYPOINT;
@@ -770,7 +776,10 @@ struct BuildRoadToolbarWindow : Window {
 			case WID_ROT_BUS_STATION: return HT_RECT;
 			case WID_ROT_TRUCK_STATION: return HT_RECT;
 			case WID_ROT_BUILD_BRIDGE: return HT_RECT;
-			case WID_ROT_BUILD_TUNNEL: return HT_SPECIAL | HT_TUNNEL;
+			case WID_ROT_BUILD_TUNNEL:
+			case WID_ROT_RAMP_DOWN:
+			case WID_ROT_RAMP_UP:
+				return HT_SPECIAL | HT_TUNNEL;
 			case WID_ROT_CONVERT_ROAD: return HT_RECT | HT_DIAGONAL;
 			default: NOT_REACHED();
 		}
@@ -778,6 +787,7 @@ struct BuildRoadToolbarWindow : Window {
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
+		if (!_underground_rail_view && (widget == WID_ROT_RAMP_DOWN || widget == WID_ROT_RAMP_UP)) return;
 		bool started = false;
 		_remove_button_clicked = false;
 		_one_way_button_clicked = false;
@@ -867,11 +877,9 @@ struct BuildRoadToolbarWindow : Window {
 		return Window::OnHotkey(hotkey);
 	}
 
-	bool OnTooltip([[maybe_unused]] Point pt, WidgetID widget, TooltipCloseCondition close_cond) override
+	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
-		if (widget != WID_ROT_BUILD_TUNNEL || !_underground_rail_view) return false;
-		GuiShowTooltips(this, GetEncodedString(STR_LAYER_RAMP_TOOLTIP), close_cond);
-		return true;
+		if (widget == WID_ROT_RAMP_DOWN || widget == WID_ROT_RAMP_UP) DrawRampToolIcon(r, widget == WID_ROT_RAMP_UP, this->IsWidgetLowered(widget));
 	}
 
 	/** Same rule as rail: the native tunnel is opt-in, Ctrl always builds a real portal. */
@@ -975,14 +983,21 @@ struct BuildRoadToolbarWindow : Window {
 				PlaceRoad_Bridge(tile, this);
 				break;
 
+			case WID_ROT_RAMP_DOWN:
+			case WID_ROT_RAMP_UP: {
+				const bool up = this->last_started_action == WID_ROT_RAMP_UP;
+				if (ShowRampToolError(tile, up)) break;
+				const int upper = GetRampToolUpperLevel(up);
+				const auto connections = GetRoadRampConnections(tile, upper);
+				const DiagDirection uphill = ChooseRampDirection(tile, up, connections);
+				if (Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
+						tile, _cur_roadtype, int16_t(upper), uphill)) FollowRamp(tile, up, uphill, connections);
+				break;
+			}
+
 			case WID_ROT_BUILD_TUNNEL:
 				if (IsRampToolUsable(tile)) {
-					const int upper = GetRampToolUpperLevel();
-					if (ShowRampToolError(tile, upper)) break;
-					const auto connections = GetRoadRampConnections(tile, upper);
-					const DiagDirection uphill = ChooseRampDirection(tile, upper, connections);
-					if (Command<Commands::ElevatedRoadRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::ElevatedRoadRamp,
-							tile, _cur_roadtype, int16_t(upper), uphill)) FollowUndergroundRamp(tile, upper, uphill, connections);
+					ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE), GetEncodedString(STR_ERROR_TUNNEL_USE_RAMP_TOOL), WarningLevel::Error);
 				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRoadTunnel,
 							tile, TransportType::Road, _cur_roadtype);
@@ -1020,6 +1035,7 @@ struct BuildRoadToolbarWindow : Window {
 		CloseWindowById(WindowClass::BuildWaypoint, TransportType::Road);
 		CloseWindowById(WindowClass::JoinStation, 0);
 		CloseWindowByClass(WindowClass::BuildBridge);
+		ClearRampToolPreview();
 	}
 
 	void OnPlaceDrag(ViewportPlaceMethod select_method, [[maybe_unused]] ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt) override
@@ -1237,25 +1253,34 @@ struct BuildRoadToolbarWindow : Window {
 
 	void OnPlacePresize([[maybe_unused]] Point pt, TileIndex tile) override
 	{
+		const bool up = this->IsWidgetLowered(WID_ROT_RAMP_UP);
+		if (up || this->IsWidgetLowered(WID_ROT_RAMP_DOWN)) {
+			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile);
+			bool valid = false;
+			const int upper = GetRampToolUpperLevel(up);
+			DiagDirection uphill = DiagDirection::Invalid;
+			if (usable) {
+				uphill = ChooseRampDirection(tile, up, GetRoadRampConnections(tile, upper));
+				valid = !(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
+						Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(upper), uphill).Succeeded();
+			}
+			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
+			if (_thd.square_palette != palette) SetSelectionPalette(palette);
+			VpSetPresizeRange(tile, tile);
+			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRoadRampConnections(tile, upper));
+			else ClearRampToolPreview();
+			return;
+		}
 		if (this->UseLegacyTunnelPlacement()) {
 			Command<Commands::BuildTunnel>::Do(DoCommandFlag::Auto, tile, TransportType::Road, _cur_roadtype);
 			VpSetPresizeRange(tile, _build_tunnel_endtile == INVALID_TILE ? tile : _build_tunnel_endtile);
 		} else {
-			const bool ramp = IsValidTile(tile) && IsRampToolUsable(tile);
-			const int upper = GetRampToolUpperLevel();
-			const bool valid = ramp ?
-					!(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
-					Command<Commands::ElevatedRoadRamp>::Do(DoCommandFlag::Auto, tile, _cur_roadtype, int16_t(upper), ChooseRampDirection(tile, upper, GetRoadRampConnections(tile, upper))).Succeeded() :
-					Command<Commands::RoadUndergroundPortal>::Do(DoCommandFlag::Auto, tile, static_cast<uint8_t>(_cur_roadtype),
+			const bool valid = Command<Commands::RoadUndergroundPortal>::Do(DoCommandFlag::Auto, tile, static_cast<uint8_t>(_cur_roadtype),
 					static_cast<int16_t>(_underground_rail_view ? _rail_slice_level : INT16_MIN)).Succeeded();
 			/* A hover preview belongs to the placement tool, not to an error window. */
 			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
 			if (_thd.square_palette != palette) SetSelectionPalette(palette);
 			VpSetPresizeRange(tile, tile);
-			if (ramp) {
-				const auto connections = GetRoadRampConnections(tile, upper);
-				ShowRampToolPreview(this, upper, ChooseRampDirection(tile, upper, connections), connections);
-			}
 		}
 	}
 
@@ -1308,6 +1333,8 @@ struct BuildRoadToolbarWindow : Window {
 		Hotkey('8', "oneway", WID_ROT_ONE_WAY),
 		Hotkey('B', "bridge", WID_ROT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_ROT_BUILD_TUNNEL),
+		Hotkey(WKC_CTRL | WKC_PAGEDOWN, "ramp_down", WID_ROT_RAMP_DOWN),
+		Hotkey(WKC_CTRL | WKC_PAGEUP, "ramp_up", WID_ROT_RAMP_UP),
 		Hotkey('R', "remove", WID_ROT_REMOVE),
 		Hotkey('C', "convert", WID_ROT_CONVERT_ROAD),
 		Hotkey('9', "waypoint", WID_ROT_BUILD_WAYPOINT),
@@ -1327,6 +1354,8 @@ struct BuildRoadToolbarWindow : Window {
 		Hotkey('7', "truck_station", WID_ROT_TRUCK_STATION),
 		Hotkey('B', "bridge", WID_ROT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_ROT_BUILD_TUNNEL),
+		Hotkey(WKC_CTRL | WKC_PAGEDOWN, "ramp_down", WID_ROT_RAMP_DOWN),
+		Hotkey(WKC_CTRL | WKC_PAGEUP, "ramp_up", WID_ROT_RAMP_UP),
 		Hotkey('R', "remove", WID_ROT_REMOVE),
 		Hotkey('C', "convert", WID_ROT_CONVERT_ROAD),
 		Hotkey('9', "waypoint", WID_ROT_BUILD_WAYPOINT),
@@ -1388,6 +1417,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_road_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(2), SetSpriteTip(SPR_IMG_BRIDGE, STR_ROAD_TOOLBAR_TOOLTIP_BUILD_ROAD_BRIDGE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_BUILD_TUNNEL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_ROAD_TUNNEL, STR_ROAD_TOOLBAR_TOOLTIP_BUILD_ROAD_TUNNEL),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_RAMP_DOWN),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_DOWN_TOOLTIP),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_RAMP_UP),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_UP_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_REMOVE),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_REMOVE, STR_ROAD_TOOLBAR_TOOLTIP_TOGGLE_BUILD_REMOVE_FOR_ROAD),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_CONVERT_ROAD),
@@ -1434,6 +1467,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_tramway_widget
 						SetFill(0, 1), SetToolbarMinimalSize(2), SetSpriteTip(SPR_IMG_BRIDGE, STR_ROAD_TOOLBAR_TOOLTIP_BUILD_TRAMWAY_BRIDGE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_BUILD_TUNNEL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_ROAD_TUNNEL, STR_ROAD_TOOLBAR_TOOLTIP_BUILD_TRAMWAY_TUNNEL),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_RAMP_DOWN),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_DOWN_TOOLTIP),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_RAMP_UP),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_UP_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_REMOVE),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_REMOVE, STR_ROAD_TOOLBAR_TOOLTIP_TOGGLE_BUILD_REMOVE_FOR_TRAMWAYS),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_ROT_CONVERT_ROAD),

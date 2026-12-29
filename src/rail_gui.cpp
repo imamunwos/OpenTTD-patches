@@ -740,17 +740,25 @@ bool IsRampToolUsable(TileIndex tile)
 	return _underground_rail_view && int(GetTileZ(tile)) > _rail_slice_level && GetUndergroundGround(_rail_slice_level, tile) == std::pair{SLOPE_FLAT, _rail_slice_level};
 }
 
-/** Elevation of the upper end of a new ramp: it leads to the level below the selected one, or with Ctrl to the one above. */
-int GetRampToolUpperLevel()
+/** Elevation of the upper end of a ramp which leads from the selected level to the one above or below. */
+int GetRampToolUpperLevel(bool up)
 {
-	return _rail_slice_level + (_ctrl_pressed ? 1 : 0);
+	return _rail_slice_level + (up ? 1 : 0);
 }
 
-/** Refuse an elevated ramp inside a hill, where the command would dig an underground ramp. Returns whether an error was shown. */
-bool ShowRampToolError(TileIndex tile, int upper)
+/** Tell why the ramp tool does not work on a tile, before any command is sent. Returns whether an error was shown. */
+bool ShowRampToolError(TileIndex tile, bool up)
 {
-	if (!_elevated_rail_mode || int(GetTileZ(tile)) < upper) return false;
-	ShowErrorMessage(GetEncodedString(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP), GetEncodedString(STR_ELEVATED_RAIL_MIXED_TRACK), WarningLevel::Error);
+	StringID reason;
+	if (!IsRampToolUsable(tile)) {
+		reason = STR_ERROR_RAMP_TOOL_BELOW_GROUND;
+	} else if (_elevated_rail_mode && int(GetTileZ(tile)) >= GetRampToolUpperLevel(up)) {
+		/* The command would dig an underground ramp. */
+		reason = STR_ELEVATED_RAIL_MIXED_TRACK;
+	} else {
+		return false;
+	}
+	ShowErrorMessage(GetEncodedString(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP), GetEncodedString(reason), WarningLevel::Error);
 	return true;
 }
 
@@ -768,48 +776,95 @@ static int GetRampFarLevel(int upper, DiagDirection uphill, const RampConnection
 	return upper == _rail_slice_level ? upper - 1 : upper;
 }
 
-/** Tell at the cursor which levels a new ramp connects. */
-void ShowRampToolPreview(Window *w, int upper, DiagDirection uphill, const RampConnectionProc &reaches)
+RampToolPreview _ramp_tool_preview;
+
+/** Replace the arrow of the ramp tool in the viewports. */
+static void SetRampToolPreview(const RampToolPreview &preview)
 {
-	if (!_settings_client.gui.measure_tooltip) return;
-	const int far = GetRampFarLevel(upper, uphill, reaches);
-	const int near = far == upper ? upper - 1 : upper;
-	const bool high = reaches(uphill, upper), low = reaches(ReverseDiagDir(uphill), upper - 1);
-	const StringID str = high && low ? STR_UNDERGROUND_GRADE_PREVIEW_JOINED : high || low ? STR_UNDERGROUND_GRADE_PREVIEW : STR_UNDERGROUND_GRADE_PREVIEW_LOOSE;
-	GuiShowTooltips(w, GetEncodedString(str, near * TILE_HEIGHT_STEP, far * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
+	if (_ramp_tool_preview == preview) return;
+	for (const RampToolPreview &p : {_ramp_tool_preview, preview}) {
+		if (!IsValidTile(p.tile)) continue;
+		/* The arrow reaches from one level to the next, so it covers more than the tile. */
+		for (int level : {p.level - 1, p.level, p.level + 1}) MarkTileDirtyByTile(p.tile, VMDF_NONE, level - int(GetTileZ(p.tile)));
+	}
+	_ramp_tool_preview = preview;
 }
 
-/** Continue the underground view at the elevation to which a newly built ramp leads, so construction goes on from there. */
-void FollowUndergroundRamp(TileIndex tile, int upper, DiagDirection uphill, const RampConnectionProc &reaches)
+/** Remove the arrow of the ramp tool from the viewports. */
+void ClearRampToolPreview()
 {
-	if (_elevated_rail_mode || _shift_pressed || int(GetTileZ(tile)) <= upper) return;
-	SetUndergroundRailView(true, GetRampFarLevel(upper, uphill, reaches));
+	SetRampToolPreview({});
+}
+
+/** Show at the cursor where a new ramp leads: an arrow in the viewport, and a tooltip with the elevations. */
+void ShowRampToolPreview(Window *w, TileIndex tile, bool up, DiagDirection uphill, bool valid, const RampConnectionProc &reaches)
+{
+	SetRampToolPreview({tile, _rail_slice_level, up, valid, up ? uphill : ReverseDiagDir(uphill)});
+	if (!_settings_client.gui.measure_tooltip) return;
+	const int upper = GetRampToolUpperLevel(up);
+	const bool high = reaches(uphill, upper), low = reaches(ReverseDiagDir(uphill), upper - 1);
+	const StringID str = high && low ? STR_UNDERGROUND_GRADE_PREVIEW_JOINED : high || low ? STR_UNDERGROUND_GRADE_PREVIEW : STR_UNDERGROUND_GRADE_PREVIEW_LOOSE;
+	GuiShowTooltips(w, GetEncodedString(str, _rail_slice_level * TILE_HEIGHT_STEP, (_rail_slice_level + (up ? 1 : -1)) * TILE_HEIGHT_STEP), TooltipCloseCondition::ExitViewport);
+}
+
+/** Continue the view at the elevation to which a newly built ramp leads, so construction goes on from there. */
+void FollowRamp(TileIndex tile, bool up, DiagDirection uphill, const RampConnectionProc &reaches)
+{
+	if (_shift_pressed) return;
+	const int level = GetRampFarLevel(GetRampToolUpperLevel(up), uphill, reaches);
+	/* The surface is not a deck: what continues there is built with the elevated mode switched off. */
+	if (_elevated_rail_mode && (level <= int(GetTileMaxZ(tile)) || level > int(_settings_game.construction.map_height_limit))) return;
+	SetUndergroundRailView(true, level);
 }
 
 /**
  * Choose the direction in which a new ramp rises.
+ * It continues what lies at the selected level, otherwise it leads to what lies at the other level.
+ * In open space, or where several sides fit, it leads towards the edge nearest to the cursor.
  * @param tile Tile of the ramp.
- * @param upper Elevation of the upper end.
+ * @param up Whether the ramp leads to the level above the selected one instead of the one below.
  * @param reaches Whether something at the given level on the neighbouring tile in this direction connects to the ramp.
- * @return The direction of the terrain or of the only fitting neighbour, or in open space of the edge nearest to the cursor.
+ * @return The direction.
  */
-DiagDirection ChooseRampDirection(TileIndex tile, int upper, const RampConnectionProc &reaches)
+DiagDirection ChooseRampDirection(TileIndex tile, bool up, const RampConnectionProc &reaches)
 {
 	const auto [slope, ground] = GetTileSlopeZ(tile);
-	if (const DiagDirection dir = GetInclinedSlopeDirection(slope); dir != DiagDirection::Invalid && ground == upper - 1) return dir;
-
-	DiagDirection found = DiagDirection::Invalid;
-	uint matches = 0;
-	for (DiagDirection dir : EnumRange(DiagDirection::End)) {
-		if (!reaches(dir, upper) && !reaches(ReverseDiagDir(dir), upper - 1)) continue;
-		found = dir;
-		++matches;
-	}
-	if (matches == 1) return found;
+	if (const DiagDirection dir = GetInclinedSlopeDirection(slope); dir != DiagDirection::Invalid && ground == GetRampToolUpperLevel(up) - 1) return dir;
 
 	const int x = _tile_fract_coords.x, y = _tile_fract_coords.y;
-	if (x + y < int(TILE_SIZE)) return x < y ? DiagDirection::NE : DiagDirection::NW;
-	return x < y ? DiagDirection::SE : DiagDirection::SW;
+	const DiagDirection cursor = x + y < int(TILE_SIZE) ? (x < y ? DiagDirection::NE : DiagDirection::NW) : (x < y ? DiagDirection::SE : DiagDirection::SW);
+
+	auto choose = [&]() {
+		for (bool start : {true, false}) {
+			DiagDirection found = DiagDirection::Invalid;
+			for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+				if (!(start ? reaches(ReverseDiagDir(dir), _rail_slice_level) : reaches(dir, _rail_slice_level + (up ? 1 : -1)))) continue;
+				if (dir == cursor) return dir;
+				if (found == DiagDirection::Invalid) found = dir;
+			}
+			if (found != DiagDirection::Invalid) return found;
+		}
+		return cursor;
+	};
+	const DiagDirection dir = choose();
+	return up ? dir : ReverseDiagDir(dir);
+}
+
+/** Draw the icon of a ramp button: a slope between two levels with an arrow, in the colour which the underground view uses for that side. */
+void DrawRampToolIcon(const Rect &r, bool up, bool lowered)
+{
+	const int shift = lowered ? ScaleGUITrad(1) : 0;
+	const int width = r.Width(), height = r.Height();
+	auto point = [&](int x, int y) { return Point{r.left + shift + width * x / 100, r.top + shift + height * (up ? 100 - y : y) / 100}; };
+	const Point path[] = {point(12, 30), point(32, 30), point(62, 70), point(86, 70)};
+	const Point head[] = {point(70, 54), point(70, 86)};
+	const int thick = std::max(2, ScaleGUITrad(2));
+	for (bool outline : {true, false}) {
+		const PixelColour colour = outline ? PC_BLACK : up ? PC_ORANGE : PC_LIGHT_BLUE;
+		const int w = thick + (outline ? 2 : 0);
+		for (size_t i = 1; i < std::size(path); ++i) GfxDrawLine(path[i - 1].x, path[i - 1].y, path[i].x, path[i].y, colour, w);
+		for (const Point &p : head) GfxDrawLine(p.x, p.y, path[3].x, path[3].y, colour, w);
+	}
 }
 
 /** Find track beside a ramp to which it connects. */
@@ -1002,7 +1057,7 @@ struct BuildRailToolbarWindow : Window {
 	static inline const std::initializer_list<WidgetID> can_build_widgets = {
 		WID_RAT_BUILD_NS, WID_RAT_BUILD_X, WID_RAT_BUILD_EW, WID_RAT_BUILD_Y, WID_RAT_AUTORAIL,
 		WID_RAT_BUILD_DEPOT, WID_RAT_BUILD_WAYPOINT, WID_RAT_BUILD_STATION, WID_RAT_BUILD_SIGNALS,
-		WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL, WID_RAT_CONVERT_RAIL,
+		WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL, WID_RAT_RAMP_DOWN, WID_RAT_RAMP_UP, WID_RAT_CONVERT_RAIL,
 	};
 
 	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
@@ -1041,7 +1096,9 @@ struct BuildRailToolbarWindow : Window {
 			this->EnableWidget(WID_RAT_DEMOLISH);
 		}
 		/* These would act on the surface below the selected deck. */
-		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_BUILD_BRIDGE);
+		if (_elevated_rail_mode) this->SetWidgetsDisabledState(true, WID_RAT_BUILD_BRIDGE, WID_RAT_BUILD_TUNNEL);
+		/* Ramps lead from the selected elevation, so there must be one. */
+		if (!_underground_rail_view) this->SetWidgetsDisabledState(true, WID_RAT_RAMP_DOWN, WID_RAT_RAMP_UP);
 		if (!can_build) {
 			CloseWindowById(WindowClass::BuildSignal, TransportType::Rail);
 			CloseWindowById(WindowClass::BuildStation, TransportType::Rail);
@@ -1053,10 +1110,6 @@ struct BuildRailToolbarWindow : Window {
 
 	bool OnTooltip([[maybe_unused]] Point pt, WidgetID widget, TooltipCloseCondition close_cond) override
 	{
-		if (widget == WID_RAT_BUILD_TUNNEL && _underground_rail_view) {
-			GuiShowTooltips(this, GetEncodedString(STR_LAYER_RAMP_TOOLTIP), close_cond);
-			return true;
-		}
 		bool can_build = CanBuildVehicleInfrastructure(VehicleType::Train);
 		if (can_build) {
 			if (widget == WID_RAT_CONVERT_RAIL) {
@@ -1147,6 +1200,7 @@ struct BuildRailToolbarWindow : Window {
 			Dimension d = GetSpriteSize(SPR_BLOT);
 			DrawSprite(SPR_BLOT, PALETTE_TO_GREY, (r.left + r.right - d.width) / 2, (r.top + r.bottom - d.height) / 2);
 		}
+		if (widget == WID_RAT_RAMP_DOWN || widget == WID_RAT_RAMP_UP) DrawRampToolIcon(r, widget == WID_RAT_RAMP_UP, this->IsWidgetLowered(widget));
 	}
 
 	/**
@@ -1164,6 +1218,8 @@ struct BuildRailToolbarWindow : Window {
 
 			case WID_RAT_AUTORAIL:
 			case WID_RAT_POLYRAIL:
+			case WID_RAT_RAMP_DOWN:
+			case WID_RAT_RAMP_UP:
 				return GetRailTypeInfo(_cur_railtype)->cursor.autorail;
 
 			case WID_RAT_DEMOLISH: return ANIMCURSOR_DEMOLISH;
@@ -1197,7 +1253,10 @@ struct BuildRailToolbarWindow : Window {
 			case WID_RAT_BUILD_STATION: return HT_RECT;
 			case WID_RAT_BUILD_SIGNALS: return HT_RECT;
 			case WID_RAT_BUILD_BRIDGE: return HT_RECT;
-			case WID_RAT_BUILD_TUNNEL: return HT_SPECIAL | HT_TUNNEL;
+			case WID_RAT_BUILD_TUNNEL:
+			case WID_RAT_RAMP_DOWN:
+			case WID_RAT_RAMP_UP:
+				return HT_SPECIAL | HT_TUNNEL;
 			case WID_RAT_CONVERT_RAIL: return _ctrl_pressed ? HT_RAIL : HT_RECT | HT_DIAGONAL;
 			default: NOT_REACHED();
 		}
@@ -1207,6 +1266,7 @@ struct BuildRailToolbarWindow : Window {
 	void OnClick(Point pt, WidgetID widget, int click_count) override
 	{
 		if (widget < WID_RAT_BUILD_NS) return;
+		if (!_underground_rail_view && (widget == WID_RAT_RAMP_DOWN || widget == WID_RAT_RAMP_UP)) return;
 		if (_underground_rail_view && (widget > WID_RAT_DEMOLISH && widget < WID_RAT_BUILD_BRIDGE && widget != WID_RAT_BUILD_DEPOT && widget != WID_RAT_BUILD_SIGNALS && widget != WID_RAT_BUILD_STATION && widget != WID_RAT_BUILD_WAYPOINT)) return;
 
 		_remove_button_clicked = false;
@@ -1389,15 +1449,22 @@ struct BuildRailToolbarWindow : Window {
 				PlaceRail_Bridge(tile, this);
 				break;
 
+			case WID_RAT_RAMP_DOWN:
+			case WID_RAT_RAMP_UP: {
+				const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
+				if (ShowRampToolError(tile, up)) break;
+				const int upper = GetRampToolUpperLevel(up);
+				const auto connections = GetRailRampConnections(tile, upper);
+				const DiagDirection uphill = ChooseRampDirection(tile, up, connections);
+				if (Command<Commands::ElevatedRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::PlaySound_CONSTRUCTION_RAIL, tile, _cur_railtype, int16_t(upper), uphill)) {
+					FollowRamp(tile, up, uphill, connections);
+				}
+				break;
+			}
+
 			case WID_RAT_BUILD_TUNNEL:
 				if (IsRampToolUsable(tile)) {
-					const int upper = GetRampToolUpperLevel();
-					if (ShowRampToolError(tile, upper)) break;
-					const auto connections = GetRailRampConnections(tile, upper);
-					const DiagDirection uphill = ChooseRampDirection(tile, upper, connections);
-					if (Command<Commands::ElevatedRamp>::Post(STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP, CommandCallback::PlaySound_CONSTRUCTION_RAIL, tile, _cur_railtype, int16_t(upper), uphill)) {
-						FollowUndergroundRamp(tile, upper, uphill, connections);
-					}
+					ShowErrorMessage(GetEncodedString(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE), GetEncodedString(STR_ERROR_TUNNEL_USE_RAMP_TOOL), WarningLevel::Error);
 				} else if (this->UseLegacyTunnelPlacement()) {
 					Command<Commands::BuildLegacyRailTunnel>::Post(STR_ERROR_CAN_T_BUILD_TUNNEL_HERE, CommandCallback::BuildRailTunnel, tile, _cur_railtype);
 				} else {
@@ -1637,6 +1704,7 @@ struct BuildRailToolbarWindow : Window {
 		CloseWindowById(WindowClass::BuildWaypoint, TransportType::Rail);
 		CloseWindowById(WindowClass::JoinStation, 0);
 		CloseWindowByClass(WindowClass::BuildBridge);
+		ClearRampToolPreview();
 	}
 
 	bool UseLegacyTunnelPlacement() const
@@ -1646,15 +1714,29 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlacePresize([[maybe_unused]] Point pt, TileIndex tile) override
 	{
+		const bool up = this->IsWidgetLowered(WID_RAT_RAMP_UP);
+		if (up || this->IsWidgetLowered(WID_RAT_RAMP_DOWN)) {
+			const bool usable = IsValidTile(tile) && IsRampToolUsable(tile);
+			bool valid = false;
+			const int upper = GetRampToolUpperLevel(up);
+			DiagDirection uphill = DiagDirection::Invalid;
+			if (usable) {
+				uphill = ChooseRampDirection(tile, up, GetRailRampConnections(tile, upper));
+				valid = !(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
+						Command<Commands::ElevatedRamp>::Do(DoCommandFlag::Auto, tile, _cur_railtype, int16_t(upper), uphill).Succeeded();
+			}
+			const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
+			if (_thd.square_palette != palette) SetSelectionPalette(palette);
+			VpSetPresizeRange(tile, tile);
+			if (usable) ShowRampToolPreview(this, tile, up, uphill, valid, GetRailRampConnections(tile, upper));
+			else ClearRampToolPreview();
+			return;
+		}
 		if (!this->IsWidgetLowered(WID_RAT_BUILD_TUNNEL)) return;
 		TileIndex preview_end = tile;
 		bool valid = false;
 		if (IsValidTile(tile)) {
-			if (IsRampToolUsable(tile)) {
-				const int upper = GetRampToolUpperLevel();
-				valid = !(_elevated_rail_mode && int(GetTileZ(tile)) >= upper) &&
-						Command<Commands::ElevatedRamp>::Do(DoCommandFlag::Auto, tile, _cur_railtype, int16_t(upper), ChooseRampDirection(tile, upper, GetRailRampConnections(tile, upper))).Succeeded();
-			} else if (this->UseLegacyTunnelPlacement()) {
+			if (this->UseLegacyTunnelPlacement()) {
 				valid = Command<Commands::BuildLegacyRailTunnel>::Do(DoCommandFlag::Auto, tile, _cur_railtype).Succeeded();
 				if (_build_tunnel_endtile != INVALID_TILE) preview_end = _build_tunnel_endtile;
 			} else {
@@ -1665,11 +1747,6 @@ struct BuildRailToolbarWindow : Window {
 		const PaletteID palette = valid ? PAL_NONE : PALETTE_SEL_TILE_RED;
 		if (_thd.square_palette != palette) SetSelectionPalette(palette);
 		VpSetPresizeRange(tile, preview_end);
-		if (IsValidTile(tile) && IsRampToolUsable(tile)) {
-			const int upper = GetRampToolUpperLevel();
-			const auto connections = GetRailRampConnections(tile, upper);
-			ShowRampToolPreview(this, upper, ChooseRampDirection(tile, upper, connections), connections);
-		}
 	}
 
 	EventState OnCTRLStateChange() override
@@ -1738,6 +1815,8 @@ struct BuildRailToolbarWindow : Window {
 		Hotkey('S', "signal", WID_RAT_BUILD_SIGNALS),
 		Hotkey('B', "bridge", WID_RAT_BUILD_BRIDGE),
 		Hotkey('T', "tunnel", WID_RAT_BUILD_TUNNEL),
+		Hotkey(WKC_CTRL | WKC_PAGEDOWN, "ramp_down", WID_RAT_RAMP_DOWN),
+		Hotkey(WKC_CTRL | WKC_PAGEUP, "ramp_up", WID_RAT_RAMP_UP),
 		Hotkey('R', "remove", WID_RAT_REMOVE),
 		Hotkey('C', "convert", WID_RAT_CONVERT_RAIL),
 		Hotkey(WKC_CTRL | 'C', "convert_track", WID_RAT_CONVERT_RAIL_TRACK),
@@ -1786,6 +1865,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_build_rail_widgets =
 						SetFill(0, 1), SetToolbarMinimalSize(2), SetSpriteTip(SPR_IMG_BRIDGE, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_BRIDGE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_BUILD_TUNNEL),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_TUNNEL_RAIL, STR_RAIL_TOOLBAR_TOOLTIP_BUILD_RAILROAD_TUNNEL),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_RAMP_DOWN),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_DOWN_TOOLTIP),
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_RAMP_UP),
+						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_EMPTY, STR_LAYER_RAMP_UP_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_REMOVE),
 						SetFill(0, 1), SetToolbarMinimalSize(1), SetSpriteTip(SPR_IMG_REMOVE, STR_RAIL_TOOLBAR_TOOLTIP_TOGGLE_BUILD_REMOVE_FOR),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_CONVERT_RAIL),
@@ -1863,27 +1946,37 @@ struct UndergroundViewWindow : Window {
 			if (centre.x >= 0 && centre.y >= 0) _rail_slice_level = GetTileZ(TileVirtXY(centre.x, centre.y));
 		}
 		this->InitNested(0);
+		this->SetWidgetLoweredState(WID_RAT_OTHER_LEVELS, _underground_other_levels != OtherLevelsView::Hidden);
 		if (activate) this->Activate();
 	}
 
-	static constexpr StringID _other_levels_strings[] = {STR_UNDERGROUND_OTHER_LEVELS_HIDDEN, STR_UNDERGROUND_OTHER_LEVELS_FLOOR, STR_UNDERGROUND_OTHER_LEVELS_DEPTH};
+	static inline OtherLevelsView _shown_other_levels = OtherLevelsView::Floor; ///< How other elevations are shown when they are.
+	static constexpr StringID _other_levels_strings[] = {STR_UNDERGROUND_OTHER_LEVELS_FLOOR, STR_UNDERGROUND_OTHER_LEVELS_DEPTH};
 
 	/** Choose how track and road at other elevations are shown. */
 	void SetOtherLevels(OtherLevelsView view)
 	{
 		_underground_other_levels = view;
+		if (view != OtherLevelsView::Hidden) _shown_other_levels = view;
+		this->SetWidgetLoweredState(WID_RAT_OTHER_LEVELS, view != OtherLevelsView::Hidden);
 		MarkWholeScreenDirty();
+	}
+
+	/** Show or hide track and road at other elevations, in the way chosen last. */
+	void ToggleOtherLevels()
+	{
+		this->SetOtherLevels(_underground_other_levels == OtherLevelsView::Hidden ? _shown_other_levels : OtherLevelsView::Hidden);
 	}
 
 	void OnDropdownSelect(WidgetID widget, int index, int) override
 	{
-		if (widget == WID_RAT_OTHER_LEVELS) this->SetOtherLevels(static_cast<OtherLevelsView>(index));
+		if (widget == WID_RAT_OTHER_LEVELS) this->SetOtherLevels(static_cast<OtherLevelsView>(index + 1));
 	}
 
 	EventState OnHotkey(int hotkey) override
 	{
 		if (hotkey == WID_RAT_OTHER_LEVELS) {
-			this->SetOtherLevels(static_cast<OtherLevelsView>((to_underlying(_underground_other_levels) + 1) % to_underlying(OtherLevelsView::End)));
+			this->ToggleOtherLevels();
 			return EventState::Handled;
 		}
 		return Window::OnHotkey(hotkey);
@@ -1937,7 +2030,7 @@ struct UndergroundViewWindow : Window {
 		return Window::GetWidgetString(widget, id);
 	}
 
-	void OnClick(Point, WidgetID widget, int) override
+	void OnClick(Point pt, WidgetID widget, int) override
 	{
 		if (widget == WID_RAT_VIEW_SURFACE) {
 			if (!_underground_rail_view) return;
@@ -1958,7 +2051,11 @@ struct UndergroundViewWindow : Window {
 		} else if (widget == WID_RAT_SLICE_INPUT) {
 			ShowQueryString(std::to_string(_rail_slice_level * TILE_HEIGHT_STEP), STR_RAIL_SLICE_PROMPT, 8, this, CS_NUMERAL_SIGNED, QueryStringFlag::AcceptUnchanged);
 		} else if (widget == WID_RAT_OTHER_LEVELS) {
-			ShowDropDownMenu(this, _other_levels_strings, to_underlying(_underground_other_levels), widget, 0, 0);
+			if (this->GetWidget<NWidgetLeaf>(widget)->ButtonHit(pt)) {
+				this->ToggleOtherLevels();
+			} else {
+				ShowDropDownMenu(this, _other_levels_strings, _underground_other_levels == OtherLevelsView::Hidden ? -1 : to_underlying(_underground_other_levels) - 1, widget, 0, 0);
+			}
 		} else if (widget == WID_RAT_SLICE_DOWN || widget == WID_RAT_SLICE_UP) {
 			/* The construction tool in use goes along to the other level. */
 			if (!_underground_rail_view) ResetObjectToPlace();
@@ -2025,7 +2122,7 @@ static constexpr std::initializer_list<NWidgetPart> _underground_view_widgets = 
 	NWidget(NWID_HORIZONTAL),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_VIEW_SURFACE), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, STR_RAIL_SLICE_SURFACE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_ELEVATED), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_BRIDGE, STR_ELEVATED_RAIL_TOOLTIP),
-		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_OTHER_LEVELS), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_ROUTES, STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP),
+		NWidget(NWID_BUTTON_DROPDOWN, Colours::DarkGreen, WID_RAT_OTHER_LEVELS), SetToolbarMinimalSize(1), SetFill(0, 1), SetStringTip(STR_UNDERGROUND_OTHER_LEVELS_BUTTON, STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_PICK_HEIGHT), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_GOTO_LOCATION, STR_RAIL_SLICE_PICK_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_SLICE_DOWN), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_ARROW_DOWN, STR_RAIL_SLICE_HELP),
 		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RAT_SLICE_INPUT), SetToolbarMinimalSize(1), SetStringTip(STR_RAIL_SLICE_INPUT, STR_RAIL_SLICE_PROMPT), SetFill(1, 1),
