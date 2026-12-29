@@ -4253,6 +4253,66 @@ void DrawWalledEntrance(TileInfo *ti)
 }
 
 /**
+ * Draw the edges of a dug tile, or of the dug area it is part of, on the ground plane being drawn.
+ * @param tile Dug tile.
+ */
+void DrawOpenCutOutline(TileIndex tile)
+{
+	for (DiagDirection side = DiagDirection::NE; side < DiagDirection::End; side++) {
+		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
+		if (next != INVALID_TILE && IsOpenCut(next) && GetTileZ(next) == GetTileZ(tile)) continue;
+		DrawGroundSprite(SPR_OPEN_CUT_RIM + to_underlying(ToView(side)), PAL_NONE);
+	}
+}
+
+/**
+ * Draw a flat tile dug one level down: its floor, the walls towards higher neighbours and what was laid on the floor.
+ * @param ti Surface tile.
+ */
+void DrawOpenCut(TileInfo *ti)
+{
+	const int z = ti->z;
+	const int low = z / int(TILE_HEIGHT) - 1;
+	const auto rail = _buried_tracks.find({low, ti->tile});
+	const auto road = _buried_roads.find({low, ti->tile});
+
+	/* Whether something laid on this level of a tile reaches the given side. */
+	const auto reaches = [low](TileIndex tile, DiagDirection side) {
+		if (const auto it = _buried_tracks.find({low, tile}); it != _buried_tracks.end()) {
+			return (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(ReverseDiagDir(side))) != TRACK_BIT_NONE;
+		}
+		const auto it = _buried_roads.find({low, tile});
+		return it != _buried_roads.end() && static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side));
+	};
+
+	DrawGroundSprite(SPR_OPEN_CUT_FLOOR, PAL_NONE);
+	std::array<bool, 4> open{}; // By the side as seen: whether the neighbour is dug as well.
+	for (const DiagDirection side : EnumRange(DiagDirection::End)) {
+		const TileIndex next = AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(side));
+		const DiagDirection seen = ToView(side);
+		open[to_underlying(seen)] = next != INVALID_TILE && IsOpenCut(next) && int(GetTileZ(next)) == low + 1;
+		if (open[to_underlying(seen)] || (seen != DiagDirection::NE && seen != DiagDirection::NW)) continue;
+		const uint index = seen == DiagDirection::NW ? 1 : 0;
+		DrawGroundSprite(SPR_OPEN_CUT_WALL + index, PAL_NONE);
+		if (next != INVALID_TILE && reaches(ti->tile, side) && reaches(next, ReverseDiagDir(side))) DrawGroundSprite(SPR_OPEN_CUT_MOUTH + index, PAL_NONE);
+	}
+
+	const Slope slope = ti->tileh;
+	ti->z = z - int(TILE_HEIGHT);
+	if (rail != _buried_tracks.end()) {
+		DrawBuriedTrack(ti, rail->second, static_cast<TrackBits>(rail->second.bits));
+	} else if (road != _buried_roads.end()) {
+		DrawBuriedRoad(ti, road->second);
+	}
+	ti->z = z;
+	ti->tileh = slope;
+
+	for (uint side = 0; side < 4; ++side) {
+		if (!open[side]) DrawGroundSprite(SPR_OPEN_CUT_RIM + side, PAL_NONE);
+	}
+}
+
+/**
  * Draw every elevated railway and road above a tile, from the lowest deck upwards.
  * @param ti Surface tile, with its real slope and height.
  */

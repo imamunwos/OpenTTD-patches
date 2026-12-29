@@ -22,6 +22,8 @@
 #include "viewport_func.h"
 #include "signal_func.h"
 #include "settings_type.h"
+#include "elevated_rail.h"
+
 #include "safeguards.h"
 
 /** All tunnel portals tucked away in a pool. */
@@ -162,6 +164,7 @@ void Tunnel::PreCleanPool()
 	_underground_reservations = {};
 	_underground_detector_approaches.clear();
 	_unfinished_portals.clear();
+	_open_cuts.clear();
 	_buried_tracks.clear();
 	ClearExtraplanarInfra();
 	ResetBuriedSignalBlocks();

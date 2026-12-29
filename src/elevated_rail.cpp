@@ -100,6 +100,8 @@ const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile)
  * stored like every underground ramp at its lower end.
  * @return The direction, or DiagDirection::Invalid when there is no such entrance.
  */
+std::set<TileIndex> _open_cuts;
+
 DiagDirection GetWalledEntranceDirection(TileIndex tile)
 {
 	if (!IsValidTile(tile)) return DiagDirection::Invalid;
@@ -398,7 +400,7 @@ static bool IsWalledEntranceSite(TileIndex tile, int level)
  */
 static CommandCost PrepareWalledEntranceSite(DoCommandFlags flags, TileIndex tile, int level, DiagDirection uphill)
 {
-	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
+	if (IsOpenCut(tile) || _unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
 	if (HasTileWaterGround(tile) || !Object::CanAllocateItem()) return CommandCost(STR_ERROR_CAN_T_BUILD_ON_WATER);
 	if (IsTileType(tile, TileType::TunnelBridge) || !HasUndergroundPortalBridgeClearance(tile, uphill)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
 	const int low = level - 1;
@@ -412,6 +414,65 @@ static CommandCost PrepareWalledEntranceSite(DoCommandFlags flags, TileIndex til
 	CommandCost cost = Command<Commands::LandscapeClear>::Do(flags, tile);
 	if (cost.Succeeded()) cost.AddCost(_price[Price::BuildTunnel]);
 	return cost;
+}
+
+/**
+ * Check, and on execution dig, one tile down by one level between vertical walls.
+ * @param flags Command flags.
+ * @param tile Tile to dig.
+ * @return Cost of the excavation and of clearing the site, or an error.
+ */
+static CommandCost DigOpenCutTile(DoCommandFlags flags, TileIndex tile)
+{
+	if (IsOpenCut(tile) || _unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
+	if (HasTileWaterGround(tile) || !Object::CanAllocateItem()) return CommandCost(STR_ERROR_CAN_T_BUILD_ON_WATER);
+	if (IsTileType(tile, TileType::TunnelBridge) || IsBridgeAbove(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	const auto [slope, z] = GetTileSlopeZ(tile);
+	const int low = z - 1;
+	if (slope != SLOPE_FLAT || GetUndergroundGround(low, tile) != std::pair{SLOPE_FLAT, low}) return CommandCost(STR_ERROR_FLAT_LAND_REQUIRED);
+	/* Plain track which already runs here is uncovered; stations, depots and ramps must go first. */
+	if (const auto rail = FindBuriedTile(low, tile); rail != _buried_tracks.end()) {
+		if (rail->second.HasFacility() || rail->second.uphill != DiagDirection::Invalid) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		if (auto owner = CheckOwnership(static_cast<Owner>(rail->second.owner)); owner.Failed()) return owner;
+	}
+	if (const auto road = FindBuriedRoadTile(low, tile); road != _buried_roads.end()) {
+		if (road->second.HasFacility() || road->second.uphill != DiagDirection::Invalid) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+		if (auto owner = CheckOwnership(static_cast<Owner>(road->second.owner)); owner.Failed()) return owner;
+	}
+	if (IsTunnelInWay(tile, low, ITIWF_IGNORE_BURIED_TRACK | ITIWF_IGNORE_BURIED_ROAD)) return CommandCost(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY);
+	CommandCost cost = Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Set(DoCommandFlag::Auto), tile);
+	if (cost.Failed()) return cost;
+	cost.AddCost(_price[Price::BuildTunnel]);
+	if (flags.Test(DoCommandFlag::Execute)) {
+		BuildObject(OBJECT_OWNED_LAND, tile, _current_company);
+		_open_cuts.insert(tile);
+		MarkWholeScreenDirty();
+	}
+	return cost;
+}
+
+/**
+ * Dig an area of flat land one level down, without changing the shape of the land around it.
+ * @param flags Command flags.
+ * @param tile End of the dragged area.
+ * @param start_tile Start of the dragged area.
+ */
+CommandCost CmdOpenCut(DoCommandFlags flags, TileIndex tile, TileIndex start_tile)
+{
+	if (!Company::IsValidID(_current_company) || !IsValidTile(tile) || !IsValidTile(start_tile)) return CMD_ERROR;
+	CommandCost total(ExpensesType::Construction);
+	CommandCost error(STR_ERROR_ALREADY_BUILT);
+	bool any = false;
+	for (const TileIndex t : TileArea(start_tile, tile)) {
+		const CommandCost cost = DigOpenCutTile(flags, t);
+		if (cost.Failed()) {
+			error = cost;
+			continue;
+		}
+		any = true;
+		total.AddCost(cost.GetCost());
+	}
+	return any ? total : error;
 }
 
 /** Whether a ramp may be built with these basic parameters. */
@@ -434,6 +495,7 @@ CommandCost CmdElevatedRamp(DoCommandFlags flags, TileIndex tile, uint8_t type, 
 	const RailType rt = static_cast<RailType>(type);
 	if (!ValParamRailType(rt) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
 
+	if (IsOpenCut(tile) && level > int(GetTileZ(tile))) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
 	const bool entrance = IsWalledEntranceSite(tile, level);
 	const bool underground = !entrance && IsUndergroundRampSite(tile, level);
 	bool on_ground = false;
@@ -489,6 +551,7 @@ CommandCost CmdElevatedRoadRamp(DoCommandFlags flags, TileIndex tile, RoadType t
 {
 	if (!ValParamRoadType(type) || !IsValidElevatedRamp(tile, level, uphill)) return CMD_ERROR;
 
+	if (IsOpenCut(tile) && level > int(GetTileZ(tile))) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
 	const bool entrance = IsWalledEntranceSite(tile, level);
 	const bool underground = !entrance && IsUndergroundRampSite(tile, level);
 	bool on_ground = false;

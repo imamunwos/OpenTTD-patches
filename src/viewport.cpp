@@ -2446,6 +2446,8 @@ static void ViewportAddLandscape()
 					} else {
 						DrawGroundSprite(ground, PAL_NONE);
 					}
+					/* Show where the floor of a dug tile lies, so that track or road can be laid on it from here. */
+					if (IsOpenCut(_cur_ti.tile) && height == int(GetTileZ(_cur_ti.tile)) - 1) DrawOpenCutOutline(_cur_ti.tile);
 					if (track != nullptr) DrawBuriedTrack(&_cur_ti, *track, pieces);
 					if (track == nullptr && road != nullptr) DrawBuriedRoad(&_cur_ti, *road);
 				}

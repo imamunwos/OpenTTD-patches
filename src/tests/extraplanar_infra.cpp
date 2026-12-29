@@ -1249,3 +1249,48 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Walled entrances - flat ground leads to t
 	CHECK(CmdElevatedRamp({}, TileXY(12, 10), RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	CHECK(CmdElevatedRamp({}, TileXY(12, 20), RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_MUST_REMOVE_ROAD_FIRST);
 }
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Open cuts - single tiles are dug down without shaping their neighbours", "[open-cut]")
+{
+	ResetObjects();
+	SetFlatMapHeight(4);
+	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	Company::Get(_current_company)->clear_limit = UINT32_MAX;
+	_settings_game.construction.max_tunnel_length = 64;
+	const TileIndex tile = TileXY(15, 10), next = TileXY(16, 10);
+
+	/* A dry run changes nothing. */
+	CHECK(CmdOpenCut({}, tile, tile).Succeeded());
+	CHECK_FALSE(IsOpenCut(tile));
+	REQUIRE(CmdOpenCut(DoCommandFlag::Execute, tile, tile).Succeeded());
+	CHECK(IsOpenCut(tile));
+	CHECK(IsTileType(tile, TileType::Object));
+	for (const TileIndex t : TileArea(TileXY(14, 9), TileXY(17, 12))) {
+		CHECK(GetTileZ(t) == 4);
+		CHECK(GetTileSlope(t) == SLOPE_FLAT);
+	}
+	CHECK(CmdOpenCut({}, tile, tile).GetErrorMessage() == STR_ERROR_ALREADY_BUILT);
+	/* An area skips what is dug already. */
+	REQUIRE(CmdOpenCut(DoCommandFlag::Execute, next, tile).Succeeded());
+	CHECK(IsOpenCut(next));
+
+	/* Track and road go on the floor, one level down, and run on into the ground. */
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(19, 10), TileXY(13, 10), RAILTYPE_RAIL, TRACK_X, 3, false).Succeeded());
+	CHECK(FindBuriedTile(3, tile) != _buried_tracks.end());
+
+	/* Nothing builds over it unasked, and it is not filled in while something lies on the floor. */
+	CHECK(Command<Commands::LandscapeClear>::Do(DoCommandFlag::Auto, tile).GetErrorMessage() == STR_ERROR_OBJECT_IN_THE_WAY);
+	CHECK(Command<Commands::LandscapeClear>::Do({}, tile).GetErrorMessage() == STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+	CHECK(CmdElevatedRamp({}, tile, RAILTYPE_RAIL, 4, DiagDirection::SW).GetErrorMessage() == STR_ERROR_ALREADY_BUILT);
+	CHECK(CmdElevatedRamp({}, tile, RAILTYPE_RAIL, 5, DiagDirection::SW).GetErrorMessage() == STR_ERROR_OBJECT_IN_THE_WAY);
+
+	/* Digging above plain track uncovers it. */
+	CHECK(CmdOpenCut({}, TileXY(18, 10), TileXY(18, 10)).Succeeded());
+
+	REQUIRE(CmdBuriedTrack(DoCommandFlag::Execute, TileXY(19, 10), TileXY(13, 10), RAILTYPE_RAIL, TRACK_X, 3, true).Succeeded());
+	CHECK(IsOpenCut(tile));
+	REQUIRE(Command<Commands::LandscapeClear>::Do(DoCommandFlag::Execute, tile).Succeeded());
+	CHECK_FALSE(IsOpenCut(tile));
+	CHECK(IsTileType(tile, TileType::Clear));
+	CHECK(IsOpenCut(next));
+}

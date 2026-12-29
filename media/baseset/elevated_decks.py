@@ -293,6 +293,25 @@ def entrance_cover(direction):
     return box(x0, y0, x1, y1, 0, ENTRANCE_WALL, top=COPING)
 
 
+def cut_floor():
+    """The floor of a dug tile, one level below the ground. The ground in front covers what reaches beyond the tile."""
+    return [Face([(x, y, -8) for x, y in HALVES["full"]], CONCRETE, "top")]
+
+
+def cut_wall(side):
+    """The vertical wall along a far side of a dug tile."""
+    if side == "ne":
+        return [Face([(0.05, 0, -8), (0.05, 16, -8), (0.05, 16, 0), (0.05, 0, 0)], CONCRETE, "sw", occlusion=(0, 14))]
+    return [Face([(16, 0.05, -8), (0, 0.05, -8), (0, 0.05, 0), (16, 0.05, 0)], CONCRETE, "se", occlusion=(0, 14))]
+
+
+def cut_mouth(side):
+    """The opening of a tunnel in a far wall of a dug tile."""
+    def place(a, z):
+        return (0.1, a, z) if side == "ne" else (a, 0.1, z)
+    return [Face([place(a, z) for a, z in ((2.6, -8), (13.4, -8), (13.4, -2.6), (12.2, -1.5), (3.8, -1.5), (2.6, -2.6))], DARK, 1.0)]
+
+
 def shadow(outline, scale):
     colour, mask, x, y = render([Face([(a, b, 0) for a, b in outline], BALLAST, "top")], scale)
     return np.ones_like(colour), (mask > 0) * 70, x, y
@@ -404,6 +423,10 @@ if __name__ == "__main__":
     draws += [lambda scale, r=r: clipped(entrance_mouth(r), scale) for r in ("ne", "nw")]
     draws += [lambda scale, r=r: render(entrance_cover(r), scale) for r in ("ne", "se", "sw", "nw")]
     draws += [lambda scale, r=r: render(box(*EDGES[r], 0, ENTRANCE_WALL), scale) for r in ("ne", "se", "sw", "nw")]
+    draws += [lambda scale: render(cut_floor(), scale)]
+    draws += [lambda scale, r=r: render(cut_wall(r), scale) for r in ("ne", "nw")]
+    draws += [lambda scale, r=r: render(cut_mouth(r), scale) for r in ("ne", "nw")]
+    draws += [lambda scale, r=r: render(box(*EDGES[r], 0, 0.4, top=COPING), scale) for r in ("ne", "se", "sw", "nw")]
     index = pack("<B", 0) + b"".join(pack("<IBI", 4, 0xFD, i + 1) for i in range(len(draws))) + pack("<I", 0)
     body = b"".join(encode(i + 1, draw, palette, greys) for i, draw in enumerate(draws)) + pack("<I", 0)
     header = b"\x00\x00GRF\x82\r\n\x1a\n" + pack("<I", len(index))

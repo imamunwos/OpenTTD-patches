@@ -4,6 +4,7 @@
 #ifndef ELEVATED_RAIL_H
 #define ELEVATED_RAIL_H
 
+#include <set>
 #include <climits>
 #include <functional>
 #include "command_func.h"
@@ -34,6 +35,13 @@ Money ElevatedRailCost(TileIndex tile, int level);
 
 DiagDirection GetWalledEntranceDirection(TileIndex tile);
 bool IsWalledEntrance(TileIndex tile);
+
+/** Flat tiles dug one level down between vertical walls, open to the sky. Their neighbours keep their shape. */
+extern std::set<TileIndex> _open_cuts;
+inline bool IsOpenCut(TileIndex tile) { return !_open_cuts.empty() && _open_cuts.contains(tile); }
+void DrawOpenCut(TileInfo *ti);
+void DrawOpenCutOutline(TileIndex tile);
+bool SwitchViewToOpenCut(TileIndex tile);
 bool IsVehicleBelowEntranceRoof(const struct Vehicle *v);
 void DrawWalledEntrance(TileInfo *ti);
 bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill);

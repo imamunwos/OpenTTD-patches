@@ -939,6 +939,12 @@ struct BuildRoadToolbarWindow : Window {
 		_remove_button_clicked = this->IsWidgetLowered(WID_ROT_REMOVE);
 		_one_way_button_clicked = RoadTypeIsRoad(this->roadtype) ? this->IsWidgetLowered(WID_ROT_ONE_WAY) : false;
 		WidgetID action = this->last_started_action;
+		switch (action) {
+			case WID_ROT_ROAD_X: case WID_ROT_ROAD_Y: case WID_ROT_AUTOROAD:
+			case WID_ROT_DEPOT: case WID_ROT_BUS_STATION: case WID_ROT_TRUCK_STATION:
+				if (SwitchViewToOpenCut(tile)) return;
+				break;
+		}
 		if (IsViewAxisSwapped()) {
 			/* The icons show the direction on the screen. */
 			if (action == WID_ROT_ROAD_X) {

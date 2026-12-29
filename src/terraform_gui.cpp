@@ -402,6 +402,11 @@ struct TerraformToolbarWindow : Window {
 				this->last_user_action = widget;
 				break;
 
+			case WID_TT_DIG:
+				HandlePlacePushButton(this, WID_TT_DIG, ANIMCURSOR_LOWERLAND, HT_RECT);
+				this->last_user_action = widget;
+				break;
+
 			case WID_TT_DEMOLISH: // Demolish aka dynamite button
 				HandlePlacePushButton(this, WID_TT_DEMOLISH, ANIMCURSOR_DEMOLISH, HT_RECT | HT_DIAGONAL);
 				this->last_user_action = widget;
@@ -434,6 +439,27 @@ struct TerraformToolbarWindow : Window {
 		}
 	}
 
+	void DrawWidget(const Rect &r, WidgetID widget) const override
+	{
+		if (widget != WID_TT_DIG) return;
+		/* A tile with its floor one level down. */
+		const Rect ir = r.Shrink(WidgetDimensions::scaled.fullbevel).Shrink(ScaleGUITrad(1));
+		const int lowered = this->IsWidgetLowered(widget) ? ScaleGUITrad(1) : 0;
+		const int cx = CentreBounds(ir.left, ir.right, 0) + lowered;
+		const int cy = CentreBounds(ir.top, ir.bottom, 0) + lowered;
+		const int w = std::min(ir.Width() / 2, ScaleGUITrad(9)), h = w / 2, d = ScaleGUITrad(5);
+		const PixelColour colour = GetColourGradient(Colours::White, Shade::Lighter);
+		const int width = ScaleGUITrad(1);
+		const int top = cy - d / 2;
+		for (const int dir : {-1, 1}) {
+			GfxDrawLine(cx + dir * w, top, cx, top - h, colour, width);
+			GfxDrawLine(cx + dir * w, top, cx, top + h, colour, width);
+			GfxDrawLine(cx + dir * w, top, cx + dir * w, top + d, colour, width);
+			GfxDrawLine(cx + dir * w, top + d, cx, top + d + h, colour, width);
+		}
+		GfxDrawLine(cx, top + h, cx, top + d + h, colour, width);
+	}
+
 	void OnPlaceObject(Point pt, TileIndex tile) override
 	{
 		switch (this->last_user_action) {
@@ -446,6 +472,10 @@ struct TerraformToolbarWindow : Window {
 
 			case WID_TT_LEVEL_LAND: // Level land button
 				VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_LEVEL_AREA);
+				break;
+
+			case WID_TT_DIG:
+				VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUY_LAND);
 				break;
 
 			case WID_TT_DEMOLISH: // Demolish aka dynamite button
@@ -495,7 +525,9 @@ struct TerraformToolbarWindow : Window {
 
 	void OnPlaceMouseUp([[maybe_unused]] ViewportPlaceMethod select_method, ViewportDragDropSelectionProcess select_proc, [[maybe_unused]] Point pt, TileIndex start_tile, TileIndex end_tile) override
 	{
-		if (pt.x != -1) {
+		if (pt.x != -1 && this->last_user_action == WID_TT_DIG) {
+			Command<Commands::OpenCut>::Post(STR_ERROR_CAN_T_DIG_OPEN_CUT, CommandCallback::PlaySound_CONSTRUCTION_RAIL, end_tile, start_tile);
+		} else if (pt.x != -1) {
 			switch (select_proc) {
 				default: NOT_REACHED();
 				case DDSP_DEMOLISH_AREA:
@@ -557,6 +589,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_terraform_widgets = 
 								SetFill(0, 1), SetSpriteTip(SPR_IMG_TERRAFORM_UP, STR_LANDSCAPING_TOOLTIP_RAISE_A_CORNER_OF_LAND),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_TT_LEVEL_LAND), SetToolbarMinimalSize(1),
 								SetFill(0, 1), SetSpriteTip(SPR_IMG_LEVEL_LAND, STR_LANDSCAPING_LEVEL_LAND_TOOLTIP),
+
+		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_TT_DIG), SetToolbarMinimalSize(1),
+								SetFill(0, 1), SetSpriteTip(SPR_EMPTY, STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT),
 
 		NWidget(WWT_PANEL, Colours::DarkGreen), SetToolbarSpacerMinimalSize(), EndContainer(),
 

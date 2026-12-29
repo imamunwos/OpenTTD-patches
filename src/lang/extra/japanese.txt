@@ -2793,3 +2793,6 @@ STR_ABOUT_PATCHPACK_THREAD                                      :パッチパッ
 STR_ABOUT_PATCHPACK_GITHUB                                      :パッチパックのGitHub: {STRING}
 STR_ZONING_2x2_GRID                                             :2x2の街の道路網
 STR_ZONING_3x3_GRID                                             :3x3の街の道路網
+STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}ここは掘れません
+STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}垂直掘り：ドラッグしたマスだけを1段掘り下げます。周りの土地の形は変わりません。掘った底の線路や道路は1段下の表示で敷設します。壁の向こうへ続けて敷くとトンネルになります。埋め戻すには撤去ボタンを使います
+STR_OPEN_CUT_VIEW_SWITCHED                      :{WHITE}掘ったマスの底は1段下です。表示を切り替えたので、もう一度敷設してください

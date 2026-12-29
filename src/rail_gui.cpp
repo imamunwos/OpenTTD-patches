@@ -753,6 +753,19 @@ bool IsRampToolUsable(TileIndex tile, bool up)
 	return !up && GetTileSlopeZ(tile) == std::pair<Slope, int>{SLOPE_FLAT, GetRampToolLevel(tile)};
 }
 
+/**
+ * Track is laid on the floor of a dug tile, one level down. When a tool is used on one while the surface is shown, show that level instead.
+ * @param tile Tile the tool was used on.
+ * @return Whether the view was switched, so the tool has to be used again.
+ */
+bool SwitchViewToOpenCut(TileIndex tile)
+{
+	if (_underground_rail_view || !IsOpenCut(tile)) return false;
+	SetUndergroundRailView(true, int(GetTileZ(tile)) - 1);
+	ShowErrorMessage(GetEncodedString(STR_OPEN_CUT_VIEW_SWITCHED), {}, WarningLevel::Info);
+	return true;
+}
+
 /** Elevation of the upper end of a ramp which leads from the starting level to the one above or below. */
 int GetRampToolUpperLevel(TileIndex tile, bool up)
 {
@@ -1428,6 +1441,12 @@ struct BuildRailToolbarWindow : Window {
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
+		switch (this->last_user_action) {
+			case WID_RAT_BUILD_NS: case WID_RAT_BUILD_X: case WID_RAT_BUILD_EW: case WID_RAT_BUILD_Y: case WID_RAT_AUTORAIL:
+			case WID_RAT_BUILD_DEPOT: case WID_RAT_BUILD_STATION:
+				if (SwitchViewToOpenCut(tile)) return;
+				break;
+		}
 		switch (GetWorldTrackWidget(this->last_user_action)) {
 			case WID_RAT_BUILD_NS:
 				VpStartPlaceSizing(tile, VPM_FIX_VERTICAL | VPM_RAILDIRS, DDSP_PLACE_RAIL);

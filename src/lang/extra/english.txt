@@ -3333,3 +3333,6 @@ STR_ORDER_IMPORT_ERROR_SLOT_KEY                                 :Dispatch schedu
 STR_ABOUT_WEBSITE                                               :Website: {RAW_STRING}
 STR_ABOUT_PATCHPACK_THREAD                                      :Patchpack thread: {RAW_STRING}
 STR_ABOUT_PATCHPACK_GITHUB                                      :Patchpack Github: {RAW_STRING}
+STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}Can't dig here...
+STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}Dig one level down: only the dragged tiles go down, between vertical walls, and the land around them keeps its shape. Lay track or road on the floor in the view of the level below. Remove with the bulldozer
+STR_OPEN_CUT_VIEW_SWITCHED                      :{WHITE}The floor of the dug tile is one level down. The view has switched to it: build again

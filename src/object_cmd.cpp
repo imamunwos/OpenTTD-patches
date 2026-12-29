@@ -593,6 +593,10 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		DrawBridgeMiddle(ti);
 		return;
 	}
+	if (IsOpenCut(ti->tile)) {
+		DrawOpenCut(ti);
+		return;
+	}
 	if (IsWalledEntrance(ti->tile)) {
 		DrawWalledEntrance(ti);
 		DrawBridgeMiddle(ti);
@@ -764,6 +768,7 @@ static void ReallyClearObjectTile(Object *o)
 			_buried_tracks.erase(rail);
 		}
 	}
+	_open_cuts.erase(mouth);
 	Object::DecTypeCount(o->type);
 	for (TileIndex tile_cur : o->location) {
 		DeleteNewGRFInspectWindow(GrfSpecFeature::Objects, tile_cur.base());
@@ -825,7 +830,14 @@ static CommandCost ClearTile_Object(TileIndex tile, DoCommandFlags flags)
 
 	CommandCost cost(ExpensesType::Construction, spec->GetClearCost() * ta.w * ta.h / 5);
 	const bool walled = IsWalledEntrance(tile);
-	if (IsElevatedGroundRamp(tile)) {
+	if (IsOpenCut(tile)) {
+		/* Building on top of it must not fill it in unasked. */
+		if (flags.Test(DoCommandFlag::Auto)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
+		const int low = int(GetTileZ(tile)) - 1;
+		if (const auto rail = _buried_tracks.find({low, tile}); rail != _buried_tracks.end() && rail->second.bits != 0) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		if (_buried_roads.contains({low, tile})) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearTunnel]);
+	} else if (IsElevatedGroundRamp(tile)) {
 		const bool road = _unfinished_road_portals.contains(tile);
 		cost = CommandCost(ExpensesType::Construction, _price[road ? Price::ClearRoad : Price::ClearRail] + _price[Price::ClearBridge]);
 		if (auto ret = CheckElevatedRampRemoval(tile); ret.Failed()) return ret;
@@ -1424,7 +1436,7 @@ static int GetObjectEffectiveZ(TileIndex tile, const ObjectSpec *spec, int z, Sl
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
-	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile) || IsElevatedGroundRamp(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
+	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile) || IsElevatedGroundRamp(tile) || IsOpenCut(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
 	ObjectType type = GetObjectType(tile);
 
 	auto update_water_class = [&]() {
