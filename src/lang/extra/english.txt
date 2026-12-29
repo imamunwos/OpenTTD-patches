@@ -3299,3 +3299,24 @@ STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road a
 
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter
+
+STR_ORDER_IMPORT_ERRORS_GLOBAL                                  :[Global Errors]
+STR_ORDER_IMPORT_ERRORS_DISPATCH                                :[Dispatch Errors]
+STR_ORDER_IMPORT_ERRORS_ORDER                                   :[Order Errors]
+STR_ORDER_IMPORT_ERRORS_SCHEDULE                                :Schedule {NUM} :
+STR_ORDER_IMPORT_ERROR_VALUE                                    :Value of '{RAW_STRING}' is invalid
+STR_ORDER_IMPORT_ERROR_TYPE                                     :Data type of '{RAW_STRING}' is invalid
+STR_ORDER_IMPORT_ERROR_MISSING                                  :Required '{RAW_STRING}' is missing
+STR_ORDER_IMPORT_ERROR_ONE_OF                                   :Either '{RAW_STRING}', '{RAW_STRING}' or '{RAW_STRING}' must be defined
+STR_ORDER_IMPORT_ERROR_CARGO                                    :In '{RAW_STRING}', '{RAW_STRING}' is not a valid cargo_id
+STR_ORDER_IMPORT_ERROR_LOADING                                  :Loading options in '{RAW_STRING}'[{RAW_STRING}] are not valid
+STR_ORDER_IMPORT_ERROR_OBJECT                                   :'{RAW_STRING}' must be an object
+STR_ORDER_IMPORT_ERROR_ARRAY                                    :'{RAW_STRING}' must be an array
+STR_ORDER_IMPORT_ERROR_TAG                                      :'{RAW_STRING}' is not a valid tag index
+STR_ORDER_IMPORT_ERROR_ROUTE                                    :'{RAW_STRING}' is not a valid route ID
+STR_ORDER_IMPORT_ERROR_INCOMPATIBLE                             :'{RAW_STRING}' and '{RAW_STRING}' are incompatible
+STR_ORDER_IMPORT_ERROR_JUMP                                     :Unknown jump label '{RAW_STRING}'
+STR_ORDER_IMPORT_ERROR_SLOT_KEY                                 :Dispatch schedule slot key not in ticks
+STR_ABOUT_WEBSITE                                               :Website: {RAW_STRING}
+STR_ABOUT_PATCHPACK_THREAD                                      :Patchpack thread: {RAW_STRING}
+STR_ABOUT_PATCHPACK_GITHUB                                      :Patchpack Github: {RAW_STRING}
