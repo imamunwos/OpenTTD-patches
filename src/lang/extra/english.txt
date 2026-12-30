@@ -3304,6 +3304,41 @@ STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}Show or hide track and road above a
 STR_UNDERGROUND_OTHER_LEVELS_BUTTON :Above and below
 STR_UNDERGROUND_OTHER_LEVELS_FLOOR :Other heights on the floor (each on its own tile)
 STR_UNDERGROUND_OTHER_LEVELS_DEPTH :All heights at their real depth
+STR_UNDERGROUND_LEVEL_LABEL_ABOVE :{NUM} m (+{NUM} m)
+STR_UNDERGROUND_LEVEL_LABEL_BELOW :{NUM} m (-{NUM} m)
+STR_UNDERGROUND_JOINT_LABEL :Joins with one slope
+STR_LEVEL_LIST_CAPTION :Heights at this place
+STR_LEVEL_LIST_BUTTON :List
+STR_LEVEL_LIST_TOOLTIP :{BLACK}Show or hide the list of everything above and below the tile at the cursor. The list appears while a height is selected. Hotkey: Shift+I
+STR_LEVEL_LIST_HEIGHT :{NUM} m
+STR_LEVEL_LIST_ABOVE :+{NUM} m
+STR_LEVEL_LIST_BELOW :-{NUM} m
+STR_LEVEL_LIST_CURRENT :Selected
+STR_LEVEL_LIST_EMPTY :Empty
+STR_LEVEL_LIST_GROUND :Ground
+STR_LEVEL_LIST_GROUND_RAIL :Ground (track)
+STR_LEVEL_LIST_GROUND_ROAD :Ground (road)
+STR_LEVEL_LIST_GROUND_BUILDING :Ground (building)
+STR_LEVEL_LIST_GROUND_STATION :Ground (station)
+STR_LEVEL_LIST_GROUND_WATER :Ground (water)
+STR_LEVEL_LIST_GROUND_BRIDGE :Ground (bridge head)
+STR_LEVEL_LIST_PORTAL :Portal
+STR_LEVEL_LIST_TUNNEL :Tunnel
+STR_LEVEL_LIST_BRIDGE :Bridge
+STR_LEVEL_LIST_RAIL :Track
+STR_LEVEL_LIST_RAIL_END :End of track
+STR_LEVEL_LIST_RAIL_SLOPE :Track slope
+STR_LEVEL_LIST_RAIL_DEPOT :Train depot
+STR_LEVEL_LIST_STATION :Station
+STR_LEVEL_LIST_WAYPOINT :Waypoint
+STR_LEVEL_LIST_ROAD :Road
+STR_LEVEL_LIST_ROAD_END :End of road
+STR_LEVEL_LIST_ROAD_SLOPE :Road slope
+STR_LEVEL_LIST_ROAD_DEPOT :Road depot
+STR_LEVEL_LIST_ROAD_STOP :Road stop
+STR_LEVEL_LIST_TRAM :Tramway
+STR_LEVEL_LIST_TRAM_END :End of tramway
+STR_LEVEL_LIST_TRAM_SLOPE :Tramway slope
 STR_LAYER_RAMP_DOWN_TOOLTIP :{BLACK}Slope down: build a slope from the selected height to the next height down. On flat ground it becomes an entrance to the underground on a single tile, enclosed by vertical walls. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. In the surface view, beyond the end of a deck it leads down from that deck; a slope to the underground moves the view to the height at its other end. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Down
 STR_LAYER_RAMP_UP_TOOLTIP :{BLACK}Slope up: build a slope from the selected height to the next height up. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. The view then moves to the height at the other end. In the surface view, beyond the end of a deck it starts at the height of that deck, and elsewhere it starts an elevated slope from the ground. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Up
 STR_ERROR_RAMP_TOOL_BELOW_GROUND :A slope needs a flat floor below the ground, or flat ground at the selected height. To enter from an inclined tile, use the tunnel button

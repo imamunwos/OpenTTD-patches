@@ -318,6 +318,8 @@ add_files(
     league_cmd.h
     league_gui.h
     league_gui.cpp
+    level_links.cpp
+    level_links.h
     league_type.h
     library_loader.h
     livery.h

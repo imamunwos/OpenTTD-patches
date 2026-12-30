@@ -40,6 +40,12 @@ enum RailToolbarWidgets : WidgetID {
 	WID_RAT_ELEVATED, ///< Toggle construction above the surface.
 	WID_RAT_OTHER_LEVELS, ///< Choose how track and road at other elevations are shown.
 	WID_RAT_PICK_HEIGHT, ///< Pick a tile or portal to open the underground view at its elevation.
+	WID_RAT_LEVEL_LIST, ///< Show or hide the list of what lies above and below the cursor.
+};
+
+/** Widgets of the #LevelListWindow class. */
+enum LevelListWidgets : WidgetID {
+	WID_LL_LIST, ///< What lies at each elevation.
 };
 
 /** Widgets of the #BuildRailStationWindow class. */

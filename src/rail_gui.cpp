@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "elevated_rail.h"
+#include "level_links.h"
 #include "external_city.h"
 #include "error.h"
 #include "gui.h"
@@ -2017,6 +2018,113 @@ static int GetUndergroundViewLevel(TileIndex tile)
 	return best == INT_MIN ? int(GetTileZ(tile)) : best;
 }
 
+/** List of everything above and below the tile at the cursor. It stands below the view controls while a height is selected. */
+struct LevelListWindow : Window {
+	static constexpr int NUMBER = 1; ///< The view controls have number 0 of the same class.
+	static constexpr size_t ROWS = 8;
+
+	TileIndex tile = INVALID_TILE; ///< Tile last pointed at.
+	int level = 0; ///< Selected level for which the rows were made.
+	std::vector<LevelListRow> rows;
+
+	LevelListWindow(WindowDesc &desc) : Window(desc)
+	{
+		this->InitNested(NUMBER);
+		this->Refresh();
+	}
+
+	static LevelListWindow *Find()
+	{
+		return static_cast<LevelListWindow *>(FindWindowById(WindowClass::UndergroundView, NUMBER));
+	}
+
+	int GetRowHeight() const
+	{
+		return GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.framerect.Vertical();
+	}
+
+	/** Look again at what lies below the cursor. Outside the map the last tile stays. */
+	void Refresh()
+	{
+		const Point pt = GetTileBelowCursor();
+		if (pt.x >= 0 && pt.y >= 0) this->tile = TileVirtXY(pt.x, pt.y);
+		std::vector<LevelListRow> list;
+		if (IsValidTile(this->tile)) list = GetLevelList(this->tile, ROWS);
+		if (list == this->rows && this->level == _rail_slice_level) return;
+		this->rows = std::move(list);
+		this->level = _rail_slice_level;
+		this->SetDirty();
+	}
+
+	void OnRealtimeTick([[maybe_unused]] uint delta_ms) override
+	{
+		this->Refresh();
+	}
+
+	Point OnInitialPosition(int16_t sm_width, [[maybe_unused]] int16_t sm_height, [[maybe_unused]] int window_number) override
+	{
+		const Window *w = FindWindowById(WindowClass::UndergroundView, 0);
+		if (w == nullptr) return GetToolbarAlignedWindowPosition(sm_width);
+		const int x = _current_text_dir == TD_RTL ? w->left : w->left + w->width - sm_width;
+		return {std::max(0, x), w->top + w->height};
+	}
+
+	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
+	{
+		if (widget != WID_LL_LIST) return;
+		uint content = 0;
+		for (StringID str = STR_LEVEL_LIST_EMPTY; str <= STR_LEVEL_LIST_TRAM_SLOPE; ++str) content = std::max(content, GetStringBoundingBox(str).width);
+		const uint height = GetStringBoundingBox(GetString(STR_LEVEL_LIST_HEIGHT, -12750)).width;
+		const uint difference = std::max(GetStringBoundingBox(GetString(STR_LEVEL_LIST_ABOVE, 12750)).width, GetStringBoundingBox(STR_LEVEL_LIST_CURRENT).width);
+		size.width = height + content + difference + this->GetMarkSize() + 4 * GetGap() + WidgetDimensions::scaled.framerect.Horizontal();
+		size.height = ROWS * this->GetRowHeight();
+	}
+
+	/** Space between the columns. */
+	static int GetGap()
+	{
+		return GetCharacterHeight(FontSize::Normal) / 2;
+	}
+
+	int GetMarkSize() const
+	{
+		return GetCharacterHeight(FontSize::Normal) * 2 / 3;
+	}
+
+	void DrawWidget(const Rect &r, WidgetID widget) const override
+	{
+		if (widget != WID_LL_LIST) return;
+		const bool rtl = _current_text_dir == TD_RTL;
+		const int mark = this->GetMarkSize(), gap = GetGap();
+		const int height_width = GetStringBoundingBox(GetString(STR_LEVEL_LIST_HEIGHT, -12750)).width;
+		GfxFillRect(r, PC_BLACK);
+		Rect row = r.WithHeight(this->GetRowHeight());
+		for (const LevelListRow &item : this->rows) {
+			const bool current = item.level == this->level, empty = item.content == STR_LEVEL_LIST_EMPTY, above = item.level > this->level;
+			if (current) GfxFillRect(row, PC_LIGHT_YELLOW);
+			const TextColour colour = current ? TextColour::Black : empty ? TextColour::Grey : above ? TextColour::Orange : TextColour::LightBlue;
+			Rect text = row.Shrink(WidgetDimensions::scaled.framerect).Shrink(gap / 2, 0);
+			DrawString(text.WithWidth(height_width, rtl), GetString(STR_LEVEL_LIST_HEIGHT, item.level * TILE_HEIGHT_STEP), colour, AlignmentH::End);
+			const int step = this->level > item.level ? this->level - item.level : item.level - this->level;
+			DrawString(text, current ? GetString(STR_LEVEL_LIST_CURRENT) : GetString(above ? STR_LEVEL_LIST_ABOVE : STR_LEVEL_LIST_BELOW, step * TILE_HEIGHT_STEP), colour, AlignmentH::End);
+			text = text.Indent(height_width + gap, rtl);
+			if (!empty) GfxFillRect(text.WithWidth(mark, rtl).CentreToHeight(mark), current ? PC_BLACK : above ? PC_ORANGE : PC_LIGHT_BLUE);
+			DrawString(text.Indent(mark + gap, rtl), item.content, colour);
+			row = row.Translate(0, row.Height());
+		}
+	}
+};
+
+static constexpr std::initializer_list<NWidgetPart> _level_list_widgets = {
+	NWidget(WWT_CAPTION, Colours::DarkGreen), SetStringTip(STR_LEVEL_LIST_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS),
+	NWidget(WWT_PANEL, Colours::DarkGreen),
+		NWidget(WWT_EMPTY, Colours::Invalid, WID_LL_LIST), SetPadding(WidgetDimensions::unscaled.bevel), SetFill(1, 0),
+	EndContainer(),
+};
+
+static WindowDesc _level_list_desc(__FILE__, __LINE__, WindowPosition::Manual, {}, 0, 0,
+	WindowClass::UndergroundView, WindowClass::None, {WindowDefaultFlag::NoFocus, WindowDefaultFlag::NoClose}, _level_list_widgets);
+
 /** View controls remain open independently of the construction tool in use. */
 struct UndergroundViewWindow : Window {
 	bool linked;
@@ -2031,7 +2139,39 @@ struct UndergroundViewWindow : Window {
 		}
 		this->InitNested(0);
 		this->SetWidgetLoweredState(WID_RAT_OTHER_LEVELS, _underground_other_levels != OtherLevelsView::Hidden);
+		this->SetWidgetLoweredState(WID_RAT_LEVEL_LIST, _show_level_list);
 		if (activate) this->Activate();
+	}
+
+	static inline bool _show_level_list = true; ///< Whether the list of levels appears while a height is selected.
+	uint link_timer = 0; ///< Milliseconds until the marked ends are looked up again.
+
+	/** Open or close the list of levels to fit the view. */
+	void UpdateLevelList()
+	{
+		LevelListWindow *list = LevelListWindow::Find();
+		const bool wanted = _show_level_list && _underground_rail_view;
+		if (wanted && list == nullptr) new LevelListWindow(_level_list_desc);
+		if (!wanted && list != nullptr) list->Close();
+	}
+
+	void ToggleLevelList()
+	{
+		_show_level_list = !_show_level_list;
+		this->SetWidgetLoweredState(WID_RAT_LEVEL_LIST, _show_level_list);
+		this->SetWidgetDirty(WID_RAT_LEVEL_LIST);
+		this->UpdateLevelList();
+	}
+
+	void OnRealtimeTick(uint delta_ms) override
+	{
+		this->UpdateLevelList();
+		if (this->link_timer > delta_ms) {
+			this->link_timer -= delta_ms;
+			return;
+		}
+		this->link_timer = 250;
+		UpdateLevelLinks();
 	}
 
 	static inline OtherLevelsView _shown_other_levels = OtherLevelsView::Floor; ///< How other elevations are shown when they are.
@@ -2043,6 +2183,7 @@ struct UndergroundViewWindow : Window {
 		_underground_other_levels = view;
 		if (view != OtherLevelsView::Hidden) _shown_other_levels = view;
 		this->SetWidgetLoweredState(WID_RAT_OTHER_LEVELS, view != OtherLevelsView::Hidden);
+		UpdateLevelLinks();
 		MarkWholeScreenDirty();
 	}
 
@@ -2059,6 +2200,10 @@ struct UndergroundViewWindow : Window {
 
 	EventState OnHotkey(int hotkey) override
 	{
+		if (hotkey == WID_RAT_LEVEL_LIST) {
+			this->ToggleLevelList();
+			return EventState::Handled;
+		}
 		if (hotkey == WID_RAT_OTHER_LEVELS) {
 			this->ToggleOtherLevels();
 			return EventState::Handled;
@@ -2070,6 +2215,7 @@ struct UndergroundViewWindow : Window {
 		Hotkey(WKC_SHIFT | WKC_PAGEUP, "level_up", WID_RAT_SLICE_UP),
 		Hotkey(WKC_SHIFT | WKC_PAGEDOWN, "level_down", WID_RAT_SLICE_DOWN),
 		Hotkey(WKC_SHIFT | 'U', "other_levels", WID_RAT_OTHER_LEVELS),
+		Hotkey(WKC_SHIFT | 'I', "level_list", WID_RAT_LEVEL_LIST),
 	}};
 
 	/** Switch between construction below and above the surface. */
@@ -2097,6 +2243,7 @@ struct UndergroundViewWindow : Window {
 		if (_underground_rail_view) ResetObjectToPlace();
 		this->SetElevated(false);
 		SetUndergroundRailView(false, _rail_slice_level);
+		if (LevelListWindow *list = LevelListWindow::Find(); list != nullptr) list->Close();
 		this->Window::Close();
 	}
 
@@ -2140,6 +2287,8 @@ struct UndergroundViewWindow : Window {
 			} else {
 				ShowDropDownMenu(this, _other_levels_strings, _underground_other_levels == OtherLevelsView::Hidden ? -1 : to_underlying(_underground_other_levels) - 1, widget, 0, 0);
 			}
+		} else if (widget == WID_RAT_LEVEL_LIST) {
+			this->ToggleLevelList();
 		} else if (widget == WID_RAT_SLICE_DOWN || widget == WID_RAT_SLICE_UP) {
 			/* The construction tool in use goes along to the other level. */
 			if (!_underground_rail_view) ResetObjectToPlace();
@@ -2207,6 +2356,7 @@ static constexpr std::initializer_list<NWidgetPart> _underground_view_widgets = 
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_VIEW_SURFACE), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, STR_RAIL_SLICE_SURFACE),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_ELEVATED), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_BRIDGE, STR_ELEVATED_RAIL_TOOLTIP),
 		NWidget(NWID_BUTTON_DROPDOWN, Colours::DarkGreen, WID_RAT_OTHER_LEVELS), SetToolbarMinimalSize(1), SetFill(0, 1), SetStringTip(STR_UNDERGROUND_OTHER_LEVELS_BUTTON, STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP),
+		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RAT_LEVEL_LIST), SetToolbarMinimalSize(1), SetFill(0, 1), SetStringTip(STR_LEVEL_LIST_BUTTON, STR_LEVEL_LIST_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_PICK_HEIGHT), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_GOTO_LOCATION, STR_RAIL_SLICE_PICK_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_SLICE_DOWN), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_ARROW_DOWN, STR_RAIL_SLICE_HELP),
 		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RAT_SLICE_INPUT), SetToolbarMinimalSize(1), SetStringTip(STR_RAIL_SLICE_INPUT, STR_RAIL_SLICE_PROMPT), SetFill(1, 1),
