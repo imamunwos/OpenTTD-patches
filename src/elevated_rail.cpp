@@ -88,6 +88,26 @@ bool IsElevatedGroundRamp(TileIndex tile)
 	return head != nullptr && head->IsElevated();
 }
 
+/**
+ * Whether this is the flat head of a road bridge: one on flat ground which an elevated road reaches at
+ * the height of the bridge. It stands level with that road instead of sloping down to the ground.
+ * This follows from what lies next to it, so it needs no record of its own.
+ */
+bool IsRaisedBridgeHead(TileIndex tile)
+{
+	if (_elevated_rail_levels.empty() || !IsBridgeTile(tile) || GetTunnelBridgeTransportType(tile) != TransportType::Road) return false;
+	if (IsCustomBridgeHeadTile(tile) || GetTileSlope(tile) != SLOPE_FLAT) return false;
+	const DiagDirection dir = GetTunnelBridgeDirection(tile);
+	const TileIndex from = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(ReverseDiagDir(dir)));
+	/* A road on the ground keeps the ramp down to it. */
+	if (from == INVALID_TILE || IsTileType(from, TileType::Road) || IsTileType(from, TileType::Station) || IsTileType(from, TileType::TunnelBridge)) return false;
+	const int level = GetTileZ(tile) + 1;
+	const auto *cell = FindElevatedRailCell(level, from);
+	if (cell == nullptr || cell->kind != ExtraplanarInfraKind::Viaduct) return false;
+	const auto road = _buried_roads.find({level, from});
+	return road != _buried_roads.end() && static_cast<RoadBits>(road->second.bits).Any(DiagDirToRoadBits(dir));
+}
+
 /** Find the elevated ramp by which a road leaves the surface of this tile. */
 const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile)
 {

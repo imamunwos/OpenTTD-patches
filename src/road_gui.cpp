@@ -245,6 +245,13 @@ static void ConnectRoadToLayeredStructure(TileIndex tile, DiagDirection directio
 	Command<Commands::BuriedRoad>::Post(next, next, it->second.roadtype, towards.base(), level, false, DisallowedRoadDirections{});
 }
 
+/** Join a bridge head on flat ground to an elevated road which ends next to it at the height of the bridge. */
+void ConnectBridgeHeadToDeck(TileIndex head)
+{
+	if (GetTileSlope(head) != SLOPE_FLAT || IsCustomBridgeHeadTile(head)) return;
+	ConnectRoadToLayeredStructure(head, ReverseDiagDir(GetTunnelBridgeDirection(head)), GetTileZ(head) + 1);
+}
+
 /** Command callback for building a road depot on a deck or underground. */
 void CcBuriedRoadDepot(const CommandCost &result, TileIndex tile, int16_t level, [[maybe_unused]] RoadType rt, DiagDirection dir)
 {

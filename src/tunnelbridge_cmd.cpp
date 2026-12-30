@@ -3328,6 +3328,8 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 	);
 }
 
+static void DrawRaisedBridgeHeadPier(const TileInfo *ti);
+
 /**
  * @copydoc DrawTileProc
  *
@@ -3612,13 +3614,16 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		DrawFoundation(ti, GetBridgeFoundation(ToWorld(ti->tileh), DiagDirToAxis(GetTunnelBridgeDirection(ti->tile))));
 		bool is_custom_layout = false; // Set if rail/road bridge uses a custom layout.
 
+		/* The head is level on a slope, and on flat ground where an elevated road reaches it. */
+		const bool flat_head = ti->tileh != SLOPE_FLAT || IsRaisedBridgeHead(ti->tile);
+
 		/* HACK Wizardry to convert the bridge ramp direction into a sprite offset */
 		base_offset += (6 - to_underlying(tunnelbridge_direction)) % 4;
 
 		/* Table number BRIDGE_PIECE_HEAD always refers to the bridge heads for any bridge type */
 		if (transport_type != TransportType::Water) {
 			BridgeType bridge_type = GetBridgeType(ti->tile);
-			if (ti->tileh == SLOPE_FLAT) base_offset += 4; // sloped bridge head
+			if (!flat_head) base_offset += 4; // sloped bridge head
 			psid = &GetBridgeSpriteTable(bridge_type, BRIDGE_PIECE_HEAD)[base_offset];
 			is_custom_layout = BridgeHasCustomSpriteTable(bridge_type, BRIDGE_PIECE_HEAD);
 		} else {
@@ -3645,12 +3650,18 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		 * it doesn't disappear behind it
 		 */
 		/* Bridge heads are drawn solid no matter how invisibility/transparency is set */
-		AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(ti->tileh == SLOPE_FLAT ? 0 : TILE_HEIGHT)}, {}});
+		if (flat_head && ti->tileh == SLOPE_FLAT) {
+			/* A head raised above flat ground stands on a pillar like the elevated road next to it. */
+			DrawRaisedBridgeHeadPier(ti);
+			AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{0, 0, TILE_HEIGHT}, {TILE_SIZE, TILE_SIZE, 0}, {0, 0, -static_cast<int8_t>(TILE_HEIGHT)}});
+		} else {
+			AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(ti->tileh == SLOPE_FLAT ? 0 : TILE_HEIGHT)}, {}});
+		}
 
 		if (transport_type == TransportType::Road) {
 			uint offset = to_underlying(tunnelbridge_direction);
 			int z = ti->z;
-			if (ti->tileh != SLOPE_FLAT) {
+			if (flat_head) {
 				offset = (offset + 1) & 1;
 				z += TILE_HEIGHT;
 			} else {
@@ -4010,6 +4021,8 @@ static bool IsElevatedDeckOpen(TileIndex tile, int level, DiagDirection side, co
 	for (const int16_t at_level : {static_cast<int16_t>(level), static_cast<int16_t>(level - 1)}) {
 		if (const auto *cell = FindElevatedRailCell(at_level, next); cell != nullptr && reaches(at_level, *cell)) return true;
 	}
+	/* A flat bridge head carries the road on. */
+	if (road != nullptr && IsRaisedBridgeHead(next) && int(GetTileZ(next)) + 1 == level && GetTunnelBridgeDirection(next) == side) return true;
 	return int(GetTileMaxZ(next)) >= level;
 }
 
@@ -4104,6 +4117,19 @@ static void DrawElevatedPier(const TileInfo *ti, int level, ElevatedDeckShape sh
 static void SeparateElevatedDeck(const TileInfo *ti, int z)
 {
 	AddSortableSpriteToDraw(SPR_EMPTY_BOUNDING_BOX, PAL_NONE, ti->x, ti->y, z - TILE_HEIGHT + BB_Z_SEPARATOR, {{}, {TILE_SIZE, TILE_SIZE, 1}, {}});
+}
+
+/** Draw what carries a flat bridge head standing one level above flat ground. */
+static void DrawRaisedBridgeHeadPier(const TileInfo *ti)
+{
+	if (!IsTransparencySet(TransparencyOption::Bridges)) DrawGroundSprite(SPR_ELEVATED_SHADOW + to_underlying(ElevatedDeckShape::Whole), PAL_NONE);
+	const auto draw = [&](SpriteID sprite, uint8_t height) {
+		AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x, ti->y, ti->z, {{6, 6, 0}, {4, 4, height}, {-6, -6, 0}});
+	};
+	StartSpriteCombine();
+	draw(SPR_ELEVATED_PIER_FOOT, TILE_HEIGHT / 2);
+	draw(SPR_ELEVATED_PIER_SHAFT_TOP, 1);
+	EndSpriteCombine();
 }
 
 /** Draw the tracks, and those reserved for a train, on a level elevated tile. */
@@ -4391,6 +4417,7 @@ static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool grou
 		z += ApplyPixelFoundationToSlope(GetBridgeFoundation(tileh, DiagDirToAxis(dir)), tileh);
 
 		/* On the bridge ramp? */
+		if (IsRaisedBridgeHead(tile)) return z + TILE_HEIGHT;
 		if (ground_vehicle) {
 			if (tileh != SLOPE_FLAT) return z + TILE_HEIGHT;
 

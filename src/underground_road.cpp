@@ -90,6 +90,7 @@ DiagDirection GetRoadPortalDirection(TileIndex tile)
 
 int GetRoadPortalLevel(TileIndex tile)
 {
+	if (IsRaisedBridgeHead(tile)) return GetTileZ(tile) + 1;
 	const auto *ramp = FindElevatedRoadRamp(tile);
 	return ramp != nullptr ? ramp->level : GetTileZ(tile) - (IsWalledEntrance(tile) ? 1 : 0);
 }
@@ -185,6 +186,11 @@ bool IsBuriedRoadInfraAllowed(const RoadVehicle *v)
 bool IsRoadPortalEntrance(const RoadVehicle *v, TileIndex tile, DiagDirection travel)
 {
 	if (!IsValidTile(tile) || !IsValidDiagDirection(travel)) return false;
+	/* The flat head of a bridge leads on to the elevated road, like the mouth of a ramp. */
+	if (IsRaisedBridgeHead(tile)) {
+		return travel == ReverseDiagDir(GetTunnelBridgeDirection(tile)) && IsInfraTileUsageAllowed(VehicleType::Road, v->owner, tile) &&
+				HasPowerOnRoad(v->roadtype, GetRoadType(tile, GetRoadTramType(v->roadtype)));
+	}
 	const auto portal = _unfinished_road_portals.find(tile);
 	if (portal == _unfinished_road_portals.end() || GetRoadPortalDirection(tile) != travel) return false;
 	return IsInfraTileUsageAllowed(VehicleType::Road, v->owner, tile) && HasPowerOnRoad(v->roadtype, static_cast<RoadType>(portal->second));

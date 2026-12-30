@@ -1304,3 +1304,29 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Open cuts - single tiles are dug down wit
 	CHECK(CmdBuildLongBuriedRoad(DoCommandFlag::Execute, TileXY(17, 10), next, to_underlying(ROADTYPE_ROAD), to_underlying(Axis::X), false, true, false, 3, DRD_NONE).Succeeded());
 	CHECK(FindBuriedRoadTile(3, next) != _buried_roads.end());
 }
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Bridge heads - a road bridge joins an elevated road at its height without a slope", "[raised-head]")
+{
+	ResetObjects();
+	SetFlatMapHeight(1);
+	Company::Get(_current_company)->terraform_limit = UINT32_MAX;
+	Company::Get(_current_company)->clear_limit = UINT32_MAX;
+	_settings_game.construction.max_bridge_length = 64;
+	_settings_game.construction.max_bridge_height = 15;
+	const TileIndex head = TileXY(17, 10), deck = TileXY(16, 10), far_head = TileXY(21, 10);
+
+	REQUIRE(CmdBuildBridge(DoCommandFlag::Execute, far_head, head, TransportType::Road, 0, ROADTYPE_ROAD, BuildBridgeFlags{}).Succeeded());
+	CHECK_FALSE(IsRaisedBridgeHead(head));
+
+	/* The elevated road arrives next to the head, at the height of the bridge. */
+	REQUIRE(CmdBuriedRoad(DoCommandFlag::Execute, deck, TileXY(14, 10), ROADTYPE_ROAD, ROAD_X.base(), 2, false, DRD_NONE).Succeeded());
+	CHECK(IsRaisedBridgeHead(head));
+	CHECK_FALSE(IsRaisedBridgeHead(far_head));
+	CHECK(GetBridgeHeight(head) == 2);
+	CHECK(GetSlopePixelZ(17 * TILE_SIZE + 8, 10 * TILE_SIZE + 8, true) == 2 * TILE_HEIGHT);
+	CHECK(GetRoadPortalLevel(head) == 2);
+
+	/* Without it the head slopes down to the ground again. */
+	REQUIRE(CmdBuriedRoad(DoCommandFlag::Execute, deck, TileXY(14, 10), ROADTYPE_ROAD, ROAD_X.base(), 2, true, DRD_NONE).Succeeded());
+	CHECK_FALSE(IsRaisedBridgeHead(head));
+}

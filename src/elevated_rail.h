@@ -21,6 +21,7 @@ static constexpr int ELEVATED_RAIL_NEVER_BELOW = INT_MAX;
 const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile);
 bool IsElevatedRailAbove(TileIndex tile);
 bool IsElevatedGroundRamp(TileIndex tile);
+bool IsRaisedBridgeHead(TileIndex tile);
 const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile);
 bool IsElevatedLevel(int level, TileIndex tile);
 bool IsElevatedRailStep(const struct ExtraplanarRouteStep &step);

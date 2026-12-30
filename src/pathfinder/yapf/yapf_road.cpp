@@ -14,6 +14,7 @@
 #include "../../vehicle_func.h"
 #include "../../depot_base.h"
 #include "../../underground_road.h"
+#include "../../elevated_rail.h"
 
 #include "../../safeguards.h"
 
@@ -31,7 +32,7 @@ const uint MAX_RV_LEADER_TARGETS = 4;
 /** Join the ordinary surface follower after a buried section, or enter an immediately adjacent mouth. */
 static bool FollowRoadPortalExit(CFollowTrackRoad &follower, const RoadVehicle *v, TileIndex exit)
 {
-	const DiagDirection into = GetRoadPortalDirection(exit);
+	const DiagDirection into = IsRaisedBridgeHead(exit) ? ReverseDiagDir(GetTunnelBridgeDirection(exit)) : GetRoadPortalDirection(exit);
 	if (!IsRoadPortalEntrance(v, exit, into)) return false;
 	const DiagDirection outward = ReverseDiagDir(into);
 	if (follower.FollowFromUndergroundExit(exit, outward)) return true;
@@ -842,7 +843,7 @@ FindDepotData YapfRoadVehicleFindNearestDepot(const RoadVehicle *v, int max_dist
 		return best;
 	}
 
-	if (_unfinished_road_portals.contains(tile) && IsRoadPortalEntrance(v, tile, ReverseDiagDir(travel))) {
+	if ((_unfinished_road_portals.contains(tile) || IsRaisedBridgeHead(tile)) && IsRoadPortalEntrance(v, tile, ReverseDiagDir(travel))) {
 		return CYapfRoadAnyDepot::stFindNearestDepot(v, tile, trackdir, max_distance);
 	}
 	if (!HasTrackdir(GetTrackdirBitsForRoad(tile, GetRoadTramType(v->roadtype)), trackdir)) return FindDepotData();
