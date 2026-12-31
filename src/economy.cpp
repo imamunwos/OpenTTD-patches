@@ -1186,7 +1186,7 @@ void ForAcceptingIndustries(const Station *st, CargoType cargo_type, IndustryID 
 	}
 }
 
-uint DeliverGoodsToIndustryNearestFirst(const Station *st, CargoType cargo_type, uint num_pieces, IndustryID source, CompanyID company)
+uint DeliverGoodsToIndustryNearestFirst(const Station *st, CargoType cargo_type, uint num_pieces, IndustryID source, CompanyID company, IndustryID only = IndustryID::Invalid())
 {
 	/* Find the nearest industrytile to the station sign inside the catchment area, whose industry accepts the cargo.
 	 * This fails in three cases:
@@ -1198,6 +1198,8 @@ uint DeliverGoodsToIndustryNearestFirst(const Station *st, CargoType cargo_type,
 	uint accepted = 0;
 
 	ForAcceptingIndustries(st, cargo_type, source, company, [&](Industry *ind, Industry::AcceptedCargo &acc) {
+		if (only != IndustryID::Invalid() && ind->index != only) return true;
+
 		/* Insert the industry into _cargo_delivery_destinations, if not yet contained */
 		include(_cargo_delivery_destinations, ind);
 
@@ -1341,17 +1343,20 @@ static uint DeliverGoodsToIndustry(const Station *st, CargoType cargo_type, uint
  * @param periods_in_transit Travel time in cargo aging periods
  * @param company The company delivering the cargo
  * @param src Source of cargo
+ * @param partner Industry the cargo was meant for, which gets it before the others.
  * @return Revenue for delivering cargo
  * @note The cargo is just added to the stockpile of the industry. It is due to the caller to trigger the industry's production machinery
  */
-static Money DeliverGoods(int num_pieces, CargoType cargo_type, StationID dest, uint distance, uint16_t periods_in_transit, Company *company, Source src, uint *through_ticket_deliveries)
+static Money DeliverGoods(int num_pieces, CargoType cargo_type, StationID dest, uint distance, uint16_t periods_in_transit, Company *company, Source src, uint *through_ticket_deliveries, IndustryID partner)
 {
 	assert(num_pieces > 0);
 
 	Station *st = Station::Get(dest);
 
 	/* Give the goods to the industry. */
-	uint accepted_ind = DeliverGoodsToIndustry(st, cargo_type, num_pieces, src.type == SourceType::Industry ? src.ToIndustryID() : IndustryID::Invalid(), company->index);
+	const IndustryID source = src.type == SourceType::Industry ? src.ToIndustryID() : IndustryID::Invalid();
+	uint accepted_ind = partner == IndustryID::Invalid() ? 0 : DeliverGoodsToIndustryNearestFirst(st, cargo_type, num_pieces, source, company->index, partner);
+	if (accepted_ind < static_cast<uint>(num_pieces)) accepted_ind += DeliverGoodsToIndustry(st, cargo_type, num_pieces - accepted_ind, source, company->index);
 
 	/* If this cargo type is always accepted, accept all */
 	uint accepted_total = st->always_accepted.Test(cargo_type) ? num_pieces : accepted_ind;
@@ -1482,7 +1487,7 @@ void CargoPayment::PayFinalDelivery(CargoType cargo, CargoPacket *cp, uint count
 	/* Handle end of route payment */
 	uint accepted = 0;
 	const bool through_fare = cp->HasThroughFare();
-	Money profit = DeliverGoods(count, cargo, this->current_station, cp->GetDistance(current_tile), cp->GetPeriodsInTransit(), Company::Get(this->front->owner), cp->GetSource(), through_fare ? &accepted : nullptr);
+	Money profit = DeliverGoods(count, cargo, this->current_station, cp->GetDistance(current_tile), cp->GetPeriodsInTransit(), Company::Get(this->front->owner), cp->GetSource(), through_fare ? &accepted : nullptr, cp->destination_industry);
 	if (through_fare) {
 		profit = cp->SettleThroughFare(accepted, *this->front, current_tile);
 		this->route_profit += profit;
@@ -2704,7 +2709,7 @@ static Vehicle *AdvanceStationLoading(Station *st)
  */
 void LoadUnloadStation(Station *st, bool passenger_sale)
 {
-	if ((_settings_game.linkgraph.AssignPassengerDestinations() || _settings_game.linkgraph.AnyTownDestinations()) && ((_scaled_tick_counter + st->index.base()) & 255) == 0) {
+	if (((_scaled_tick_counter + st->index.base()) & 255) == 0 && (_settings_game.linkgraph.AssignPassengerDestinations() || _settings_game.linkgraph.AnyTownDestinations() || _settings_game.linkgraph.AnyIndustryPartners())) {
 		for (CargoType cargo : EnumRange(NUM_CARGO)) {
 			if (st->goods[cargo].data && KeepsCargoDestination(cargo)) {
 				st->goods[cargo].data->cargo.RetryPassengerDestinations(*st, cargo, (_scaled_tick_counter + st->index.base()) >> 8);

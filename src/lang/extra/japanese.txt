@@ -2876,3 +2876,24 @@ STR_TOWN_DESTINATIONS_LOCAL                                     :{ORANGE}{TOWN}{
 STR_TOWN_DESTINATIONS_UNSERVED                                  :{ORANGE}{TOWN}{RED}（路線なし）
 STR_TOWN_DESTINATIONS_AMOUNT                                    :{BLACK}{COMMA} / {COMMA}（{COMMA}%）
 STR_TOWN_DESTINATIONS_SUMMARY                                   :{BLACK}路線がなく運べていない需要（先月）: {ORANGE}{COMMA}
+STR_CONFIG_SETTING_DISTRIBUTION_PARTNERS_PREFERRED              :取引先を優先
+STR_CONFIG_SETTING_DISTRIBUTION_PARTNERS_ONLY                   :取引先だけに送る
+STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_PARTNERS               :{STRING}{}「取引先を優先」では、産業ごとに地図全体から貨物の取引先を決め、路線がある取引先へ送ります。どの取引先にも路線がないときだけ、ほかの受け入れ先へ送ります。「取引先だけに送る」では、路線がない取引先の分は駅に現れません。取引先は産業の画面の「取引先」に表示されます。
+STR_INDUSTRY_VIEW_PARTNERS                                      :{BLACK}取引先
+STR_INDUSTRY_VIEW_PARTNERS_TOOLTIP                              :{BLACK}この産業が貨物を送る取引先と、ここへ貨物を送る産業を表示します。行先分配法で「取引先を優先」か「取引先だけに送る」を選んでいるときに使えます。
+STR_INDUSTRY_PARTNERS_CAPTION                                   :{WHITE}{INDUSTRY} - 取引先
+STR_INDUSTRY_PARTNERS_LIST_TOOLTIP                              :{BLACK}取引先ごとに、貨物の割合と先月運べた量を表示します。クリックすると、その取引先を画面の中央に表示します。Ctrlを押しながらクリックすると、新しいビューポートで表示します。
+STR_INDUSTRY_PARTNERS_COLUMN_NAME                               :{BLACK}取引先
+STR_INDUSTRY_PARTNERS_COLUMN_CARGO                              :{BLACK}貨物
+STR_INDUSTRY_PARTNERS_COLUMN_SHARE                              :{BLACK}割合
+STR_INDUSTRY_PARTNERS_COLUMN_AMOUNT                             :{BLACK}先月運べた量
+STR_INDUSTRY_PARTNERS_RECEIVERS                                 :{WHITE}届け先
+STR_INDUSTRY_PARTNERS_SUPPLIERS                                 :{WHITE}仕入れ元
+STR_INDUSTRY_PARTNERS_SERVED                                    :{ORANGE}{INDUSTRY}
+STR_INDUSTRY_PARTNERS_UNSERVED                                  :{ORANGE}{INDUSTRY}{RED}（路線なし）
+STR_INDUSTRY_PARTNERS_OTHERS                                    :{BLACK}取引先以外
+STR_INDUSTRY_PARTNERS_CARGO                                     :{BLACK}{STRING}
+STR_INDUSTRY_PARTNERS_SHARE                                     :{BLACK}{COMMA}%
+STR_INDUSTRY_PARTNERS_AMOUNT                                    :{BLACK}{COMMA}
+STR_INDUSTRY_PARTNERS_NONE                                      :{BLACK}取引先はありません
+STR_INDUSTRY_PARTNERS_SUMMARY                                   :{BLACK}路線がない取引先の分（先月）: {ORANGE}{COMMA}

@@ -204,6 +204,8 @@ Industry::~Industry()
 	DeleteIndustryNews(this->index);
 	CloseWindowById(WindowClass::IndustryView, this->index);
 	CloseWindowById(WindowClass::IndustryProductionGraph, this->index);
+	CloseWindowById(WindowClass::IndustryPartners, this->index);
+	RemoveIndustryFromPartners(this->index);
 	DeleteNewGRFInspectWindow(GrfSpecFeature::Industries, this->index.base());
 
 	Source src = Source::Make<SourceType::Industry>(this->index);

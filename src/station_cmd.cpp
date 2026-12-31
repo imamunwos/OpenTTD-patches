@@ -23,6 +23,7 @@
 #include "command_func.h"
 #include "town.h"
 #include "town_destination.h"
+#include "industry_partner.h"
 #include "news_func.h"
 #include "train.h"
 #include "ship.h"
@@ -7166,6 +7167,7 @@ static uint UpdateStationWaiting(Station *st, CargoType cargo, uint amount, Sour
 	if (target != nullptr) {
 		packet->passenger_destination = trip.station;
 		packet->destination_town = target->town;
+		packet->destination_industry = target->industry;
 		(*LinkGraph::Get(ge.link_graph)).AddTrip(ge.node, Station::Get(trip.station)->goods[cargo].node, amount);
 	} else if (_settings_game.linkgraph.AssignPassengerDestinations() && cargo == GetCargoTypeByLabel(CT_PASSENGERS) &&
 			_settings_game.linkgraph.GetDistributionType(cargo) != DistributionType::Manual) {
@@ -7553,16 +7555,67 @@ static uint ShareGoodsBetweenStations(CargoType cargo, uint amount, Source sourc
 	return moved;
 }
 
+static constexpr uint TRIP_GROUP_SIZE = 10;
+static constexpr uint TRIP_MAX_GROUPS = 4;
+
+/**
+ * Move cargo that an industry sends to its partners.
+ * @param i The producing industry.
+ */
+static uint MoveGoodsToPartners(Industry *i, CargoType cargo, uint amount, Source source, const StationList &all_stations, Owner exclusivity)
+{
+	const std::vector<IndustryPartner> partners = GetIndustryPartners(i, cargo);
+	if (partners.empty()) return ShareGoodsBetweenStations(cargo, amount, source, all_stations, exclusivity);
+
+	const bool only_partners = _settings_game.linkgraph.GetDistributionType(cargo) == DistributionType::PartnersOnly;
+	auto get_target = [](const IndustryPartner &partner) { return CargoTripTarget{partner.town, false, partner.industry}; };
+	std::vector<IndustryPartner> reachable;
+	for (const IndustryPartner &partner : partners) {
+		const CargoTripTarget target = get_target(partner);
+		if (std::ranges::any_of(all_stations, [&](const Station *st) {
+			return (exclusivity == INVALID_OWNER || exclusivity == st->owner) && CanMoveGoodsToStation(st, cargo) && CanStartCargoTrip(*st, cargo, target);
+		})) reachable.push_back(partner);
+	}
+
+	uint moved = 0;
+	for (uint groups = Clamp(amount / TRIP_GROUP_SIZE, 1U, TRIP_MAX_GROUPS); groups > 0 && amount > 0; --groups) {
+		const uint group = CeilDiv(amount, groups);
+		amount -= group;
+
+		const IndustryPartner *partner = PickIndustryPartner(partners);
+		if (partner == nullptr) break;
+		CountIndustryPartnerCargo(i, *partner, group, 0);
+		if (std::ranges::none_of(reachable, [&](const IndustryPartner &r) { return r.IsSamePartner(*partner); })) {
+			if (only_partners) continue;
+			partner = PickIndustryPartner(reachable);
+		}
+
+		uint transported;
+		if (partner != nullptr) {
+			const CargoTripTarget target = get_target(*partner);
+			transported = ShareGoodsBetweenStations(cargo, group, source, all_stations, exclusivity, &target);
+			CountIndustryPartnerCargo(i, *partner, 0, transported);
+		} else {
+			transported = ShareGoodsBetweenStations(cargo, group, source, all_stations, exclusivity);
+			CountIndustryPartnerCargo(i, IndustryPartner{cargo}, 0, transported);
+		}
+		moved += transported;
+	}
+	return moved;
+}
+
 uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const StationList &all_stations, Owner exclusivity)
 {
+	if (_settings_game.linkgraph.UsesIndustryPartners(cargo) && source.type == SourceType::Industry) {
+		Industry *i = Industry::GetIfValid(source.ToIndustryID());
+		if (i != nullptr) return MoveGoodsToPartners(i, cargo, amount, source, all_stations, exclusivity);
+	}
 	if (!_settings_game.linkgraph.UsesTownDestinations(cargo)) return ShareGoodsBetweenStations(cargo, amount, source, all_stations, exclusivity);
 
 	Town *origin = GetCargoTripOrigin(source, all_stations.empty() ? nullptr : *all_stations.begin());
 	if (origin == nullptr) return ShareGoodsBetweenStations(cargo, amount, source, all_stations, exclusivity);
 
 	/* A large amount is several groups, each with its own destination. */
-	static constexpr uint TRIP_GROUP_SIZE = 10;
-	static constexpr uint TRIP_MAX_GROUPS = 4;
 	/* One group in this many leaves the map, where a city beyond the edge can be reached. */
 	static constexpr uint EXTERNAL_TRIP_CHANCE = 8;
 	uint moved = 0;

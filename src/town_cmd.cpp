@@ -45,6 +45,7 @@
 #include "core/pool_func.hpp"
 #include "town.h"
 #include "town_destination.h"
+#include "industry_partner.h"
 #include "town_cmd.h"
 #include "town_kdtree.h"
 #include "townname_func.h"
@@ -133,6 +134,7 @@ Town::~Town()
 	CloseWindowById(WindowClass::TownCargoGraph, this->index);
 	CloseWindowById(WindowClass::TownDestinations, this->index);
 	RemoveTownFromDestinations(this->index);
+	RemoveTownFromPartners(this->index);
 
 #ifdef WITH_ASSERT
 	/* Check no industry is related to us. */
@@ -4723,6 +4725,7 @@ Town::AcceptedHistory SumHistory(std::span<const Town::AcceptedHistory> history)
 void TownsMonthlyLoop()
 {
 	TownDestinationsMonthlyLoop();
+	IndustryPartnersMonthlyLoop();
 
 	for (Town *t : Town::Iterate()) {
 		/* Check for active town actions and decrement their counters. */

@@ -1417,6 +1417,13 @@ static bool LinkGraphTownDistributionSettingGUI(SettingOnGuiCtrlData &data)
 	return true;
 }
 
+static bool LinkGraphPartnersSettingGUI(SettingOnGuiCtrlData &data)
+{
+	if (data.type != SOGCT_DESCRIPTION_TEXT || !LinkGraphDistributionSettingGUI(data)) return false;
+	_temp_special_strings[0] = GetString(STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_PARTNERS, _temp_special_strings[0]);
+	return true;
+}
+
 static bool ZoomMaxCfgName(SettingOnGuiCtrlData &data)
 {
 	switch (data.type) {

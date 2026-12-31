@@ -299,6 +299,8 @@ add_files(
     industry_cmd.h
     industry_gui.cpp
     industry_map.h
+    industry_partner.cpp
+    industry_partner.h
     industry_type.h
     industrytype.h
     ini.cpp

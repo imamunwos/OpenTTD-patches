@@ -15,6 +15,7 @@
 #include "subsidy_type.h"
 #include "industry_map.h"
 #include "industrytype.h"
+#include "industry_partner.h"
 #include "tilearea_type.h"
 #include "station_base.h"
 #include "station_container.h"
@@ -149,6 +150,9 @@ struct Industry : IndustryPool::PoolItem<&_industry_pool> {
 	EncodedString text{};                     ///< General text with additional information.
 
 	uint16_t random = 0;                      ///< Random value used for randomisation of all kinds of things
+
+	std::vector<IndustryPartner> partners{};          ///< Receivers of the produced cargo, if the industry chooses partners.
+	std::vector<IndustryPartnerStat> partner_stats{}; ///< Cargo meant for each partner.
 
 	PersistentStorage *psa = nullptr;         ///< Persistent storage for NewGRF industries.
 

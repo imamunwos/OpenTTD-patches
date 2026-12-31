@@ -239,6 +239,25 @@ static bool IsCargoTripStation(const Station &from, const Station &to, CargoType
 	return LinkGraph::Get(origin.link_graph)->AreConnected(origin.node, ge.node);
 }
 
+/** Where does a packet want to go, apart from the station it chose? */
+CargoTripTarget GetCargoTripTarget(const CargoPacket &packet)
+{
+	CargoTripTarget target;
+	if (Industry::IsValidID(packet.destination_industry)) {
+		target.industry = packet.destination_industry;
+	} else if (Town::IsValidID(packet.destination_town)) {
+		target.town = packet.destination_town;
+	}
+	return target;
+}
+
+static const StationList *GetStationsNearTarget(const CargoTripTarget &target)
+{
+	if (const Industry *i = Industry::GetIfValid(target.industry); i != nullptr) return &i->stations_near;
+	if (const Town *t = Town::GetIfValid(target.town); t != nullptr) return &t->stations_near;
+	return nullptr;
+}
+
 /** Call a function for every station where a trip could end, until it returns true. */
 template <typename F>
 static bool ForCargoTripStations(const Station &from, CargoType cargo, const CargoTripTarget &target, F func)
@@ -252,9 +271,9 @@ static bool ForCargoTripStations(const Station &from, CargoType cargo, const Car
 		}
 		return false;
 	}
-	const Town *town = Town::GetIfValid(target.town);
-	if (town == nullptr) return false;
-	for (const Station *st : town->stations_near) {
+	const StationList *near = GetStationsNearTarget(target);
+	if (near == nullptr) return false;
+	for (const Station *st : *near) {
 		if (!st->IsExternalMarket() && IsCargoTripStation(from, *st, cargo) && func(*st)) return true;
 	}
 	return false;
@@ -413,7 +432,7 @@ bool IsCargoTripPossible(const Station &from, StationID next_hop, StationID dest
 
 /**
  * Cargo in a vehicle reached a station, but its own destination station is gone or stopped accepting it.
- * Choose another station of the same town.
+ * Choose another station of the same town or industry.
  * @param packet The cargo.
  * @param station Station the vehicle is at.
  * @param accepted Whether this station accepts the cargo.
@@ -422,16 +441,17 @@ bool IsCargoTripPossible(const Station &from, StationID next_hop, StationID dest
  */
 bool AssignArrivedCargoTrip(CargoPacket &packet, const Station &station, bool accepted, CargoType cargo)
 {
-	if (!_settings_game.linkgraph.UsesTownDestinations(cargo) || packet.HasThroughFare()) return false;
-	const Town *town = Town::GetIfValid(packet.destination_town);
-	if (town == nullptr) return false;
+	if (!_settings_game.linkgraph.ChoosesTrips(cargo) || packet.HasThroughFare()) return false;
+	const CargoTripTarget target = GetCargoTripTarget(packet);
+	const StationList *near = GetStationsNearTarget(target);
+	if (near == nullptr) return false;
 	if (packet.passenger_destination == station.index ? accepted : packet.passenger_destination != StationID::Invalid()) return false;
 
-	if (accepted && std::ranges::find(town->stations_near, &station) != town->stations_near.end()) {
+	if (accepted && std::ranges::find(*near, &station) != near->end()) {
 		packet.passenger_destination = station.index;
 		return true;
 	}
-	const CargoTripStation trip = PickCargoTripStation(station, packet.GetFirstStation(), cargo, {packet.destination_town});
+	const CargoTripStation trip = PickCargoTripStation(station, packet.GetFirstStation(), cargo, target);
 	packet.passenger_destination = trip.station;
 	return true;
 }

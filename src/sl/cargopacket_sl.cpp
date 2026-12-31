@@ -203,6 +203,7 @@ NamedSaveLoadTable GetCargoPacketDesc()
 			NSL("fare_leg_start_travel_ticks", SLE_CONDVAR_X(CargoPacket, fare_leg_start_travel_ticks, SLE_UINT64, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_PASSENGER_DESTINATIONS, 17))),
 			NSL("fare_settled", SLE_CONDVARVEC_X(CargoPacket, fare_settled, SLE_INT32, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_PASSENGER_DESTINATIONS, 17))),
 		NSL("destination_town", SLE_CONDVAR_X(CargoPacket, destination_town, SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS))),
+		NSL("destination_industry", SLE_CONDVAR_X(CargoPacket, destination_industry, SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS, 2))),
 		NSL("external_source_city", SLE_CONDVAR_X(CargoPacket, external_source_city, SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_EXTERNAL_CONNECTIONS, 8))),
 		NSL("external_distance", SLE_CONDVAR_X(CargoPacket, external_distance, SLE_UINT16, SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_EXTERNAL_CONNECTIONS, 8))),
 		NSL("source_type",        SLE_CONDVAR(CargoPacket, source.type,          SLE_UINT8,  SLV_125, SL_MAX_VERSION)),
