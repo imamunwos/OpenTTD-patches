@@ -8,6 +8,7 @@
 /** @file settings_preset_gui.cpp Window to apply settings presets, including downloading the content they need. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "ai/ai.hpp"
 #include "core/container_func.hpp"
 #include "core/geometry_func.hpp"
@@ -551,12 +552,12 @@ struct SettingsPresetWindow : public Window {
 		switch (widget) {
 			case WID_SPR_LIST: {
 				const Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(ir, PC_BLACK);
+				GfxFillRect(ir, GetThemedColour(PC_BLACK, ThemeColour::Window));
 				Rect row = ir.WithHeight(this->line_height);
 				auto [first, last] = this->list_scrollbar->GetVisibleRangeIterators(this->presets);
 				for (auto it = first; it != last; ++it) {
 					const bool is_selected = &*it == this->selected;
-					if (is_selected) GfxFillRect(row, PC_DARK_BLUE);
+					if (is_selected) GfxFillRect(row, GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 					DrawString(row.Shrink(WidgetDimensions::scaled.matrix), it->name, is_selected ? TextColour::White : TextColour::Orange);
 					row = row.Translate(0, this->line_height);
 				}
@@ -569,7 +570,7 @@ struct SettingsPresetWindow : public Window {
 
 			case WID_SPR_CONTENT: {
 				const Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(ir, PC_BLACK);
+				GfxFillRect(ir, GetThemedColour(PC_BLACK, ThemeColour::Window));
 				Rect row = ir.WithHeight(this->line_height).Shrink(WidgetDimensions::scaled.matrix);
 				if (this->contents.empty()) {
 					DrawString(row, STR_SETTINGS_PRESET_CONTENT_NONE);

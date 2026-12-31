@@ -438,7 +438,8 @@ void PickerWindow::DrawWidget(const Rect &r, WidgetID widget) const
 			const int y_step = this->GetWidget<NWidgetResizeBase>(widget)->resize_y;
 			auto [first, last] = vscroll->GetVisibleRangeIterators(this->classes);
 			for (auto it = first; it != last; ++it) {
-				DrawString(ir, this->callbacks.GetClassNameString(*it), *it == selected ? TextColour::White : TextColour::Black);
+				if (*it == selected) DrawThemeSelectedRow(r.WithY(ir.top - WidgetDimensions::scaled.matrix.top, ir.top - WidgetDimensions::scaled.matrix.top + y_step - 1).Shrink(WidgetDimensions::scaled.bevel.left, 0));
+				DrawString(ir, this->callbacks.GetClassNameString(*it), GetEntryTextColour(*it == selected));
 				ir.top += y_step;
 			}
 			break;

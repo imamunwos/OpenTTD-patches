@@ -8,6 +8,7 @@
 /** @file airport_gui.cpp The GUI for airports. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "economy_func.h"
 #include "error.h"
 #include "widget_type.h"
@@ -920,7 +921,7 @@ public:
 					if (!as->IsAvailable(_cur_airtype)) {
 						GfxFillRect(row, PC_BLACK, FillRectMode::Checker);
 					}
-					DrawString(text, as->name, (static_cast<int>(as->index) == _selected_airport_index) ? TextColour::White : TextColour::Black);
+					DrawString(text, as->name, GetEntryTextColour(static_cast<int>(as->index) == _selected_airport_index));
 					row = row.Translate(0, this->line_height);
 					text = text.Translate(0, this->line_height);
 				}

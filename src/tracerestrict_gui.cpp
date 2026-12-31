@@ -2322,7 +2322,7 @@ static void DrawInstructionString(const TraceRestrictProgram *prog, TraceRestric
 	FillInstructionString(instruction_string, prog, instruction_record, index, owner, flags);
 
 	bool rtl = _current_text_dir == TD_RTL;
-	ExtendedTextColour colour = selected ? TextColour::White : TextColour::Black;
+	ExtendedTextColour colour = GetEntryTextColour(selected);
 	if (selected && instruction_record.instruction.GetType() == TRIT_GUI_LABEL) colour.flags.Set(ExtendedTextColourFlag::Forced);
 	DrawString(left + (rtl ? 0 : ScaleGUITrad(indent * 16)), right - (rtl ? ScaleGUITrad(indent * 16) : 0), y, instruction_string, colour);
 }
@@ -5062,7 +5062,7 @@ private:
 		Rect info_area = draw_area.Indent(WidgetDimensions::scaled.hsep_normal + this->column_size[VGC_FOLD].width, rtl).Indent(WidgetDimensions::scaled.hsep_normal, !rtl);
 
 		/* draw the selected slot in white, else we draw it in black */
-		TextColour colour = item.item == this->slot_sel ? TextColour::White : TextColour::Black;
+		ExtendedTextColour colour = GetEntryTextColour(item.item == this->slot_sel);
 
 		Rect r = info_area.Indent(WidgetDimensions::scaled.vsep_wide + this->column_size[VGC_NUMBER].width, !rtl);
 
@@ -5922,7 +5922,7 @@ private:
 		bool rtl = _current_text_dir == TD_RTL;
 
 		/* draw the selected counter in white, else we draw it in black */
-		TextColour colour = ctr_id == this->selected ? TextColour::White : TextColour::Black;
+		ExtendedTextColour colour = GetEntryTextColour(ctr_id == this->selected);
 
 		Rect r = info_area.Indent(this->value_col_width + WidgetDimensions::scaled.vsep_wide + this->public_col_width, !rtl);
 		DrawString(r.left, r.right, r.top + (this->tiny_step_height - GetCharacterHeight(FontSize::Normal)) / 2, GetString(STR_TRACE_RESTRICT_COUNTER_NAME, ctr_id), colour);

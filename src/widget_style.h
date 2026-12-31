@@ -96,6 +96,18 @@ private:
 	ThemeColour previous; ///< The previous colour of normal text.
 };
 
+/**
+ * Get the colour for the text of an entry of a list.
+ * @param selected Whether the entry is selected.
+ * @return The colour; gold in the dark theme, as white and black look the same there.
+ */
+inline ExtendedTextColour GetEntryTextColour(bool selected)
+{
+	if (selected && IsDrawingDarkTheme()) return ExtendedTextColour{GetThemeColour(ThemeColour::GoldText)};
+	return selected ? TextColour::White : TextColour::Black;
+}
+
+void DrawThemeSelectedRow(const Rect &r);
 PixelColour SetThemeBackground(PixelColour colour);
 void SetThemeButton(ThemeButton look);
 bool IsSeeThroughWindow(const Window *w);
@@ -103,6 +115,7 @@ void DrawThemeWindowBackground(const Window *w);
 void DrawThemeTitleLine(const Rect &r);
 void DrawThemeRoundedRect(const Rect &r, int radius, ThemeColour line, ThemeColour fill);
 void DrawThemeCard(const Rect &r);
+void DrawThemeSelectedCard(const Rect &r);
 void DrawThemeTab(const Rect &r, bool selected);
 bool HasThemeSymbol(SpriteID sprite);
 bool DrawThemeSymbol(SpriteID sprite, const Rect &r);

@@ -379,14 +379,15 @@ private:
 	void DrawGroupInfo(Rect r, GroupID g_id, uint16_t level_mask = 0, uint8_t indent = 0, bool protection = false, bool has_children = false) const
 	{
 		/* Highlight the group if a vehicle is dragged over it */
+		if (g_id == this->vli.ToGroupID()) DrawThemeSelectedRow(r.Shrink(WidgetDimensions::scaled.bevel));
 		if (g_id == this->group_over) {
 			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::CardLine));
 		}
 
 		if (g_id == NEW_GROUP) return;
 
-		/* draw the selected group in white, else we draw it in black */
-		TextColour colour = g_id == this->vli.ToGroupID() ? TextColour::White : TextColour::Black;
+		/* The selected group stands out. */
+		ExtendedTextColour colour = GetEntryTextColour(g_id == this->vli.ToGroupID());
 		const GroupStatistics &stats = GroupStatistics::Get(this->vli.company, g_id, this->vli.vtype);
 		bool rtl = _current_text_dir == TD_RTL;
 

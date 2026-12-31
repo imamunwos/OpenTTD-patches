@@ -13,6 +13,7 @@
 #include "gfx_func.h"
 #include "palette_func.h"
 #include "settings_type.h"
+#include "strings_func.h"
 #include "zoom_func.h"
 
 #include "table/sprites.h"
@@ -533,6 +534,27 @@ void DrawThemeCard(const Rect &r)
 }
 
 /**
+ * Draw the background of a selected item which has the look of a group of widgets in the dark theme.
+ * @param r Area of the item.
+ */
+void DrawThemeSelectedCard(const Rect &r)
+{
+	DrawThemeRoundedRect(r, ScaleGUITrad(CARD_RADIUS), ThemeColour::GoldLine, ThemeColour::WindowLine);
+	DrawThemeRoundedRect(r.Shrink(WidgetDimensions::scaled.bevel), ScaleGUITrad(CARD_RADIUS), ThemeColour::GoldLine, ThemeColour::WindowLine);
+}
+
+/**
+ * Draw the background of the selected row of a list. Does nothing outside of the dark theme.
+ * @param r Area of the row.
+ */
+void DrawThemeSelectedRow(const Rect &r)
+{
+	if (!_dark_theme) return;
+	GfxFillRect(r, GetThemeColour(ThemeColour::WindowLine));
+	GfxFillRect(r.WithWidth(ScaleGUITrad(3), _current_text_dir == TD_RTL), GetThemeColour(ThemeColour::GoldLine));
+}
+
+/**
  * Draw the background of a tab in the dark theme.
  * @param r Area of the tab.
  * @param selected Whether the contents of the tab are shown.
@@ -665,7 +687,7 @@ static void DrawThemeFrameRect(const Rect &r, FrameFlags flags)
 	const int border = WidgetDimensions::scaled.bevel.left;
 	const bool lowered = flags.Test(FrameFlag::Lowered);
 
-	if (flags.Test(FrameFlag::BorderOnly)) {
+	if (flags.Test(FrameFlag::BorderOnly) || (lowered && flags.Test(FrameFlag::Panel))) {
 		DrawEdge(r, border, GetThemeColour(lowered ? ThemeColour::GoldLine : ThemeColour::ButtonLine));
 	} else if (!flags.Test(FrameFlag::Panel)) { // The background of the window is drawn already.
 		ThemeColour fill = _hovered ? ThemeColour::CardLine : ThemeColour::Button;

@@ -8,6 +8,7 @@
 /** @file smallmap_gui.cpp GUI that shows a small map of the world with metadata like owner or height. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "core/backup_type.hpp"
 #include "clear_map.h"
 #include "industry.h"
@@ -1340,7 +1341,7 @@ void SmallMapWindow::DrawLegend(const Rect &text, const Rect &icon, bool highlig
 		DrawString(text, string, TextColour::Grey);
 	} else {
 		DrawString(text, string, TextColour::Black);
-		GfxFillRect(icon, PC_BLACK); // Outer border of the legend colour
+		GfxFillRect(icon, GetThemedColour(PC_BLACK, ThemeColour::Secondary)); // Outer border of the legend colour
 	}
 }
 
@@ -1404,7 +1405,7 @@ void SmallMapWindow::DrawLegend(const Rect &text, const Rect &icon, bool highlig
 
 					default:
 						/* Anything that is not an industry or a company is using normal process */
-						GfxFillRect(icon, PC_BLACK);
+						GfxFillRect(icon, GetThemedColour(PC_BLACK, ThemeColour::Secondary));
 						if (this->map_type == SmallMapType::Contour) {
 							DrawString(text, GetString(tbl.legend, tbl.height * TILE_HEIGHT_STEP));
 						} else {

@@ -6094,7 +6094,7 @@ public:
 			} else {
 				str = GetString(this->primary_shared_orders ? STR_ORDERS_END_OF_SHARED_ORDERS : STR_ORDERS_END_OF_ORDERS);
 			}
-			DrawString(rtl ? ir.left : middle, rtl ? middle : ir.right, y + text_offset_y, str, (i == this->selected_order) ? TextColour::White : TextColour::Black);
+			DrawString(rtl ? ir.left : middle, rtl ? middle : ir.right, y + text_offset_y, str, GetEntryTextColour(i == this->selected_order));
 		}
 	}
 
@@ -6118,7 +6118,7 @@ public:
 			if (occupancy > 0) {
 				ExtendedTextColour colour;
 				if (order->UseOccupancyValueForAverage()) {
-					colour = (i == this->selected_order) ? TextColour::White : TextColour::Black;
+					colour = GetEntryTextColour(i == this->selected_order);
 				} else {
 					colour = ExtendedTextColour{(i == this->selected_order) ? TextColour::Silver : TextColour::Grey, ExtendedTextColourFlag::NoShade};
 				}

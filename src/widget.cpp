@@ -2491,8 +2491,12 @@ void NWidgetBackground::Draw(const Window *w)
 	switch (this->type) {
 		case WWT_PANEL:
 			if (IsDrawingDarkTheme() && this->parent != nullptr && _drawing_in_panel) {
-				DrawThemeCard(r);
-				background = ThemeColour::Card;
+				if (this->IsLowered()) {
+					DrawThemeSelectedCard(r);
+				} else {
+					DrawThemeCard(r);
+				}
+				background = this->IsLowered() ? ThemeColour::WindowLine : ThemeColour::Card;
 			} else {
 				DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
 			}
