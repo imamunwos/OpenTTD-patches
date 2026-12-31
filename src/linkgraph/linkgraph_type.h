@@ -33,6 +33,7 @@ enum class DistributionType : uint8_t {
 	AsymmetricNearest = 21,  ///< Asymmetric distribution (nearest). Usually cargo will only travel in one direction. Attempt to distribute cargo to the nearest sink.
 
 	FixedDestination = 22,   ///< Passenger selector: choose a final station and retain it through transfers.
+	TownDestination = 23,    ///< Passengers and mail choose a town when they are generated, whether or not it is served.
 	PerCargoDefault = 128,   ///< Per cargo: Use default value
 };
 

@@ -58,6 +58,14 @@ void LinkGraph::Compress()
 	for (NodeID node1 = 0; node1 < this->Size(); ++node1) {
 		this->nodes[node1].supply /= 2;
 	}
+	for (auto it = this->trips.begin(); it != this->trips.end();) {
+		it->second /= 2;
+		if (it->second == 0) {
+			it = this->trips.erase(it);
+		} else {
+			++it;
+		}
+	}
 	for (auto &it : this->edges) {
 		BaseEdge &edge = it.second;
 		if (edge.capacity > 0) {
@@ -100,6 +108,10 @@ void LinkGraph::Merge(LinkGraph *other)
 		}
 		this->edges[key] = edge;
 	}
+	for (const auto &[key, amount] : other->trips) {
+		this->trips[std::make_pair(key.first + first, key.second + first)] = LinkGraph::Scale(amount, age, other_age);
+	}
+	this->InvalidateConnections();
 	delete other;
 }
 
@@ -131,6 +143,19 @@ void LinkGraph::RemoveNode(NodeID id)
 		this->edges.insert(it);
 	}
 
+	std::vector<std::pair<std::pair<NodeID, NodeID>, uint32_t>> saved_trips;
+	for (auto iter = this->trips.begin(); iter != this->trips.end();) {
+		const auto [from, to] = iter->first;
+		if (from != id && to != id && from != last_node && to != last_node) {
+			++iter;
+			continue;
+		}
+		if (from != id && to != id) saved_trips.emplace_back(std::make_pair(from == last_node ? id : from, to == last_node ? id : to), iter->second);
+		iter = this->trips.erase(iter);
+	}
+	for (const auto &it : saved_trips) this->trips.insert(it);
+	this->InvalidateConnections();
+
 	Station::Get(this->nodes[last_node].station)->goods[this->cargo].node = id;
 	/* Erase node by swapping with the last element. Node index is referenced
 	 * directly from station goods entries so the order and position must remain. */
@@ -152,6 +177,7 @@ NodeID LinkGraph::AddNode(const Station *st)
 
 	NodeID new_node = this->Size();
 	auto &node  = this->nodes.emplace_back();
+	this->InvalidateConnections();
 	node.Init(st->xy, st->index, good.status.Test(GoodsEntry::State::Acceptance));
 
 	return new_node;
@@ -193,6 +219,7 @@ void LinkGraph::UpdateEdge(NodeID from, NodeID to, uint capacity, uint usage, ui
 	if (edge.capacity == 0) {
 		assert(from != to);
 		AddEdge(edge, capacity, usage, travel_time, modes);
+		this->InvalidateConnections();
 	} else {
 		Edge(edge).Update(capacity, usage, travel_time, modes);
 	}
@@ -207,6 +234,32 @@ void LinkGraph::RemoveEdge(NodeID from, NodeID to)
 {
 	if (from == to) return;
 	this->edges.erase(std::make_pair(from, to));
+	this->InvalidateConnections();
+}
+
+/** Work out which nodes are joined by links, if anything changed since the last time. */
+void LinkGraph::UpdateConnections() const
+{
+	if (!this->connected_nodes.empty()) return;
+
+	std::vector<NodeID> &parent = this->connected_nodes;
+	parent.resize(this->Size());
+	for (NodeID i = 0; i < this->Size(); ++i) parent[i] = i;
+	auto root = [&](NodeID i) {
+		while (parent[i] != i) i = parent[i] = parent[parent[i]];
+		return i;
+	};
+	for (const auto &it : this->edges) {
+		const NodeID a = root(it.first.first);
+		const NodeID b = root(it.first.second);
+		parent[std::max(a, b)] = std::min(a, b);
+	}
+	this->external_markets.clear();
+	for (NodeID i = 0; i < this->Size(); ++i) {
+		parent[i] = root(i);
+		const ::Station *st = ::Station::GetIfValid(this->nodes[i].station);
+		if (st != nullptr && st->IsExternalMarket()) this->external_markets.push_back(st->index);
+	}
 }
 
 /**

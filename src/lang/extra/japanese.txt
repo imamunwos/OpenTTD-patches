@@ -2864,3 +2864,16 @@ STR_ZONING_3x3_GRID                                             :3x3の街の道
 STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}ここは掘れません
 STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}垂直掘り：ドラッグしたマスだけを1段掘り下げます。周りの土地の形は変わりません。掘ったマスの上をドラッグすると底に線路や道路を敷けます。地上とは下りスロープでつなぎます。1段下の表示で壁の先へ敷くとトンネルになります。埋め戻すには撤去ボタンを使います
 STR_ERROR_OPEN_CUT_NEEDS_RAMP                   :{WHITE}掘ったマスと地上は直接つなげません。間に掘っていないマスを1つ残して、そこに下りスロープを置いてください
+STR_CONFIG_SETTING_DISTRIBUTION_TOWN_DESTINATION                :行き先の町を決める
+STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_TOWN                   :{STRING}{}「行き先の町を決める」では、発生したグループごとに、人口と距離をもとに地図全体から行き先の町を選び、その町の駅へ向かいます。路線がない町を選んだグループは駅に現れず、町の画面の「行き先」に需要として表示されます。
+STR_TOWN_VIEW_DESTINATIONS                                      :{BLACK}行き先
+STR_TOWN_VIEW_DESTINATIONS_TOOLTIP                              :{BLACK}この町の旅客と郵便が行きたい町と、運べた量を表示します。行先分配法で「行き先の町を決める」を選んでいるときに使えます。
+STR_TOWN_DESTINATIONS_CAPTION                                   :{WHITE}{TOWN} - 行き先
+STR_TOWN_DESTINATIONS_LIST_TOOLTIP                              :{BLACK}行き先の町ごとに、先月運べた量と、行きたかった量を表示します。クリックすると、その町を画面の中央に表示します。Ctrlを押しながらクリックすると、新しいビューポートで表示します。
+STR_TOWN_DESTINATIONS_TOWN                                      :{BLACK}行き先の町
+STR_TOWN_DESTINATIONS_CARGO                                     :{BLACK}{STRING}（運べた / 行きたい）
+STR_TOWN_DESTINATIONS_SERVED                                    :{ORANGE}{TOWN}
+STR_TOWN_DESTINATIONS_LOCAL                                     :{ORANGE}{TOWN}{BLACK}（町の中）
+STR_TOWN_DESTINATIONS_UNSERVED                                  :{ORANGE}{TOWN}{RED}（路線なし）
+STR_TOWN_DESTINATIONS_AMOUNT                                    :{BLACK}{COMMA} / {COMMA}（{COMMA}%）
+STR_TOWN_DESTINATIONS_SUMMARY                                   :{BLACK}路線がなく運べていない需要（先月）: {ORANGE}{COMMA}

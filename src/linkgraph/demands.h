@@ -29,6 +29,8 @@ private:
 	template <class Tscaler>
 	void CalcDemand(LinkGraphJob &job, const std::vector<bool> &reachable_nodes, Tscaler scaler);
 
+	void CalcRecordedDemand(LinkGraphJob &job, const std::vector<bool> &reachable_nodes);
+
 	template <class Tscaler>
 	void CalcMinimisedDistanceDemand(LinkGraphJob &job, const std::vector<bool> &reachable_nodes, Tscaler scaler);
 };
