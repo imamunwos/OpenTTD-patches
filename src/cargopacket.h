@@ -15,6 +15,7 @@
 #include "money_type.h"
 #include "station_type.h"
 #include "town_type.h"
+#include "industry_type.h"
 #include "order_type.h"
 #include "cargo_type.h"
 #include "source_type.h"
@@ -175,6 +176,7 @@ public:
 	StationID passenger_alight = StationID::Invalid(); ///< Planned end of the current train ride.
 	StationID passenger_destination = StationID::Invalid();
 	TownID destination_town = TownID::Invalid(); ///< Town this cargo chose when it was generated. passenger_destination is a station serving it.
+	IndustryID destination_industry = IndustryID::Invalid(); ///< Industry this cargo chose when it was generated, instead of a town.
 	uint16_t external_source_city = UINT16_MAX; ///< A real external-market origin, never a map industry ID.
 	uint16_t external_distance = 0; ///< Source city to map entrance; preserved through ordinary transfers.
 
@@ -649,6 +651,7 @@ public:
 	{
 		return cp1->passenger_destination == cp2->passenger_destination &&
 				cp1->destination_town == cp2->destination_town &&
+				cp1->destination_industry == cp2->destination_industry &&
 				cp1->first_station == cp2->first_station &&
 				cp1->periods_in_transit == cp2->periods_in_transit &&
 				cp1->ticket.train == cp2->ticket.train &&
@@ -801,6 +804,7 @@ public:
 	{
 		return cp1->passenger_destination == cp2->passenger_destination &&
 				cp1->destination_town == cp2->destination_town &&
+				cp1->destination_industry == cp2->destination_industry &&
 				cp1->first_station == cp2->first_station &&
 				cp1->periods_in_transit == cp2->periods_in_transit &&
 				cp1->ticket.train == cp2->ticket.train &&

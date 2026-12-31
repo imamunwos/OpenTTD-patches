@@ -538,6 +538,8 @@ DemandCalculator::DemandCalculator(LinkGraphJob &job) :
 				this->CalcMinimisedDistanceDemand<AsymmetricScaler>(job, reachable_nodes, AsymmetricScaler());
 				break;
 			case DistributionType::TownDestination:
+			case DistributionType::PartnersPreferred:
+			case DistributionType::PartnersOnly:
 				this->CalcRecordedDemand(job, reachable_nodes);
 				break;
 			default:

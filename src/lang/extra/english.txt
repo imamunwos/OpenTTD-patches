@@ -3422,3 +3422,24 @@ STR_TOWN_DESTINATIONS_LOCAL                                     :{ORANGE}{TOWN}{
 STR_TOWN_DESTINATIONS_UNSERVED                                  :{ORANGE}{TOWN}{RED} (no service)
 STR_TOWN_DESTINATIONS_AMOUNT                                    :{BLACK}{COMMA} / {COMMA} ({COMMA}%)
 STR_TOWN_DESTINATIONS_SUMMARY                                   :{BLACK}Demand without a service last month: {ORANGE}{COMMA}
+STR_CONFIG_SETTING_DISTRIBUTION_PARTNERS_PREFERRED              :Prefer partners
+STR_CONFIG_SETTING_DISTRIBUTION_PARTNERS_ONLY                   :Partners only
+STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_PARTNERS               :{RAW_STRING}{}"Prefer partners" means that every industry has partners on the whole map for its cargo, and sends it to those that can be reached. It goes elsewhere only if none can be reached. "Partners only" means that cargo for a partner without a service does not enter a station. The industry window lists the partners
+STR_INDUSTRY_VIEW_PARTNERS                                      :{BLACK}Partners
+STR_INDUSTRY_VIEW_PARTNERS_TOOLTIP                              :{BLACK}Show the partners this industry sends cargo to, and the industries that send cargo here. Needs a distribution mode with partners
+STR_INDUSTRY_PARTNERS_CAPTION                                   :{WHITE}{INDUSTRY} - partners
+STR_INDUSTRY_PARTNERS_LIST_TOOLTIP                              :{BLACK}Partners with their share of the cargo and the amount carried last month. Click on a partner to centre the main view on it. Ctrl+Click to open a new viewport on it
+STR_INDUSTRY_PARTNERS_COLUMN_NAME                               :{BLACK}Partner
+STR_INDUSTRY_PARTNERS_COLUMN_CARGO                              :{BLACK}Cargo
+STR_INDUSTRY_PARTNERS_COLUMN_SHARE                              :{BLACK}Share
+STR_INDUSTRY_PARTNERS_COLUMN_AMOUNT                             :{BLACK}Carried last month
+STR_INDUSTRY_PARTNERS_RECEIVERS                                 :{WHITE}Sends to
+STR_INDUSTRY_PARTNERS_SUPPLIERS                                 :{WHITE}Receives from
+STR_INDUSTRY_PARTNERS_SERVED                                    :{ORANGE}{INDUSTRY}
+STR_INDUSTRY_PARTNERS_UNSERVED                                  :{ORANGE}{INDUSTRY}{RED} (no service)
+STR_INDUSTRY_PARTNERS_OTHERS                                    :{BLACK}Others than partners
+STR_INDUSTRY_PARTNERS_CARGO                                     :{BLACK}{STRING}
+STR_INDUSTRY_PARTNERS_SHARE                                     :{BLACK}{COMMA}%
+STR_INDUSTRY_PARTNERS_AMOUNT                                    :{BLACK}{COMMA}
+STR_INDUSTRY_PARTNERS_NONE                                      :{BLACK}No partners
+STR_INDUSTRY_PARTNERS_SUMMARY                                   :{BLACK}Meant for partners without a service last month: {ORANGE}{COMMA}

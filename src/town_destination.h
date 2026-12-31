@@ -11,6 +11,7 @@
 #define TOWN_DESTINATION_H
 
 #include "cargo_type.h"
+#include "industry_type.h"
 #include "source_type.h"
 #include "station_type.h"
 #include "town_type.h"
@@ -24,6 +25,10 @@ struct CargoPacket;
 struct CargoTripTarget {
 	TownID town = TownID::Invalid(); ///< Destination town.
 	bool external = false;           ///< Going to a city beyond the map edge instead of a town.
+	IndustryID industry = IndustryID::Invalid(); ///< Going to an industry instead of a town.
+
+	/** Is it a town or an industry on the map? */
+	bool IsPlace() const { return this->town != TownID::Invalid() || this->industry != IndustryID::Invalid(); }
 };
 
 /** The station chosen for a trip, and the first stop on the way there. */
@@ -42,6 +47,7 @@ void RemoveTownFromDestinations(TownID town);
 TownID PickTownDestination(Town *t);
 void CountTownDestinationCargo(Town *t, TownID destination, CargoType cargo, uint production, uint transported);
 
+CargoTripTarget GetCargoTripTarget(const CargoPacket &packet);
 Town *GetCargoTripOrigin(Source source, const Station *st);
 bool CanStartCargoTrip(const Station &from, CargoType cargo, const CargoTripTarget &target);
 CargoTripStation PickCargoTripStation(const Station &from, StationID origin, CargoType cargo, const CargoTripTarget &target);

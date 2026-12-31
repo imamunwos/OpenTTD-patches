@@ -19,6 +19,9 @@
 #include "viewport_func.h"
 #include "industry.h"
 #include "industry_cmd.h"
+#include "industry_partner.h"
+#include "town_destination.h"
+#include "station_base.h"
 #include "town.h"
 #include "cargo_type.h"
 #include "cheat_type.h"
@@ -830,6 +833,14 @@ static inline bool IsProductionAlterable(const Industry *i)
 			!_networking);
 }
 
+/** Does an industry send or receive any cargo that goes to chosen partners? */
+static bool HasPartners(const Industry &i)
+{
+	const auto &settings = _settings_game.linkgraph;
+	return std::ranges::any_of(i.Produced(), [&](const auto &p) { return p.cargo != INVALID_CARGO && settings.UsesIndustryPartners(p.cargo); }) ||
+			std::ranges::any_of(i.Accepted(), [&](const auto &a) { return a.cargo != INVALID_CARGO && settings.UsesIndustryPartners(a.cargo); });
+}
+
 class IndustryViewWindow : public Window
 {
 	/** Modes for changing production */
@@ -1159,6 +1170,10 @@ public:
 			case WID_IV_GRAPH:
 				ShowIndustryProductionGraph(this->window_number);
 				break;
+
+			case WID_IV_PARTNERS:
+				ShowIndustryPartnersWindow(this->window_number);
+				break;
 		}
 	}
 
@@ -1224,6 +1239,8 @@ public:
 		} else {
 			this->editable = Editability::None;
 		}
+		this->SetWidgetDisabledState(WID_IV_PARTNERS, !HasPartners(*i));
+		this->SetDirty();
 	}
 
 	bool IsNewGRFInspectable() const override
@@ -1270,6 +1287,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_industry_view_widget
 	NWidget(NWID_HORIZONTAL),
 		NWidget(WWT_PUSHTXTBTN, Colours::Cream, WID_IV_DISPLAY), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_DISPLAY_CHAIN, STR_INDUSTRY_DISPLAY_CHAIN_TOOLTIP),
 		NWidget(WWT_PUSHTXTBTN, Colours::Cream, WID_IV_GRAPH), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_VIEW_CARGO_GRAPH, STR_INDUSTRY_VIEW_CARGO_GRAPH_TOOLTIP),
+		NWidget(WWT_PUSHTXTBTN, Colours::Cream, WID_IV_PARTNERS), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_INDUSTRY_VIEW_PARTNERS, STR_INDUSTRY_VIEW_PARTNERS_TOOLTIP),
 		NWidget(WWT_RESIZEBOX, Colours::Cream),
 	EndContainer(),
 };
@@ -1285,6 +1303,272 @@ static WindowDesc _industry_view_desc(__FILE__, __LINE__,
 void ShowIndustryViewWindow(IndustryID industry)
 {
 	AllocateWindowDescFront<IndustryViewWindow>(_industry_view_desc, industry);
+}
+
+static constexpr std::initializer_list<NWidgetPart> _nested_industry_partners_widgets = {
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_CLOSEBOX, Colours::Cream),
+		NWidget(WWT_CAPTION, Colours::Cream, WID_IPA_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Cream),
+		NWidget(WWT_DEFSIZEBOX, Colours::Cream),
+		NWidget(WWT_STICKYBOX, Colours::Cream),
+	EndContainer(),
+	NWidget(NWID_HORIZONTAL),
+		NWidget(NWID_VERTICAL),
+			NWidget(WWT_PANEL, Colours::Cream, WID_IPA_HEADER), SetFill(1, 0), SetResize(1, 0), EndContainer(),
+			NWidget(WWT_PANEL, Colours::Cream, WID_IPA_LIST), SetToolTip(STR_INDUSTRY_PARTNERS_LIST_TOOLTIP), SetFill(1, 0), SetResize(1, 1), SetScrollbar(WID_IPA_SCROLLBAR), EndContainer(),
+			NWidget(WWT_PANEL, Colours::Cream, WID_IPA_SUMMARY), SetFill(1, 0), SetResize(1, 0), EndContainer(),
+		EndContainer(),
+		NWidget(NWID_VERTICAL),
+			NWidget(NWID_VSCROLLBAR, Colours::Cream, WID_IPA_SCROLLBAR),
+			NWidget(WWT_RESIZEBOX, Colours::Cream),
+		EndContainer(),
+	EndContainer(),
+};
+
+/** Shows the partners an industry sends its cargo to, and the industries that have it as a partner. */
+struct IndustryPartnersWindow : Window {
+private:
+	struct Row {
+		StringID title = STR_NULL; ///< Heading over the following rows, in which case nothing else is set.
+		IndustryPartner partner{}; ///< Cargo, and the industry or town at the other end. Neither means others than the partners.
+		uint share = 0;            ///< Share of the producer's cargo, in percent.
+		uint32_t transported = 0;  ///< Amount carried last month.
+		bool served = true;        ///< There is a way for the cargo.
+
+		bool IsOthers() const { return this->partner.industry == IndustryID::Invalid() && this->partner.town == TownID::Invalid(); }
+	};
+
+	enum Column : uint8_t { COL_NAME, COL_CARGO, COL_SHARE, COL_AMOUNT };
+
+	const Industry *industry = nullptr;
+	Scrollbar *vscroll = nullptr;
+	std::vector<Row> rows{};
+	uint64_t unserved = 0; ///< Cargo meant last month for partners without a way there.
+	uint name_width = 0;
+	uint cargo_width = 0;
+	uint share_width = 0;
+	uint amount_width = 0;
+
+	/** Make the row for one partner of a producer. */
+	static Row MakeRow(const Industry &producer, const IndustryPartner &partner)
+	{
+		uint64_t total = 0;
+		for (const IndustryPartner &p : producer.partners) {
+			if (p.cargo == partner.cargo) total += p.weight;
+		}
+		Row row{.partner = partner};
+		row.share = total == 0 ? 0 : static_cast<uint>((uint64_t{partner.weight} * 100 + total / 2) / total);
+		const CargoTripTarget target{partner.town, false, partner.industry};
+		row.served = std::ranges::any_of(producer.stations_near, [&](const Station *st) { return CanStartCargoTrip(*st, partner.cargo, target); });
+		return row;
+	}
+
+	static const IndustryPartnerStat *FindStat(const Industry &producer, const IndustryPartner &partner)
+	{
+		for (const IndustryPartnerStat &stat : producer.partner_stats) {
+			if (stat.cargo == partner.cargo && stat.industry == partner.industry && stat.town == partner.town) return &stat;
+		}
+		return nullptr;
+	}
+
+	void BuildRows()
+	{
+		this->rows.clear();
+		this->unserved = 0;
+		const auto &settings = _settings_game.linkgraph;
+
+		std::vector<Row> found;
+		auto add_section = [&](StringID title) {
+			if (found.empty()) return;
+			this->rows.push_back(Row{.title = title});
+			this->rows.insert(this->rows.end(), found.begin(), found.end());
+			found.clear();
+		};
+
+		for (const auto &p : this->industry->Produced()) {
+			if (p.cargo == INVALID_CARGO || !settings.UsesIndustryPartners(p.cargo)) continue;
+			for (const IndustryPartner &partner : this->industry->partners) {
+				if (partner.cargo != p.cargo) continue;
+				Row row = MakeRow(*this->industry, partner);
+				if (const IndustryPartnerStat *stat = FindStat(*this->industry, partner); stat != nullptr) {
+					row.transported = stat->last.transported;
+					if (!row.served) this->unserved += stat->last.production;
+				}
+				found.push_back(row);
+			}
+			const IndustryPartner others{p.cargo};
+			if (const IndustryPartnerStat *stat = FindStat(*this->industry, others); stat != nullptr && stat->last.transported > 0) {
+				found.push_back(Row{.partner = others, .transported = stat->last.transported});
+			}
+		}
+		add_section(STR_INDUSTRY_PARTNERS_RECEIVERS);
+
+		for (const Industry *producer : Industry::Iterate()) {
+			for (const IndustryPartner &partner : producer->partners) {
+				if (partner.industry != this->industry->index || !settings.UsesIndustryPartners(partner.cargo)) continue;
+				Row row = MakeRow(*producer, partner);
+				if (const IndustryPartnerStat *stat = FindStat(*producer, partner); stat != nullptr) row.transported = stat->last.transported;
+				row.partner.industry = producer->index;
+				found.push_back(row);
+			}
+		}
+		add_section(STR_INDUSTRY_PARTNERS_SUPPLIERS);
+		this->vscroll->SetCount(this->rows.size());
+	}
+
+	static std::string GetNameString(const Row &row)
+	{
+		if (row.IsOthers()) return GetString(STR_INDUSTRY_PARTNERS_OTHERS);
+		if (row.partner.town != TownID::Invalid()) return GetString(row.served ? STR_TOWN_DESTINATIONS_SERVED : STR_TOWN_DESTINATIONS_UNSERVED, row.partner.town);
+		return GetString(row.served ? STR_INDUSTRY_PARTNERS_SERVED : STR_INDUSTRY_PARTNERS_UNSERVED, row.partner.industry);
+	}
+
+	/** Split a line into its columns. */
+	Rect GetColumn(Rect r, Column column) const
+	{
+		const bool rtl = _current_text_dir == TD_RTL;
+		const int gap = WidgetDimensions::scaled.hsep_wide;
+		for (auto [c, width] : {std::pair{COL_AMOUNT, this->amount_width}, {COL_SHARE, this->share_width}, {COL_CARGO, this->cargo_width}}) {
+			if (c == column) return r.WithWidth(width, !rtl);
+			r = r.Indent(width + gap, !rtl);
+		}
+		return r;
+	}
+
+public:
+	IndustryPartnersWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc)
+	{
+		this->industry = Industry::Get(window_number);
+		this->CreateNestedTree();
+		this->vscroll = this->GetScrollbar(WID_IPA_SCROLLBAR);
+		this->BuildRows();
+		this->FinishInitNested(window_number);
+	}
+
+	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
+	{
+		if (widget == WID_IPA_CAPTION) return GetString(STR_INDUSTRY_PARTNERS_CAPTION, this->industry->index);
+		return this->Window::GetWidgetString(widget, stringid);
+	}
+
+	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &padding, [[maybe_unused]] Dimension &fill, Dimension &resize) override
+	{
+		const uint line = GetCharacterHeight(FontSize::Normal);
+		switch (widget) {
+			case WID_IPA_LIST:
+				this->name_width = GetStringBoundingBox(STR_INDUSTRY_PARTNERS_COLUMN_NAME).width;
+				this->cargo_width = GetStringBoundingBox(STR_INDUSTRY_PARTNERS_COLUMN_CARGO).width;
+				this->share_width = std::max(GetStringBoundingBox(STR_INDUSTRY_PARTNERS_COLUMN_SHARE).width, GetStringBoundingBox(GetString(STR_INDUSTRY_PARTNERS_SHARE, 100)).width);
+				this->amount_width = std::max(GetStringBoundingBox(STR_INDUSTRY_PARTNERS_COLUMN_AMOUNT).width, GetStringBoundingBox(GetString(STR_INDUSTRY_PARTNERS_AMOUNT, 999999)).width);
+				for (const Row &row : this->rows) {
+					if (row.title != STR_NULL) continue;
+					this->name_width = std::max(this->name_width, WidgetDimensions::scaled.hsep_indent + GetStringBoundingBox(GetNameString(row)).width);
+					this->cargo_width = std::max(this->cargo_width, GetStringBoundingBox(GetString(STR_INDUSTRY_PARTNERS_CARGO, CargoSpec::Get(row.partner.cargo)->name)).width);
+				}
+				size.width = std::max<uint>(size.width, this->name_width + this->cargo_width + this->share_width + this->amount_width + 3 * WidgetDimensions::scaled.hsep_wide + padding.width + WidgetDimensions::scaled.framerect.Horizontal());
+				resize.height = line;
+				size.height = 12 * line + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				break;
+
+			case WID_IPA_HEADER:
+			case WID_IPA_SUMMARY:
+				size.height = line + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				break;
+		}
+	}
+
+	void DrawWidget(const Rect &r, WidgetID widget) const override
+	{
+		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
+		switch (widget) {
+			case WID_IPA_HEADER:
+				DrawString(this->GetColumn(tr, COL_NAME), STR_INDUSTRY_PARTNERS_COLUMN_NAME);
+				DrawString(this->GetColumn(tr, COL_CARGO), STR_INDUSTRY_PARTNERS_COLUMN_CARGO);
+				DrawString(this->GetColumn(tr, COL_SHARE), STR_INDUSTRY_PARTNERS_COLUMN_SHARE, TextColour::FromString, AlignmentH::End);
+				DrawString(this->GetColumn(tr, COL_AMOUNT), STR_INDUSTRY_PARTNERS_COLUMN_AMOUNT, TextColour::FromString, AlignmentH::End);
+				break;
+
+			case WID_IPA_LIST: {
+				if (this->rows.empty()) {
+					DrawString(tr, STR_INDUSTRY_PARTNERS_NONE);
+					break;
+				}
+				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->rows);
+				for (auto it = first; it != last; ++it) {
+					const Row &row = *it;
+					if (row.title != STR_NULL) {
+						DrawString(tr, row.title);
+					} else {
+						DrawString(this->GetColumn(tr, COL_NAME).Indent(WidgetDimensions::scaled.hsep_indent, _current_text_dir == TD_RTL), GetNameString(row));
+						DrawString(this->GetColumn(tr, COL_CARGO), GetString(STR_INDUSTRY_PARTNERS_CARGO, CargoSpec::Get(row.partner.cargo)->name));
+						if (!row.IsOthers()) DrawString(this->GetColumn(tr, COL_SHARE), GetString(STR_INDUSTRY_PARTNERS_SHARE, row.share), TextColour::FromString, AlignmentH::End);
+						DrawString(this->GetColumn(tr, COL_AMOUNT), GetString(STR_INDUSTRY_PARTNERS_AMOUNT, row.transported), TextColour::FromString, AlignmentH::End);
+					}
+					tr.top += this->resize.step_height;
+				}
+				break;
+			}
+
+			case WID_IPA_SUMMARY:
+				DrawString(tr, GetString(STR_INDUSTRY_PARTNERS_SUMMARY, this->unserved));
+				break;
+		}
+	}
+
+	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
+	{
+		if (widget != WID_IPA_LIST) return;
+		auto it = this->vscroll->GetScrolledItemFromWidget(this->rows, pt.y, this, WID_IPA_LIST, WidgetDimensions::scaled.framerect.top);
+		if (it == this->rows.end()) return;
+		TileIndex tile;
+		if (const Industry *i = Industry::GetIfValid(it->partner.industry); i != nullptr) {
+			tile = i->location.GetCenterTile();
+		} else if (const Town *t = Town::GetIfValid(it->partner.town); t != nullptr) {
+			tile = t->xy;
+		} else {
+			return;
+		}
+		if (_ctrl_pressed) {
+			ShowExtraViewportWindow(tile);
+		} else {
+			ScrollMainWindowToTile(tile);
+		}
+	}
+
+	void OnResize() override
+	{
+		this->vscroll->SetCapacityFromWidget(this, WID_IPA_LIST, WidgetDimensions::scaled.framerect.Vertical());
+	}
+
+	void OnHundredthTick() override
+	{
+		this->BuildRows();
+		this->SetDirty();
+	}
+
+	void OnInvalidateData([[maybe_unused]] int data = 0, bool gui_scope = true) override
+	{
+		if (!gui_scope) {
+			/* Rows may name an industry or town that is being removed. */
+			this->rows.clear();
+			return;
+		}
+		this->BuildRows();
+		this->ReInit();
+	}
+};
+
+static WindowDesc _industry_partners_desc(__FILE__, __LINE__,
+	WindowPosition::Automatic, "view_industry_partners", 0, 0,
+	WindowClass::IndustryPartners, WindowClass::IndustryView,
+	{},
+	_nested_industry_partners_widgets
+);
+
+void ShowIndustryPartnersWindow(WindowNumber industry)
+{
+	AllocateWindowDescFront<IndustryPartnersWindow>(_industry_partners_desc, industry);
 }
 
 /** Widget definition of the industry directory gui */

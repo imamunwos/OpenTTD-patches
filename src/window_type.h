@@ -260,6 +260,12 @@ enum class WindowClass : uint16_t {
 	TownDestinations,
 
 	/**
+	 * Partners of an industry; %Window numbers:
+	 *   - #IndustryID = #IndustryPartnersWidgets
+	 */
+	IndustryPartners,
+
+	/**
 	 * Town authority; %Window numbers:
 	 *   - #TownID = #TownAuthorityWidgets
 	 */
