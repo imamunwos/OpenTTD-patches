@@ -1758,6 +1758,12 @@ struct BuildRailToolbarWindow : Window {
 				return BeginAutoHeight(tile, true, false, !this->IsWidgetLowered(WID_RAT_REMOVE));
 			case WID_RAT_DEMOLISH:
 				return BeginAutoHeight(tile, true, true, false);
+			case WID_RAT_BUILD_STATION:
+				return BeginAutoHeight(tile, true, false, !this->IsWidgetLowered(WID_RAT_REMOVE), false, !this->IsWidgetLowered(WID_RAT_REMOVE));
+			case WID_RAT_BUILD_DEPOT:
+				return BeginAutoHeight(tile, true, false, true, false, true);
+			case WID_RAT_BUILD_SIGNALS: case WID_RAT_BUILD_WAYPOINT:
+				return BeginAutoHeight(tile, true, false, false);
 			case WID_RAT_RAMP_DOWN: case WID_RAT_RAMP_UP:
 				return BeginAutoRamp(tile, true, this->last_user_action == WID_RAT_RAMP_UP);
 			default:
@@ -1770,6 +1776,8 @@ struct BuildRailToolbarWindow : Window {
 		/* A ramp tool has no tile to work on while the cursor is off the map. */
 		if (GetTileBelowCursor().x == -1) EndAutoHeight();
 		else this->AutoHeight(INVALID_TILE);
+		/* At a height chosen with the buttons, what is under the cursor decides between elevated and underground. */
+		UpdateElevatedMode(GetLevelTileBelowCursor(_rail_slice_level));
 	}
 
 	void OnPlaceObjectAbort() override
@@ -2218,16 +2226,13 @@ struct UndergroundViewWindow : Window {
 		Hotkey(WKC_SHIFT | 'I', "level_list", WID_RAT_LEVEL_LIST),
 	}};
 
-	/** Switch between construction below and above the surface. */
-	void SetElevated(bool elevated)
+	/** Tile on the ground in the middle of the screen, the reference for heights chosen with the buttons. */
+	static TileIndex CentreTile()
 	{
-		if (_elevated_rail_mode == elevated) return;
-		_elevated_rail_mode = elevated;
-		this->SetWidgetLoweredState(WID_RAT_ELEVATED, elevated);
-		this->SetWidgetDirty(WID_RAT_ELEVATED);
-		InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Rail);
-		InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Road);
-		MarkWholeScreenDirty();
+		const Viewport *vp = GetMainWindow()->viewport;
+		AutoRestoreBackup surface(_underground_rail_view, false);
+		const Point centre = TranslateXYToTileCoord(vp, vp->left + vp->width / 2, vp->top + vp->height / 2);
+		return centre.x >= 0 && centre.y >= 0 ? TileVirtXY(centre.x, centre.y) : INVALID_TILE;
 	}
 
 	void Activate()
@@ -2235,13 +2240,14 @@ struct UndergroundViewWindow : Window {
 		if (_underground_rail_view) return;
 		ResetObjectToPlace();
 		SetUndergroundRailView(true, _rail_slice_level);
+		UpdateElevatedMode(CentreTile());
 	}
 
 	void Close(int = 0) override
 	{
 		if (this->picking_height) ResetObjectToPlace();
 		if (_underground_rail_view) ResetObjectToPlace();
-		this->SetElevated(false);
+		SetElevatedMode(false);
 		SetUndergroundRailView(false, _rail_slice_level);
 		if (LevelListWindow *list = LevelListWindow::Find(); list != nullptr) list->Close();
 		this->Window::Close();
@@ -2266,19 +2272,8 @@ struct UndergroundViewWindow : Window {
 		if (widget == WID_RAT_VIEW_SURFACE) {
 			if (!_underground_rail_view) return;
 			ResetObjectToPlace();
-			this->SetElevated(false);
+			SetElevatedMode(false);
 			SetUndergroundRailView(false, _rail_slice_level);
-		} else if (widget == WID_RAT_ELEVATED) {
-			ResetObjectToPlace();
-			if (!_elevated_rail_mode && !_underground_rail_view) {
-				/* Start one level above the terrain in the middle of the screen. */
-				const Viewport *vp = GetMainWindow()->viewport;
-				const Point centre = TranslateXYToTileCoord(vp, vp->left + vp->width / 2, vp->top + vp->height / 2);
-				int level = _rail_slice_level;
-				if (centre.x >= 0 && centre.y >= 0) level = GetTileMaxZ(TileVirtXY(centre.x, centre.y));
-				SetUndergroundRailView(true, std::min(level + 1, int(_settings_game.construction.map_height_limit)));
-			}
-			this->SetElevated(!_elevated_rail_mode);
 		} else if (widget == WID_RAT_SLICE_INPUT) {
 			ShowQueryString(std::to_string(_rail_slice_level * TILE_HEIGHT_STEP), STR_RAIL_SLICE_PROMPT, 8, this, CS_NUMERAL_SIGNED, QueryStringFlag::AcceptUnchanged);
 		} else if (widget == WID_RAT_OTHER_LEVELS) {
@@ -2292,8 +2287,12 @@ struct UndergroundViewWindow : Window {
 		} else if (widget == WID_RAT_SLICE_DOWN || widget == WID_RAT_SLICE_UP) {
 			/* The construction tool in use goes along to the other level. */
 			if (!_underground_rail_view) ResetObjectToPlace();
-			const int level = std::clamp(_rail_slice_level + (widget == WID_RAT_SLICE_UP ? 1 : -1), -16, int(_settings_game.construction.map_height_limit));
+			/* From the surface view the first step is one level above or below the ground. */
+			const TileIndex centre = CentreTile();
+			const int from = !_underground_rail_view && centre != INVALID_TILE ? GetTileMaxZ(centre) : _rail_slice_level;
+			const int level = std::clamp(from + (widget == WID_RAT_SLICE_UP ? 1 : -1), -16, int(_settings_game.construction.map_height_limit));
 			SetUndergroundRailView(true, level);
+			UpdateElevatedMode(centre);
 		} else if (widget == WID_RAT_PICK_HEIGHT) {
 			if (this->picking_height) {
 				ResetObjectToPlace();
@@ -2314,6 +2313,7 @@ struct UndergroundViewWindow : Window {
 		this->SetWidgetDirty(WID_RAT_PICK_HEIGHT);
 		const int level = std::clamp(GetUndergroundViewLevel(tile), -16, int(_settings_game.construction.map_height_limit));
 		SetUndergroundRailView(true, level);
+		UpdateElevatedMode(tile);
 		ResetObjectToPlace();
 	}
 
@@ -2342,6 +2342,7 @@ struct UndergroundViewWindow : Window {
 		}
 		if (!_underground_rail_view) ResetObjectToPlace();
 		SetUndergroundRailView(true, metres / TILE_HEIGHT_STEP);
+		UpdateElevatedMode(CentreTile());
 	}
 
 };
@@ -2354,7 +2355,6 @@ static constexpr std::initializer_list<NWidgetPart> _underground_view_widgets = 
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_VIEW_SURFACE), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_SHOW_COUNTOURS, STR_RAIL_SLICE_SURFACE),
-		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_ELEVATED), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_IMG_BRIDGE, STR_ELEVATED_RAIL_TOOLTIP),
 		NWidget(NWID_BUTTON_DROPDOWN, Colours::DarkGreen, WID_RAT_OTHER_LEVELS), SetToolbarMinimalSize(1), SetFill(0, 1), SetStringTip(STR_UNDERGROUND_OTHER_LEVELS_BUTTON, STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP),
 		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RAT_LEVEL_LIST), SetToolbarMinimalSize(1), SetFill(0, 1), SetStringTip(STR_LEVEL_LIST_BUTTON, STR_LEVEL_LIST_TOOLTIP),
 		NWidget(WWT_IMGBTN, Colours::DarkGreen, WID_RAT_PICK_HEIGHT), SetToolbarMinimalSize(1), SetFill(0, 1), SetSpriteTip(SPR_GOTO_LOCATION, STR_RAIL_SLICE_PICK_TOOLTIP),

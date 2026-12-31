@@ -89,6 +89,19 @@ bool IsElevatedGroundRamp(TileIndex tile)
 }
 
 /**
+ * Whether this is the head of a road bridge which an elevated road can carry on from without a slope:
+ * on flat ground, with the bridge at the height of that road.
+ * @param head Tile which may be the head.
+ * @param dir Direction from the elevated road into the head.
+ * @param level Height of the elevated road.
+ */
+bool IsBridgeHeadForDeck(TileIndex head, DiagDirection dir, int level)
+{
+	return IsBridgeTile(head) && GetTunnelBridgeTransportType(head) == TransportType::Road && !IsCustomBridgeHeadTile(head) &&
+			GetTileSlope(head) == SLOPE_FLAT && GetTunnelBridgeDirection(head) == dir && GetBridgeHeight(head) == level;
+}
+
+/**
  * Whether this is the flat head of a road bridge: one on flat ground which an elevated road reaches at
  * the height of the bridge. It stands level with that road instead of sloping down to the ground.
  * This follows from what lies next to it, so it needs no record of its own.

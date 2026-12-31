@@ -969,6 +969,8 @@ static bool CanConnectToBuriedRoad(TileIndex tile, DiagDirection dir, int level,
 	const int out = source != _buried_roads.end() ? GetBuriedRoadExitLevel(source->second, dir) :
 			ground + (GetInclinedSlopeDirection(slope) == dir);
 	const DiagDirection back = ReverseDiagDir(dir);
+	/* The head of a road bridge at this height stands level with the elevated road. */
+	if (IsBridgeHeadForDeck(other, dir, level) && GetTileOwner(other) == _current_company) return true;
 	/* A ramp or flat tile can end at a matching portal without an extra buried tile. */
 	const auto portal = _unfinished_road_portals.find(other);
 	if (portal != _unfinished_road_portals.end() && GetRoadPortalLevel(other) == out && GetRoadPortalDirection(other) == back &&
