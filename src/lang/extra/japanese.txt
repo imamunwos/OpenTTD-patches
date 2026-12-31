@@ -2801,7 +2801,6 @@ STR_UNDERGROUND_CLEAR_MIXED                                     :露出した地
 STR_UNDERGROUND_MIXED_ROAD                                      :地上の道路と地下の道路は別々に敷き、境目に坑口を設置してください
 STR_UNDERGROUND_MIXED_TRACK                                     :地上の線路と地下の線路は別々に敷き、境目に坑口を設置してください
 STR_UNDERGROUND_BRIDGE_HEIGHT                                   :橋の両端は、選択した高さ以下の露出した地面に置いてください
-STR_ELEVATED_RAIL_TOOLTIP :{BLACK}高架の建設を切り替えます。線路や道路は選んだ高さの柱の上に敷かれます。「下り」「上り」スロープのボタンで、上下の段や地上へつなげます。
 
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :画面を拡大したとき、画像セットに拡大用の絵が無い車両や建物などを、四角いドットのままではなく、なめらかな輪郭と陰影で表示します。32bppの描画方式が必要です

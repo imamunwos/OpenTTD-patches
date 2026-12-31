@@ -1329,4 +1329,8 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Bridge heads - a road bridge joins an ele
 	/* Without it the head slopes down to the ground again. */
 	REQUIRE(CmdBuriedRoad(DoCommandFlag::Execute, deck, TileXY(14, 10), ROADTYPE_ROAD, ROAD_X.base(), 2, true, DRD_NONE).Succeeded());
 	CHECK_FALSE(IsRaisedBridgeHead(head));
+
+	/* A stretch dragged up to the head ends with a piece reaching into it. */
+	REQUIRE(CmdBuildLongBuriedRoad(DoCommandFlag::Execute, deck, TileXY(14, 10), ROADTYPE_ROAD, to_underlying(Axis::X), false, true, false, 2, DRD_NONE).Succeeded());
+	CHECK(IsRaisedBridgeHead(head));
 }

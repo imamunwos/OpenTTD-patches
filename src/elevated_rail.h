@@ -22,6 +22,7 @@ const ExtraplanarInfraCell *FindElevatedRailCell(int level, TileIndex tile);
 bool IsElevatedRailAbove(TileIndex tile);
 bool IsElevatedGroundRamp(TileIndex tile);
 bool IsRaisedBridgeHead(TileIndex tile);
+bool IsBridgeHeadForDeck(TileIndex head, DiagDirection dir, int level);
 const ExtraplanarInfraCell *FindElevatedRoadRamp(TileIndex tile);
 bool IsElevatedLevel(int level, TileIndex tile);
 bool IsElevatedRailStep(const struct ExtraplanarRouteStep &step);
@@ -53,8 +54,11 @@ enum class OpenCutDrag : uint8_t {
 };
 OpenCutDrag ClassifyOpenCutDrag(const std::vector<TileIndex> &tiles, int &level);
 
-std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground);
-TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground = false);
+std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground, bool beside = false);
+TileIndex GetLevelTileBelowCursor(int level);
+void SetElevatedMode(bool elevated);
+void UpdateElevatedMode(TileIndex tile);
+TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground = false, bool beside = false);
 TileIndex BeginAutoRamp(TileIndex tile, bool rail, bool up);
 bool IsAutoHeightActive();
 void EndAutoHeight();

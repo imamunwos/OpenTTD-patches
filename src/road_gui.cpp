@@ -1049,6 +1049,8 @@ struct BuildRoadToolbarWindow : Window {
 				return BeginAutoHeight(tile, false, true, !_remove_button_clicked);
 			case WID_ROT_DEMOLISH:
 				return BeginAutoHeight(tile, true, true, false);
+			case WID_ROT_BUS_STATION: case WID_ROT_TRUCK_STATION: case WID_ROT_DEPOT:
+				return BeginAutoHeight(tile, false, true, !_remove_button_clicked, false, !_remove_button_clicked);
 			case WID_ROT_RAMP_DOWN: case WID_ROT_RAMP_UP:
 				return BeginAutoRamp(tile, false, this->last_started_action == WID_ROT_RAMP_UP);
 			default:
@@ -1061,6 +1063,8 @@ struct BuildRoadToolbarWindow : Window {
 		/* A ramp tool has no tile to work on while the cursor is off the map. */
 		if (GetTileBelowCursor().x == -1) EndAutoHeight();
 		else this->AutoHeight(INVALID_TILE);
+		/* At a height chosen with the buttons, what is under the cursor decides between elevated and underground. */
+		UpdateElevatedMode(GetLevelTileBelowCursor(_rail_slice_level));
 	}
 
 	void OnPlaceObjectAbort() override

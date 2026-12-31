@@ -196,9 +196,10 @@ static bool _auto_height_elevated = false; ///< Elevated mode to return to after
  * @param road The tool works on road.
  * @param extend The tool may carry on from the end of a deck.
  * @param from_ground Without a deck, start an elevated structure from the ground.
+ * @param beside The tool builds next to a deck, such as a depot or a stop.
  * @return The tile to work on.
  */
-TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground)
+TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, bool from_ground, bool beside)
 {
 	/* A view chosen by the player is left as it is. */
 	if (_underground_rail_view && !_auto_height_active) return tile;
@@ -208,7 +209,7 @@ TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, boo
 		pt = GetTileBelowCursor();
 	}
 	const TileIndex ground = pt.x == -1 ? INVALID_TILE : TileVirtXY(pt.x, pt.y);
-	const auto pick = PickElevatedBelowCursor(rail, road, extend, ground);
+	const auto pick = PickElevatedBelowCursor(rail, road, extend, ground, beside);
 	if (!pick.has_value() && !(from_ground && ground != INVALID_TILE)) {
 		if (!_auto_height_active) return tile;
 		EndAutoHeight();
@@ -240,6 +241,27 @@ TileIndex BeginAutoHeight(TileIndex tile, bool rail, bool road, bool extend, boo
 TileIndex BeginAutoRamp(TileIndex tile, bool rail, bool up)
 {
 	return BeginAutoHeight(tile, rail, !rail, true, up);
+}
+
+/** Switch between construction below and above the surface. */
+void SetElevatedMode(bool elevated)
+{
+	if (_elevated_rail_mode == elevated) return;
+	_elevated_rail_mode = elevated;
+	InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Rail);
+	InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Road);
+	MarkWholeScreenDirty();
+}
+
+/**
+ * Decide from the selected height whether construction is elevated or underground:
+ * above the ground of the tile it is elevated.
+ * @param tile Tile which construction is about.
+ */
+void UpdateElevatedMode(TileIndex tile)
+{
+	if (!_underground_rail_view || _auto_height_active || tile == INVALID_TILE) return;
+	SetElevatedMode(_rail_slice_level > int(GetTileMaxZ(tile)));
 }
 
 /** Whether the height of the tool in use was determined from what is under the cursor. */

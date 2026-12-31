@@ -1195,11 +1195,12 @@ static Point GetTileFromScreenXY(int x, int y, int zoom_x, int zoom_y)
  * @param road Look for road.
  * @param extend Also pick the places next to open ends.
  * @param ground Tile which the cursor picks on the ground.
+ * @param beside Also pick the places beside a deck, for what is built next to it.
  * @return Height of the deck and the tile picked at that height.
  */
-std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground)
+std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground, bool beside)
 {
-	if (_elevated_rail_levels.empty()) return std::nullopt;
+	if (_elevated_rail_levels.empty() && !(road && extend)) return std::nullopt;
 	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
 	if (window == nullptr) return std::nullopt;
 	const Viewport *vp = IsPtInWindowViewport(window, _cursor.pos.x, _cursor.pos.y);
@@ -1209,7 +1210,7 @@ std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool
 
 	/* What is on the ground under the cursor comes before carrying on from a deck. */
 	if (IsValidTile(ground) && (IsTileType(ground, TileType::Railway) || IsTileType(ground, TileType::Road) ||
-			IsTileType(ground, TileType::Station) || IsTileType(ground, TileType::TunnelBridge))) extend = false;
+			IsTileType(ground, TileType::Station) || IsTileType(ground, TileType::TunnelBridge))) extend = beside = false;
 
 	std::optional<std::pair<int, TileIndex>> next_to_end;
 	for (int level = int(MAX_TILE_HEIGHT) + 1; level > 0; --level) {
@@ -1225,13 +1226,18 @@ std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool
 			}
 			continue;
 		}
-		if (!extend || next_to_end.has_value() || level <= int(GetTileMaxZ(tile))) continue;
+		if ((!extend && !beside) || next_to_end.has_value() || level <= int(GetTileMaxZ(tile))) continue;
 		for (DiagDirection dir : EnumRange(DiagDirection::End)) {
 			const TileIndex from = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
 			if (from == INVALID_TILE) continue;
 			const DiagDirection side = ReverseDiagDir(dir);
 			/* A deck at this height, or a ramp whose upper end comes up to it from below. */
 			bool reaches = false;
+			/* A road bridge of this height may be carried on by an elevated road. The cursor has to be
+			 * off the tile on the ground, so that the road on the ground still leads on from the bridge. */
+			if (road && extend && tile != ground && IsBridgeHeadForDeck(from, dir, level)) {
+				reaches = true;
+			}
 			for (int base : {level, level - 1}) {
 				const auto *cell = FindElevatedRailCell(base, from);
 				if (cell == nullptr) continue;
@@ -1244,12 +1250,12 @@ std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool
 				}
 				if (rail) {
 					if (const auto it = _buried_tracks.find({base, from}); it != _buried_tracks.end()) {
-						reaches |= base == level ? (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE : it->second.uphill == side;
+						reaches |= base == level ? beside || (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE : it->second.uphill == side;
 					}
 				}
 				if (road) {
 					if (const auto it = _buried_roads.find({base, from}); it != _buried_roads.end()) {
-						reaches |= base == level ? static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side)) : it->second.uphill == side;
+						reaches |= base == level ? beside || static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side)) : it->second.uphill == side;
 					}
 				}
 			}
@@ -1260,6 +1266,24 @@ std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool
 		}
 	}
 	return next_to_end;
+}
+
+/**
+ * Find the tile under the cursor on the plane of a level.
+ * @param level Height of the plane.
+ * @return The tile, or INVALID_TILE when the cursor is not over the map.
+ */
+TileIndex GetLevelTileBelowCursor(int level)
+{
+	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
+	if (window == nullptr) return INVALID_TILE;
+	const Viewport *vp = IsPtInWindowViewport(window, _cursor.pos.x, _cursor.pos.y);
+	if (vp == nullptr) return INVALID_TILE;
+	const int sx = ScaleByZoom(_cursor.pos.x - vp->left, vp->zoom) + vp->virtual_left;
+	const int sy = ScaleByZoom(_cursor.pos.y - vp->top, vp->zoom) + vp->virtual_top;
+	const Point p = InverseRemapCoords(sx, sy + level * int(TILE_HEIGHT * ZOOM_BASE));
+	if (!IsInsideMM(p.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(p.y, 0, Map::MaxY() * TILE_SIZE)) return INVALID_TILE;
+	return TileVirtXY(p.x, p.y);
 }
 
 /**
