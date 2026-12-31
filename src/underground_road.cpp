@@ -19,6 +19,7 @@
 #include "map_func.h"
 #include "window_type.h"
 #include "object.h"
+#include "palette_func.h"
 #include "object_base.h"
 #include "object_map.h"
 #include "object_type.h"
@@ -444,6 +445,54 @@ std::pair<const BuriedRoad *, RoadBits> GetBuriedRoadForView(int level, TileInde
 	return {&it->second, static_cast<RoadBits>(it->second.bits)};
 }
 
+/** Edges of the carriageway across a road, see #UNDERGROUND_SHAPE_SIZE. */
+static constexpr int ROAD_FROM = 14, ROAD_TO = UNDERGROUND_SHAPE_SIZE - ROAD_FROM;
+
+/**
+ * Cover the earth beside the carriageway, which is part of the road sprite, with the ruled ground of the underground view.
+ * @param ti Tile, as seen in the view.
+ * @param bits Road on the tile, as seen in the view.
+ */
+static void HideBuriedRoadside(const TileInfo &ti, RoadBits bits)
+{
+	static constexpr int SIZE = UNDERGROUND_SHAPE_SIZE;
+	auto cover = [&](int left, int top, int right, int bottom) {
+		/* Only edges of the tile are ruled. */
+		uint8_t ruled = 0;
+		if (top == 0) SetBit(ruled, 0);
+		if (right == SIZE) SetBit(ruled, 1);
+		if (bottom == SIZE) SetBit(ruled, 2);
+		if (left == 0) SetBit(ruled, 3);
+		DrawUndergroundGroundShape(ti, {{{left, top}, {right, top}, {right, bottom}, {left, bottom}}}, PC_UNDERGROUND_GROUND, ruled);
+	};
+	cover(0, 0, ROAD_FROM, ROAD_FROM);
+	cover(ROAD_TO, 0, SIZE, ROAD_FROM);
+	cover(ROAD_TO, ROAD_TO, SIZE, SIZE);
+	cover(0, ROAD_TO, ROAD_FROM, SIZE);
+	if (!bits.Test(RoadBit::NE)) cover(0, ROAD_FROM, ROAD_FROM, ROAD_TO);
+	if (!bits.Test(RoadBit::SW)) cover(ROAD_TO, ROAD_FROM, SIZE, ROAD_TO);
+	if (!bits.Test(RoadBit::NW)) cover(ROAD_FROM, 0, ROAD_TO, ROAD_FROM);
+	if (!bits.Test(RoadBit::SE)) cover(ROAD_FROM, ROAD_TO, ROAD_TO, SIZE);
+}
+
+/**
+ * Draw the ballast below tram track in the underground view.
+ * @param ti Tile, as seen in the view.
+ * @param bits Tram track on the tile, as seen in the view.
+ */
+static void DrawBuriedTramBallast(const TileInfo &ti, RoadBits bits)
+{
+	static constexpr int SIZE = UNDERGROUND_SHAPE_SIZE;
+	auto fill = [&](int left, int top, int right, int bottom) {
+		DrawUndergroundGroundShape(ti, {{{left, top}, {right, top}, {right, bottom}, {left, bottom}}}, PC_UNDERGROUND_BALLAST);
+	};
+	fill(ROAD_FROM, ROAD_FROM, ROAD_TO, ROAD_TO);
+	if (bits.Test(RoadBit::NE)) fill(0, ROAD_FROM, ROAD_FROM, ROAD_TO);
+	if (bits.Test(RoadBit::SW)) fill(ROAD_TO, ROAD_FROM, SIZE, ROAD_TO);
+	if (bits.Test(RoadBit::NW)) fill(ROAD_FROM, 0, ROAD_TO, ROAD_FROM);
+	if (bits.Test(RoadBit::SE)) fill(ROAD_FROM, ROAD_TO, ROAD_TO, SIZE);
+}
+
 void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 {
 	/* From here on, everything is as seen in the rotated view. */
@@ -480,7 +529,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 	if (tram) {
 		/* Tram track lies on ballast instead of on a carriageway. */
 		if (elevated) draw_ground(road.uphill == DiagDirection::Invalid ? SPR_ELEVATED_DECK : SPR_ELEVATED_RAMP + to_underlying(road.uphill), PAL_NONE);
-		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
+		else DrawBuriedTramBallast(*ti, bits);
 		if (rti->UsesOverlay()) {
 			for (const RoadSpriteType part : {RoadSpriteType::Ground, RoadSpriteType::Overlay}) {
 				const SpriteID sprite = GetCustomRoadSprite(rti, ti->tile, part);
@@ -490,15 +539,15 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 			draw_ground(SPR_TRAMWAY_TRAM + offset, PAL_NONE);
 		}
 	} else if (rti != nullptr && rti->UsesOverlay()) {
-		/* NewGRF roads draw a bare cut face and supply their own ground/overlay. */
+		/* NewGRF roads supply their own ground/overlay. Below the surface it lies on the ruled ground. */
 		if (elevated) draw_ground(ti->tileh == SLOPE_FLAT ? SPR_CONCRETE_GROUND : SPR_ROAD_PAVED_STRAIGHT_Y + offset, PAL_NONE);
-		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		const SpriteID ground = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Ground);
 		if (ground != 0) draw_ground(ground + offset, land);
 		const SpriteID overlay = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Overlay);
 		if (overlay != 0) draw_ground(overlay + offset, land);
 	} else {
 		draw_ground((elevated ? SPR_ROAD_PAVED_STRAIGHT_Y : SPR_ROAD_Y) + offset, land);
+		if (!elevated) HideBuriedRoadside(*ti, bits);
 	}
 	if (road.IsDepot()) {
 		DrawRoadDepotCanopy(ti, road_rt, road.depot_facing, static_cast<Owner>(road.owner));
