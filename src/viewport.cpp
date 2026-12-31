@@ -203,6 +203,16 @@ struct TileSpriteToDraw {
 	int32_t y;                      ///< screen Y coordinate of sprite
 };
 
+/** Tile of the selected underground level, drawn as a dark face with ruled edges. */
+struct UndergroundGridTile {
+	std::array<Point, 4> corners; ///< Screen coordinates of the corners, going around the tile.
+};
+
+static constexpr PixelColour PC_UNDERGROUND_FILL{0x01}; ///< Background of the selected underground level.
+static constexpr PixelColour PC_UNDERGROUND_LINE{0x1C}; ///< Ruled lines of the selected underground level.
+/** Image number of an entry of the tile sprites which stands for an UndergroundGridTile. */
+static constexpr SpriteID SPR_UNDERGROUND_GRID_TILE = UINT32_MAX;
+
 struct ChildScreenSpriteToDraw {
 	SpriteID image;
 	PaletteID pal;
@@ -332,6 +342,7 @@ struct ViewportDrawerDynamic {
 
 	StringSpriteToDrawVector string_sprites_to_draw;
 	TileSpriteToDrawVector tile_sprites_to_draw;
+	std::vector<UndergroundGridTile> underground_grid_tiles;
 	ParentSpriteToDrawVector parent_sprites_to_draw;
 	std::vector<ViewportProcessParentSpritesData> parent_sprite_sets;
 	ParentSpriteToDrawSubSpriteHolder parent_sprite_subsprites;
@@ -1462,6 +1473,31 @@ static void AddTileSpriteToDraw(SpriteID image, PaletteID pal, int32_t x, int32_
 	ts.y = pt.y + extra_offs_y;
 }
 
+/** 試作: 比較用の画像を撮るときだけ、環境変数 UGOLD で元の土の表示に戻す。 */
+bool UseUndergroundGrid()
+{
+	static const bool use = std::getenv("UGOLD") == nullptr;
+	return use;
+}
+
+/**
+ * Schedules the dark ruled face of a tile of the selected underground level.
+ * @param ti Tile, with the slope and height of the face.
+ */
+static void AddUndergroundGridTile(const TileInfo &ti)
+{
+	auto corner = [&](int dx, int dy, Corner c) {
+		return RemapViewCoords(ti.x + dx * int(TILE_SIZE), ti.y + dy * int(TILE_SIZE), ti.z + GetSlopePixelZInCorner(ti.tileh, c));
+	};
+	TileSpriteToDraw &ts = _vdd->tile_sprites_to_draw.emplace_back();
+	ts.image = SPR_UNDERGROUND_GRID_TILE;
+	ts.pal = PAL_NONE;
+	ts.sub = nullptr;
+	ts.x = int32_t(_vdd->underground_grid_tiles.size());
+	ts.y = 0;
+	_vdd->underground_grid_tiles.push_back({{corner(0, 0, Corner::N), corner(1, 0, Corner::W), corner(1, 1, Corner::S), corner(0, 1, Corner::E)}});
+}
+
 /**
  * Adds a child sprite to the active foundation.
  *
@@ -2523,7 +2559,10 @@ static void ViewportAddLandscape()
 					const bool road_ramp = track == nullptr && road != nullptr &&
 							(road->level != height || (road->uphill != DiagDirection::Invalid && InclinedSlope(ToView(road->uphill)) != slope));
 					const bool separate_ramp = rail_ramp || road_ramp;
-					if (separate_ramp) {
+					if (UseUndergroundGrid()) {
+						/* The ruled plane shows the level itself; ramps stand out against it by their track or road. */
+						AddUndergroundGridTile(_cur_ti);
+					} else if (separate_ramp) {
 						DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(slope), PAL_NONE);
 					}
 					if (track != nullptr) {
@@ -2539,10 +2578,10 @@ static void ViewportAddLandscape()
 						/* Keep the cut ground behind vehicles even at the downhill toe.
 						 * Its image remains at the real elevation. */
 						const SpriteBounds bounds{{0, 0, -1}, {TILE_SIZE, TILE_SIZE, 1}, {0, 0, 1}};
-						AddSortableSpriteToDraw(ground, PAL_NONE, _cur_ti, bounds);
+						AddSortableSpriteToDraw(UseUndergroundGrid() ? SPR_EMPTY_BOUNDING_BOX : ground, PAL_NONE, _cur_ti, bounds);
 						_vd.foundation_part = FoundationPart::None;
 						OffsetGroundSprite(0, 0);
-					} else {
+					} else if (!UseUndergroundGrid()) {
 						DrawGroundSprite(ground, PAL_NONE);
 					}
 					/* Show where the floor of a dug tile lies, so that track or road can be laid on it from here. */
@@ -2553,7 +2592,15 @@ static void ViewportAddLandscape()
 				else {
 					/* The portal is drawn on a slope but its neighbours on the cut
 					 * plane are flat. Fill the footprint under its transparent edge. */
-					if (portal) DrawGroundSprite(SPR_FLAT_BARE_LAND, PAL_NONE);
+					if (portal) {
+						if (UseUndergroundGrid()) {
+							TileInfo floor = _cur_ti;
+							floor.tileh = SLOPE_FLAT;
+							AddUndergroundGridTile(floor);
+						} else {
+							DrawGroundSprite(SPR_FLAT_BARE_LAND, PAL_NONE);
+						}
+					}
 					_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti, { min_visible_height, no_ground_tiles });
 				}
 				if (!cut && _cur_ti.tile != INVALID_TILE) DrawElevatedRail(&_cur_ti);
@@ -2866,9 +2913,44 @@ void ViewportSign::MarkDirty(ZoomLevel maxzoom) const
 	}
 }
 
+/** Draw a dark face with ruled edges. */
+static void DrawUndergroundGridTile(const DrawPixelInfo &dp, ZoomLevel zoom, const UndergroundGridTile &tile)
+{
+	Blitter *blitter = BlitterFactory::GetCurrentBlitter();
+	std::array<Point, 4> p;
+	for (size_t i = 0; i < p.size(); ++i) p[i] = {UnScaleByZoom(tile.corners[i].x, zoom), UnScaleByZoom(tile.corners[i].y, zoom)};
+
+	const auto [lowest, highest] = std::ranges::minmax(p, {}, &Point::y);
+	for (int y = std::max(lowest.y, dp.top); y <= std::min(highest.y, dp.top + dp.height - 1); ++y) {
+		int from = INT_MAX, to = INT_MIN;
+		for (size_t i = 0; i < p.size(); ++i) {
+			Point a = p[i], b = p[(i + 1) % p.size()];
+			if (a.y > b.y) std::swap(a, b);
+			if (y < a.y || y > b.y) continue;
+			const int x = a.y == b.y ? a.x : a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+			from = std::min({from, x, a.y == b.y ? b.x : x});
+			to = std::max({to, x, a.y == b.y ? b.x : x});
+		}
+		from = std::max(from, dp.left);
+		to = std::min(to, dp.left + dp.width - 1);
+		if (from <= to) blitter->DrawRect(blitter->MoveTo(dp.dst_ptr, from - dp.left, y - dp.top), to - from + 1, 1, PC_UNDERGROUND_FILL);
+	}
+
+	const int width = std::max(1, UnScaleByZoom(ZOOM_BASE / 2, zoom));
+	for (size_t i = 0; i < p.size(); ++i) {
+		const Point &a = p[i], &b = p[(i + 1) % p.size()];
+		GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, PC_UNDERGROUND_LINE, width, 0);
+	}
+}
+
 static void ViewportDrawTileSprites(const ViewportDrawerDynamic *vdd)
 {
+	const DrawPixelInfo grid_dpi = vdd->MakeDPIForText();
 	for (const TileSpriteToDraw &ts : vdd->tile_sprites_to_draw) {
+		if (ts.image == SPR_UNDERGROUND_GRID_TILE) {
+			DrawUndergroundGridTile(grid_dpi, vdd->dpi.zoom, vdd->underground_grid_tiles[ts.x]);
+			continue;
+		}
 		DrawSpriteViewport(vdd->sprite_data, &vdd->dpi, ts.image, ts.pal, ts.x, ts.y, ts.sub);
 	}
 }
@@ -4941,6 +5023,7 @@ void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWid
 		ViewportAddVehicles(&_vdd->dpi, vp->update_vehicles);
 
 		for (const TileSpriteToDraw &ts : _vdd->tile_sprites_to_draw) {
+			if (ts.image == SPR_UNDERGROUND_GRID_TILE) continue;
 			PrepareDrawSpriteViewportSpriteStore(_vdd->sprite_data, &_vdd->dpi, ts.image, ts.pal);
 		}
 		for (const ParentSpriteToDraw &ps : _vdd->parent_sprites_to_draw) {
@@ -5435,6 +5518,7 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 	_vdd->bridge_to_map_y.clear();
 	_vdd->string_sprites_to_draw.clear();
 	_vdd->tile_sprites_to_draw.clear();
+	_vdd->underground_grid_tiles.clear();
 	_vdd->parent_sprites_to_draw.clear();
 	_vdd->parent_sprite_sets.clear();
 	_vdd->parent_sprite_subsprites.Clear();

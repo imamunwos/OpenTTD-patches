@@ -480,7 +480,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 	if (tram) {
 		/* Tram track lies on ballast instead of on a carriageway. */
 		if (elevated) draw_ground(road.uphill == DiagDirection::Invalid ? SPR_ELEVATED_DECK : SPR_ELEVATED_RAMP + to_underlying(road.uphill), PAL_NONE);
-		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
+		else if (!UseUndergroundGrid()) DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		if (rti->UsesOverlay()) {
 			for (const RoadSpriteType part : {RoadSpriteType::Ground, RoadSpriteType::Overlay}) {
 				const SpriteID sprite = GetCustomRoadSprite(rti, ti->tile, part);
@@ -492,7 +492,7 @@ void DrawBuriedRoad(TileInfo *ti, const BuriedRoad &world_road, bool elevated)
 	} else if (rti != nullptr && rti->UsesOverlay()) {
 		/* NewGRF roads draw a bare cut face and supply their own ground/overlay. */
 		if (elevated) draw_ground(ti->tileh == SLOPE_FLAT ? SPR_CONCRETE_GROUND : SPR_ROAD_PAVED_STRAIGHT_Y + offset, PAL_NONE);
-		else DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
+		else if (!UseUndergroundGrid()) DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
 		const SpriteID ground = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Ground);
 		if (ground != 0) draw_ground(ground + offset, land);
 		const SpriteID overlay = GetCustomRoadSprite(rti, ti->tile, RoadSpriteType::Overlay);
