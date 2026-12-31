@@ -12,6 +12,8 @@
 #include "debug.h"
 #include "date_func.h"
 #include "station_base.h"
+#include "town.h"
+#include "town_destination.h"
 #include "core/pool_func.hpp"
 #include "core/random_func.hpp"
 #include "core/hash_func.hpp"
@@ -142,6 +144,14 @@ void CargoPacket::SetPassengerTicket(PassengerTicket replacement)
 	this->ticket = std::move(replacement);
 	if (old_train != VehicleID::Invalid()) PassengerSeatInventory::InvalidateVehicle(old_train);
 	if (new_train != VehicleID::Invalid() && new_train != old_train) PassengerSeatInventory::InvalidateVehicle(new_train);
+}
+
+/** Does cargo of this type keep one destination station through transfers? */
+bool KeepsCargoDestination(CargoType cargo)
+{
+	const auto &settings = _settings_game.linkgraph;
+	if (settings.UsesTownDestinations(cargo)) return true;
+	return settings.AssignPassengerDestinations() && cargo == GetCargoTypeByLabel(CT_PASSENGERS) && settings.GetDistributionType(cargo) != DistributionType::Manual;
 }
 
 void ClearCargoPacketDeferredPayments() {
@@ -348,6 +358,7 @@ CargoPacket::CargoPacket(CargoPacketID index, uint16_t count, Money feeder_share
 	this->fare_settled = original.fare_settled;
 	this->passenger_alight = original.passenger_alight;
 	this->passenger_destination = original.passenger_destination;
+	this->destination_town = original.destination_town;
 	this->external_source_city = original.external_source_city;
 	this->external_distance = original.external_distance;
 	dbg_assert(count != 0);
@@ -1079,6 +1090,10 @@ void VehicleCargoList::AgeCargo()
 
 static StationID FindPassengerConnection(const CargoPacket &packet, StationID current, CargoType cargo)
 {
+	if (_settings_game.linkgraph.UsesTownDestinations(cargo)) {
+		if (!Station::IsValidID(packet.passenger_destination)) return StationID::Invalid();
+		return FindCargoTripHop(current, packet.GetFirstStation(), packet.passenger_destination, cargo);
+	}
 	/* Follow unrestricted links for this origin, retaining the first hop of each reachable path. */
 	std::vector<std::pair<StationID, StationID>> queue{{current, current}};
 	std::set<StationID> seen{current};
@@ -1138,6 +1153,7 @@ bool VehicleCargoList::Stage(bool accepted, StationID current_station, std::span
 		it = this->packets.erase(it);
 		StationID cargo_next = StationID::Invalid();
 		MoveToAction action = MoveToAction::Load;
+		if (!force_keep) AssignArrivedCargoTrip(*cp, *Station::Get(current_station), accepted, cargo);
 
 		auto handle_forced_transfer = [&]() {
 			action = MoveToAction::Transfer;
@@ -1506,16 +1522,58 @@ static StationID RetryWaitingPassenger(CargoPacket &packet, const Station &stati
 	return next;
 }
 
+/** What to do with a packet that waits at a station. */
+enum class WaitingTrip : uint8_t { Keep, Move, Leave };
+
+/**
+ * Check that waiting cargo can still reach the town it chose. If not, find another way or another station there.
+ * @param packet The waiting cargo.
+ * @param station Station where it waits.
+ * @param cargo Cargo type.
+ * @param[in,out] via Its next stop.
+ */
+static WaitingTrip ReviewWaitingTrip(CargoPacket &packet, const Station &station, CargoType cargo, StationID &via)
+{
+	/* A sold ticket has its own review, and a locked fare stays with its destination. */
+	if (packet.ticket.train != VehicleID::Invalid()) return WaitingTrip::Keep;
+	const StationID destination = packet.passenger_destination;
+	if (IsCargoTripPossible(station, via, destination, cargo)) return WaitingTrip::Keep;
+	const StationID origin = packet.GetFirstStation();
+	if (IsCargoTripPossible(station, destination, destination, cargo)) {
+		via = destination;
+		return WaitingTrip::Move;
+	}
+	if (Station::IsValidID(destination) && destination != station.index && Station::Get(destination)->goods[cargo].status.Test(GoodsEntry::State::Acceptance)) {
+		const StationID hop = FindCargoTripHop(station.index, origin, destination, cargo);
+		if (hop != StationID::Invalid()) {
+			if (hop == via) return WaitingTrip::Keep;
+			via = hop;
+			return WaitingTrip::Move;
+		}
+	}
+	if (packet.HasThroughFare() || !Town::IsValidID(packet.destination_town)) return WaitingTrip::Keep;
+
+	const CargoTripStation trip = PickCargoTripStation(station, origin, cargo, {packet.destination_town});
+	if (!trip.IsValid()) return WaitingTrip::Leave;
+	packet.SetPassengerTicket({});
+	packet.passenger_destination = trip.station;
+	if (trip.next_hop == via) return WaitingTrip::Keep;
+	via = trip.next_hop;
+	return WaitingTrip::Move;
+}
+
 /** Rotate through actual waiting packets, regardless of empty via buckets. The saved clock
  * selects the batch, so no cursor needs saving or rebuilding when a client joins. */
 void StationCargoList::RetryPassengerDestinations(const Station &station, CargoType cargo, uint64_t round)
 {
-	if (this->AvailableCount() == 0 || station.goods[cargo].ConstFlows().empty()) return;
+	if (this->AvailableCount() == 0) return;
+	if (station.goods[cargo].ConstFlows().empty() && !_settings_game.linkgraph.UsesTownDestinations(cargo)) return;
 	constexpr size_t batch = 32;
 	const size_t total = this->packets.size();
 	if (total == 0) return;
 	size_t skip = (round % CeilDiv(total, batch)) * batch;
 	size_t left = batch;
+	const bool town_destinations = _settings_game.linkgraph.UsesTownDestinations(cargo);
 	std::vector<std::pair<StationID, CargoPacket *>> moved;
 	for (auto it = this->packets.begin(); it != this->packets.end() && left != 0;) {
 		auto &[via, list] = *it;
@@ -1528,7 +1586,18 @@ void StationCargoList::RetryPassengerDestinations(const Station &station, CargoT
 		size_t index = skip;
 		for (size_t i = 0; i < take; ++i) {
 			CargoPacket *packet = list[index];
-			const StationID next = RetryWaitingPassenger(*packet, station, cargo, via, round);
+			StationID next = via;
+			if (town_destinations && (packet->passenger_destination != StationID::Invalid() || packet->destination_town != TownID::Invalid())) {
+				if (ReviewWaitingTrip(*packet, station, cargo, next) == WaitingTrip::Leave) {
+					this->RemoveFromCache(packet, packet->count);
+					list.erase(list.begin() + index);
+					packet->SetPassengerTicket({});
+					delete packet;
+					continue;
+				}
+			} else {
+				next = RetryWaitingPassenger(*packet, station, cargo, via, round);
+			}
 			if (next == via) {
 				++index;
 			} else {

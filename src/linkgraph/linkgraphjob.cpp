@@ -190,8 +190,7 @@ void LinkGraphJob::FinaliseJob()
 	}
 	/* Give stations from the newly published passenger graph an extra turn only after all
 	 * downstream shares are installed. Bound the work even for a nationwide graph. */
-	if (_settings_game.linkgraph.AssignPassengerDestinations() && this->Cargo() == GetCargoTypeByLabel(CT_PASSENGERS) &&
-			_settings_game.linkgraph.GetDistributionType(this->Cargo()) != DistributionType::Manual) {
+	if (KeepsCargoDestination(this->Cargo())) {
 		for (uint i = 0; i < std::min<uint>(8, size); ++i) {
 			const NodeID node = (this->JoinTick() + i) % size;
 			Station *st = Station::GetIfValid((*this)[node].Station());

@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "town.h"
+#include "town_destination.h"
+#include "station_base.h"
 #include "viewport_func.h"
 #include "error.h"
 #include "gui.h"
@@ -33,6 +35,7 @@
 #include "window_func.h"
 #include "townname_func.h"
 #include "core/backup_type.hpp"
+#include "core/container_func.hpp"
 #include "core/geometry_func.hpp"
 #include "core/string_consumer.hpp"
 #include "core/random_func.hpp"
@@ -597,6 +600,8 @@ public:
 		this->SetWidgetDisabledState(WID_TV_CHANGE_NAME, IsNonAdminNetworkClient() &&
 				!(_local_company != COMPANY_SPECTATOR && _settings_game.difficulty.rename_towns_in_multiplayer));
 
+		this->SetWidgetDisabledState(WID_TV_DESTINATIONS, !_settings_game.linkgraph.AnyTownDestinations());
+
 		this->DrawWidgets();
 	}
 
@@ -736,6 +741,10 @@ public:
 				ShowTownCargoGraph(this->window_number);
 				break;
 			}
+
+			case WID_TV_DESTINATIONS:
+				ShowTownDestinationsWindow(this->window_number);
+				break;
 		}
 	}
 
@@ -863,6 +872,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_town_game_view_widge
 		NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_TV_SHOW_AUTHORITY), SetMinimalSize(80, 12), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_TOWN_VIEW_LOCAL_AUTHORITY_BUTTON, STR_TOWN_VIEW_LOCAL_AUTHORITY_TOOLTIP),
 		NWidget(WWT_TEXTBTN, Colours::Brown, WID_TV_CATCHMENT), SetMinimalSize(40, 12), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_BUTTON_CATCHMENT, STR_TOOLTIP_CATCHMENT),
 		NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_TV_GRAPH), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_TOWN_VIEW_CARGO_GRAPH, STR_TOWN_VIEW_CARGO_GRAPH_TOOLTIP),
+		NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_TV_DESTINATIONS), SetFill(1, 0), SetResize(1, 0), SetStringTip(STR_TOWN_VIEW_DESTINATIONS, STR_TOWN_VIEW_DESTINATIONS_TOOLTIP),
 		NWidget(WWT_RESIZEBOX, Colours::Brown),
 	EndContainer(),
 };
@@ -917,6 +927,238 @@ void ShowTownViewWindow(TownID town)
 	} else {
 		AllocateWindowDescFront<TownViewWindow>(_town_game_view_desc, town);
 	}
+}
+
+static constexpr std::initializer_list<NWidgetPart> _nested_town_destinations_widgets = {
+	NWidget(NWID_HORIZONTAL),
+		NWidget(WWT_CLOSEBOX, Colours::Brown),
+		NWidget(WWT_CAPTION, Colours::Brown, WID_TDE_CAPTION),
+		NWidget(WWT_SHADEBOX, Colours::Brown),
+		NWidget(WWT_DEFSIZEBOX, Colours::Brown),
+		NWidget(WWT_STICKYBOX, Colours::Brown),
+	EndContainer(),
+	NWidget(NWID_HORIZONTAL),
+		NWidget(NWID_VERTICAL),
+			NWidget(WWT_PANEL, Colours::Brown, WID_TDE_HEADER), SetFill(1, 0), SetResize(1, 0), EndContainer(),
+			NWidget(WWT_PANEL, Colours::Brown, WID_TDE_LIST), SetToolTip(STR_TOWN_DESTINATIONS_LIST_TOOLTIP), SetFill(1, 0), SetResize(1, 1), SetScrollbar(WID_TDE_SCROLLBAR), EndContainer(),
+			NWidget(WWT_PANEL, Colours::Brown, WID_TDE_SUMMARY), SetFill(1, 0), SetResize(1, 0), EndContainer(),
+		EndContainer(),
+		NWidget(NWID_VERTICAL),
+			NWidget(NWID_VSCROLLBAR, Colours::Brown, WID_TDE_SCROLLBAR),
+			NWidget(WWT_RESIZEBOX, Colours::Brown),
+		EndContainer(),
+	EndContainer(),
+};
+
+/** Shows where the passengers and mail of a town want to go, and how much of it is carried. */
+struct TownDestinationsWindow : Window {
+private:
+	struct Row {
+		TownID town;
+		std::vector<TownDestinationStat::Amount> amounts; ///< Last month, for each of the cargoes.
+		uint64_t production = 0;
+		bool served = false; ///< A station of this town has a way there.
+	};
+
+	const Town *town = nullptr;
+	Scrollbar *vscroll = nullptr;
+	std::vector<CargoType> cargoes{};
+	std::vector<Row> rows{};
+	uint name_width = 0;
+	uint amount_width = 0;
+
+	/** Is there a way to a town for any of the cargoes? */
+	bool IsServed(TownID destination) const
+	{
+		for (const Station *st : this->town->stations_near) {
+			for (CargoType cargo : this->cargoes) {
+				if (CanStartCargoTrip(*st, cargo, {destination})) return true;
+			}
+		}
+		return false;
+	}
+
+	void BuildRows()
+	{
+		this->cargoes.clear();
+		for (auto tpe : {TownProductionEffect::Passengers, TownProductionEffect::Mail}) {
+			for (CargoType cargo : CargoSpec::town_production_cargoes[tpe]) {
+				if (_settings_game.linkgraph.UsesTownDestinations(cargo)) include(this->cargoes, cargo);
+			}
+		}
+
+		this->rows.clear();
+		auto row_for = [this](TownID id) -> Row & {
+			auto it = std::ranges::find(this->rows, id, &Row::town);
+			if (it != this->rows.end()) return *it;
+			return this->rows.emplace_back(id, std::vector<TownDestinationStat::Amount>(this->cargoes.size()));
+		};
+		row_for(this->town->index);
+		for (const TownDestination &entry : this->town->destinations) row_for(entry.town);
+		for (const TownDestinationStat &stat : this->town->destination_stats) {
+			auto it = std::ranges::find(this->cargoes, stat.cargo);
+			if (it == this->cargoes.end()) continue;
+			Row &row = row_for(stat.town);
+			row.amounts[it - this->cargoes.begin()] = stat.last;
+			row.production += stat.last.production;
+		}
+		for (Row &row : this->rows) row.served = this->IsServed(row.town);
+		std::ranges::stable_sort(this->rows, std::greater{}, &Row::production);
+		this->vscroll->SetCount(this->rows.size());
+	}
+
+	std::string GetAmountString(const TownDestinationStat::Amount &amount) const
+	{
+		const uint percent = amount.production == 0 ? 0 : ClampTo<uint>(uint64_t{amount.transported} * 100 / amount.production);
+		return GetString(STR_TOWN_DESTINATIONS_AMOUNT, amount.transported, amount.production, std::min(percent, 100U));
+	}
+
+	/** Split a line into the town name and one column for each cargo. */
+	template <typename F>
+	void ForColumns(Rect r, F func) const
+	{
+		const bool rtl = _current_text_dir == TD_RTL;
+		for (size_t i = this->cargoes.size(); i > 0; --i) {
+			func(static_cast<int>(i - 1), r.WithWidth(this->amount_width, !rtl));
+			r = r.Indent(this->amount_width + WidgetDimensions::scaled.hsep_wide, !rtl);
+		}
+		func(-1, r);
+	}
+
+public:
+	TownDestinationsWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc)
+	{
+		this->town = Town::Get(window_number);
+		this->CreateNestedTree();
+		this->vscroll = this->GetScrollbar(WID_TDE_SCROLLBAR);
+		this->BuildRows();
+		this->FinishInitNested(window_number);
+	}
+
+	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
+	{
+		if (widget == WID_TDE_CAPTION) return GetString(STR_TOWN_DESTINATIONS_CAPTION, this->town->index);
+		return this->Window::GetWidgetString(widget, stringid);
+	}
+
+	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &padding, [[maybe_unused]] Dimension &fill, Dimension &resize) override
+	{
+		const uint line = GetCharacterHeight(FontSize::Normal);
+		switch (widget) {
+			case WID_TDE_HEADER:
+				size.height = line + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				break;
+
+			case WID_TDE_LIST: {
+				this->name_width = 0;
+				for (const Row &row : this->rows) {
+					this->name_width = std::max(this->name_width, GetStringBoundingBox(GetString(STR_TOWN_DESTINATIONS_UNSERVED, row.town)).width);
+				}
+				this->amount_width = GetStringBoundingBox(this->GetAmountString({99999, 99999})).width;
+				for (CargoType cargo : this->cargoes) {
+					this->amount_width = std::max(this->amount_width, GetStringBoundingBox(GetString(STR_TOWN_DESTINATIONS_CARGO, CargoSpec::Get(cargo)->name)).width);
+				}
+				const uint columns = static_cast<uint>(this->cargoes.size());
+				size.width = std::max<uint>(size.width, this->name_width + columns * (this->amount_width + WidgetDimensions::scaled.hsep_wide) + padding.width + WidgetDimensions::scaled.framerect.Horizontal());
+				resize.height = line;
+				size.height = 12 * line + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				break;
+			}
+
+			case WID_TDE_SUMMARY:
+				size.height = line + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				break;
+		}
+	}
+
+	void DrawWidget(const Rect &r, WidgetID widget) const override
+	{
+		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
+		switch (widget) {
+			case WID_TDE_HEADER:
+				this->ForColumns(tr, [&](int column, const Rect &cr) {
+					if (column < 0) {
+						DrawString(cr, STR_TOWN_DESTINATIONS_TOWN);
+					} else {
+						DrawString(cr, GetString(STR_TOWN_DESTINATIONS_CARGO, CargoSpec::Get(this->cargoes[column])->name), TextColour::FromString, AlignmentH::End);
+					}
+				});
+				break;
+
+			case WID_TDE_LIST: {
+				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->rows);
+				for (auto it = first; it != last; ++it) {
+					const Row &row = *it;
+					this->ForColumns(tr, [&](int column, const Rect &cr) {
+						if (column < 0) {
+							DrawString(cr, GetString(!row.served ? STR_TOWN_DESTINATIONS_UNSERVED : row.town == this->town->index ? STR_TOWN_DESTINATIONS_LOCAL : STR_TOWN_DESTINATIONS_SERVED, row.town));
+						} else {
+							DrawString(cr, this->GetAmountString(row.amounts[column]), TextColour::FromString, AlignmentH::End);
+						}
+					});
+					tr.top += this->resize.step_height;
+				}
+				break;
+			}
+
+			case WID_TDE_SUMMARY: {
+				uint64_t unserved = 0;
+				for (const Row &row : this->rows) {
+					if (!row.served) unserved += row.production;
+				}
+				DrawString(tr, GetString(STR_TOWN_DESTINATIONS_SUMMARY, unserved));
+				break;
+			}
+		}
+	}
+
+	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
+	{
+		if (widget != WID_TDE_LIST) return;
+		auto it = this->vscroll->GetScrolledItemFromWidget(this->rows, pt.y, this, WID_TDE_LIST, WidgetDimensions::scaled.framerect.top);
+		if (it == this->rows.end()) return;
+		const Town *t = Town::GetIfValid(it->town);
+		if (t == nullptr) return;
+		if (_ctrl_pressed) {
+			ShowExtraViewportWindow(t->xy);
+		} else {
+			ScrollMainWindowToTile(t->xy);
+		}
+	}
+
+	void OnResize() override
+	{
+		this->vscroll->SetCapacityFromWidget(this, WID_TDE_LIST, WidgetDimensions::scaled.framerect.Vertical());
+	}
+
+	void OnHundredthTick() override
+	{
+		this->BuildRows();
+		this->SetDirty();
+	}
+
+	void OnInvalidateData([[maybe_unused]] int data = 0, bool gui_scope = true) override
+	{
+		if (!gui_scope) {
+			/* Rows may name a town that is being removed. */
+			this->rows.clear();
+			return;
+		}
+		this->BuildRows();
+		this->ReInit();
+	}
+};
+
+static WindowDesc _town_destinations_desc(__FILE__, __LINE__,
+	WindowPosition::Automatic, "view_town_destinations", 0, 0,
+	WindowClass::TownDestinations, WindowClass::TownView,
+	{},
+	_nested_town_destinations_widgets
+);
+
+void ShowTownDestinationsWindow(WindowNumber town)
+{
+	AllocateWindowDescFront<TownDestinationsWindow>(_town_destinations_desc, town);
 }
 
 static constexpr std::initializer_list<NWidgetPart> _nested_town_directory_widgets = {

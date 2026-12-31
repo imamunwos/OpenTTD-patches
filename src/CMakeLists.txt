@@ -665,6 +665,8 @@ add_files(
     toolbar_gui.h
     town.h
     town_cmd.cpp
+    town_destination.cpp
+    town_destination.h
     town_gui.cpp
     town_kdtree.h
     town_map.h

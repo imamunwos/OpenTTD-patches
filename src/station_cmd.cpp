@@ -22,6 +22,7 @@
 #include "viewport_kdtree.h"
 #include "command_func.h"
 #include "town.h"
+#include "town_destination.h"
 #include "news_func.h"
 #include "train.h"
 #include "ship.h"
@@ -7128,7 +7129,11 @@ void ModifyStationRatingAround(TileIndex tile, Owner owner, int amount, uint rad
 	});
 }
 
-static uint UpdateStationWaiting(Station *st, CargoType cargo, uint amount, Source source)
+/**
+ * Put newly generated cargo into a station.
+ * @param target Where the cargo wants to go, or nullptr if it did not choose.
+ */
+static uint UpdateStationWaiting(Station *st, CargoType cargo, uint amount, Source source, const CargoTripTarget *target = nullptr)
 {
 	/* We can't allocate a CargoPacket? Then don't do anything
 	 * at all; i.e. just discard the incoming cargo. */
@@ -7150,9 +7155,19 @@ static uint UpdateStationWaiting(Station *st, CargoType cargo, uint amount, Sour
 		amount = CargoPacket::MAX_COUNT;
 	}
 
-	StationID next = ge.GetVia(st->index);
+	CargoTripStation trip;
+	if (target != nullptr) {
+		trip = PickCargoTripStation(*st, st->index, cargo, *target);
+		if (!trip.IsValid()) return 0;
+	}
+
+	StationID next = target != nullptr ? trip.next_hop : ge.GetVia(st->index);
 	CargoPacket *packet = CargoPacket::Create(st->index, amount, source);
-	if (_settings_game.linkgraph.AssignPassengerDestinations() && cargo == GetCargoTypeByLabel(CT_PASSENGERS) &&
+	if (target != nullptr) {
+		packet->passenger_destination = trip.station;
+		packet->destination_town = target->town;
+		(*LinkGraph::Get(ge.link_graph)).AddTrip(ge.node, Station::Get(trip.station)->goods[cargo].node, amount);
+	} else if (_settings_game.linkgraph.AssignPassengerDestinations() && cargo == GetCargoTypeByLabel(CT_PASSENGERS) &&
 			_settings_game.linkgraph.GetDistributionType(cargo) != DistributionType::Manual) {
 		/* Follow the same origin-specific weighted shares used for transfers. A local consumption share identifies the destination. */
 		StationID via = next;
@@ -7173,7 +7188,7 @@ static uint UpdateStationWaiting(Station *st, CargoType cargo, uint amount, Sour
 	/* The new group asks for its first ticket now, so it is priced before the next
 	 * service calls instead of when one arrives. Append() may merge and delete
 	 * packet, so only the destination saved beforehand may be read here. */
-	if (passenger_destination != StationID::Invalid()) RequestOnwardPassengerSale(*st);
+	if (passenger_destination != StationID::Invalid() && cargo == GetCargoTypeByLabel(CT_PASSENGERS)) RequestOnwardPassengerSale(*st);
 	LinkGraph *lg = nullptr;
 	if (ge.link_graph == LinkGraphID::Invalid()) {
 		if (LinkGraph::CanAllocateItem()) {
@@ -7445,7 +7460,11 @@ static bool CanMoveGoodsToStation(const Station *st, CargoType cargo)
 	return true;
 }
 
-uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const StationList &all_stations, Owner exclusivity)
+/**
+ * Share newly generated cargo between the stations around its source.
+ * @param target Where the cargo wants to go, or nullptr if it did not choose. Only stations with a way there get any.
+ */
+static uint ShareGoodsBetweenStations(CargoType cargo, uint amount, Source source, const StationList &all_stations, Owner exclusivity, const CargoTripTarget *target = nullptr)
 {
 	/* Return if nothing to do. Also the rounding below fails for 0. */
 	if (all_stations.empty()) return 0;
@@ -7458,6 +7477,7 @@ uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const Stati
 	for (Station *st : all_stations) {
 		if (exclusivity != INVALID_OWNER && exclusivity != st->owner) continue;
 		if (!CanMoveGoodsToStation(st, cargo)) continue;
+		if (target != nullptr && !CanStartCargoTrip(*st, cargo, *target)) continue;
 
 		/* Avoid allocating a vector if there is only one station to significantly
 		 * improve performance in this common case. */
@@ -7478,7 +7498,7 @@ uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const Stati
 	if (used_stations.empty()) {
 		/* only one station around */
 		amount *= first_station->goods[cargo].rating + 1;
-		return UpdateStationWaiting(first_station, cargo, amount, source);
+		return UpdateStationWaiting(first_station, cargo, amount, source, target);
 	}
 
 	TypedIndexContainer<std::array<uint32_t, OWNER_END.base()>, Owner> company_best = {};  // best rating for each company, including OWNER_NONE
@@ -7527,9 +7547,40 @@ uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const Stati
 
 	uint moved = 0;
 	for (auto &p : used_stations) {
-		moved += UpdateStationWaiting(p.first, cargo, p.second, source);
+		moved += UpdateStationWaiting(p.first, cargo, p.second, source, target);
 	}
 
+	return moved;
+}
+
+uint MoveGoodsToStation(CargoType cargo, uint amount, Source source, const StationList &all_stations, Owner exclusivity)
+{
+	if (!_settings_game.linkgraph.UsesTownDestinations(cargo)) return ShareGoodsBetweenStations(cargo, amount, source, all_stations, exclusivity);
+
+	Town *origin = GetCargoTripOrigin(source, all_stations.empty() ? nullptr : *all_stations.begin());
+	if (origin == nullptr) return ShareGoodsBetweenStations(cargo, amount, source, all_stations, exclusivity);
+
+	/* A large amount is several groups, each with its own destination. */
+	static constexpr uint TRIP_GROUP_SIZE = 10;
+	static constexpr uint TRIP_MAX_GROUPS = 4;
+	/* One group in this many leaves the map, where a city beyond the edge can be reached. */
+	static constexpr uint EXTERNAL_TRIP_CHANCE = 8;
+	uint moved = 0;
+	for (uint groups = Clamp(amount / TRIP_GROUP_SIZE, 1U, TRIP_MAX_GROUPS); groups > 0 && amount > 0; --groups) {
+		const uint group = CeilDiv(amount, groups);
+		amount -= group;
+
+		const CargoTripTarget external{TownID::Invalid(), true};
+		if (std::ranges::any_of(all_stations, [&](const Station *st) { return CanStartCargoTrip(*st, cargo, external); }) && RandomRange(EXTERNAL_TRIP_CHANCE) == 0) {
+			moved += ShareGoodsBetweenStations(cargo, group, source, all_stations, exclusivity, &external);
+			continue;
+		}
+
+		const CargoTripTarget target{PickTownDestination(origin)};
+		const uint transported = ShareGoodsBetweenStations(cargo, group, source, all_stations, exclusivity, &target);
+		CountTownDestinationCargo(origin, target.town, cargo, group, transported);
+		moved += transported;
+	}
 	return moved;
 }
 

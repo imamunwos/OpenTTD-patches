@@ -1542,6 +1542,8 @@ struct StationViewWindow : public Window {
 		this->passenger_group_default = this->current_mode == MODE_WAITING && pax != INVALID_CARGO && settings.AssignPassengerDestinations() && settings.GetDistributionType(pax) != DistributionType::Manual;
 		int index = this->passenger_group_default ? _settings_client.gui.station_gui_ticket_group_order : _settings_client.gui.station_gui_group_order;
 		if (this->current_mode == MODE_PLANNED && group_names[index] == STR_PASSENGER_SERVICE_GROUP) index = 0;
+		/* Without tickets, the service rows would only repeat the total. Show where everyone goes instead. */
+		if (this->passenger_group_default && !settings.passenger_ticketing && settings.UsesTownDestinations(pax) && group_names[index] == STR_PASSENGER_SERVICE_GROUP) index = 5; // Destination-Via-Source
 		this->SelectGroupBy(index);
 	}
 	int ratings_list_y = 0;                      ///< Y coordinate of first line in station ratings panel.
@@ -2275,8 +2277,7 @@ struct StationViewWindow : public Window {
 				}
 				continue;
 			}
-			const bool fixed_waiting = this->current_mode == MODE_WAITING && cargo == GetCargoTypeByLabel(CT_PASSENGERS) &&
-					_settings_game.linkgraph.AssignPassengerDestinations() && _settings_game.linkgraph.GetDistributionType(cargo) != DistributionType::Manual;
+			const bool fixed_waiting = this->current_mode == MODE_WAITING && KeepsCargoDestination(cargo);
 			if (!fixed_waiting && this->cached_destinations.Retrieve(cargo) == nullptr) {
 				this->RecalcDestinations(cargo);
 			}

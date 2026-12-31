@@ -254,6 +254,12 @@ enum class WindowClass : uint16_t {
 
 
 	/**
+	 * Destination towns of a town's passengers and mail; %Window numbers:
+	 *   - #TownID = #TownDestinationsWidgets
+	 */
+	TownDestinations,
+
+	/**
 	 * Town authority; %Window numbers:
 	 *   - #TownID = #TownAuthorityWidgets
 	 */

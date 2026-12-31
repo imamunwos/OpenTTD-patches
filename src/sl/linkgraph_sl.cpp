@@ -134,6 +134,45 @@ struct LinkGraphNodeStructHandler final : public TypedSaveLoadStructHandler<Link
 	}
 };
 
+/** One pair of stations with cargo travelling between them. */
+struct LinkGraphTrip {
+	NodeID from;
+	NodeID to;
+	uint32_t amount;
+};
+
+struct LinkGraphTripStructHandler final : public TypedSaveLoadStructHandler<LinkGraphTripStructHandler, LinkGraph> {
+	NamedSaveLoadTable GetDescription() const override
+	{
+		static const NamedSaveLoad _trip_desc[] = {
+			NSL("from",   SLE_VAR(LinkGraphTrip, from,   SLE_UINT16)),
+			NSL("to",     SLE_VAR(LinkGraphTrip, to,     SLE_UINT16)),
+			NSL("amount", SLE_VAR(LinkGraphTrip, amount, SLE_UINT32)),
+		};
+		return _trip_desc;
+	}
+
+	void Save(LinkGraph *lg) const override
+	{
+		SlSetStructListLength(lg->trips.size());
+		for (const auto &[key, amount] : lg->trips) {
+			LinkGraphTrip trip{key.first, key.second, amount};
+			SlObjectSaveFiltered(&trip, this->GetLoadDescription());
+		}
+	}
+
+	void Load(LinkGraph *lg) const override
+	{
+		size_t count = SlGetStructListLength(UINT32_MAX);
+		while (count-- > 0) {
+			LinkGraphTrip trip{};
+			SlObjectLoadFiltered(&trip, this->GetLoadDescription());
+			if (trip.from >= lg->Size() || trip.to >= lg->Size()) SlErrorCorrupt("Link graph trip between unknown nodes");
+			lg->trips[std::make_pair(trip.from, trip.to)] = trip.amount;
+		}
+	}
+};
+
 /**
  * Get a SaveLoad array for a link graph.
  * @return SaveLoad array for link graph.
@@ -147,6 +186,7 @@ NamedSaveLoadTable GetLinkGraphDesc()
 		NSL("",                          SLEG_VAR(_num_nodes,                  SLE_UINT16)),
 		NSL("cargo",                      SLE_VAR(LinkGraph, cargo,            SLE_UINT8)),
 		NSLT_STRUCTLIST<LinkGraphNodeStructHandler>("nodes"),
+		NSLT_STRUCTLIST<LinkGraphTripStructHandler>("trips", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS)),
 	};
 	return link_graph_desc;
 }
