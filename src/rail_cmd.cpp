@@ -5990,6 +5990,27 @@ bool DrawBuriedRailDepot(const TileInfo *ti, const BuriedTrack &track, const Rai
 	return layout.ground.sprite != SPR_FLAT_GRASS_TILE;
 }
 
+/**
+ * Draw the ballast below track in the underground view, whose dark ground would hide the sleepers.
+ * @param ti Tile, as seen in the view.
+ * @param track Track piece, as seen in the view.
+ */
+static void DrawBuriedBallast(const TileInfo &ti, Track track)
+{
+	static constexpr int S = UNDERGROUND_SHAPE_SIZE, M = S / 2;
+	static constexpr int W = 12; // Half the width along the edges for straight pieces.
+	static constexpr int D = 14; // The same for diagonal pieces, which meet the edges at an angle.
+	static constexpr TrackIndexArray<std::array<Point, 4>> bands{{{
+		{{{0, M - W}, {S, M - W}, {S, M + W}, {0, M + W}}}, // X
+		{{{M - W, 0}, {M + W, 0}, {M + W, S}, {M - W, S}}}, // Y
+		{{{M - D, 0}, {M + D, 0}, {0, M + D}, {0, M - D}}}, // Upper
+		{{{S, M - D}, {S, M + D}, {M + D, S}, {M - D, S}}}, // Lower
+		{{{M - D, 0}, {M + D, 0}, {S, M - D}, {S, M + D}}}, // Left
+		{{{0, M - D}, {0, M + D}, {M - D, S}, {M + D, S}}}, // Right
+	}}};
+	DrawUndergroundGroundShape(ti, bands[track], PC_UNDERGROUND_BALLAST);
+}
+
 void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 {
 	if (pieces == TRACK_BIT_NONE) return;
@@ -6023,6 +6044,8 @@ void DrawBuriedTrack(TileInfo *ti, const BuriedTrack &track, TrackBits pieces)
 		DrawTrackBitsOverlay(ti, ToView(pieces), rti, RailGroundType::Barren, false, Corner::Invalid, Corner::Invalid, true);
 		return;
 	}
+	/* Track from a NewGRF brings its own ballast. */
+	for (Track track_piece : SetTrackBitIterator(pieces)) DrawBuriedBallast(*ti, ToView(track_piece));
 	const TrackBits reserved = _settings_client.gui.show_track_reservation ? _underground_reservations.GetReservedTracks(track.tile, track.level) & pieces : TRACK_BIT_NONE;
 	if (track.uphill != DiagDirection::Invalid) {
 		DrawGroundSprite(base.single_sloped + _track_sloped_sprites[ti->tileh] - 20, reserved != TRACK_BIT_NONE ? PALETTE_CRASH : PAL_NONE);

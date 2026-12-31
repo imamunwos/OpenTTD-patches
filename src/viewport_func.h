@@ -23,7 +23,9 @@ struct ViewportDrawerDynamic;
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-bool UseUndergroundGrid();
+/** Size of a tile in the units of the corners given to #DrawUndergroundGroundShape. */
+static constexpr int UNDERGROUND_SHAPE_SIZE = 64;
+void DrawUndergroundGroundShape(const TileInfo &ti, const std::array<Point, 4> &corners, PixelColour fill, uint8_t ruled = 0);
 void SetSelectionRed(bool);
 void SetSelectionPalette(PaletteID);
 

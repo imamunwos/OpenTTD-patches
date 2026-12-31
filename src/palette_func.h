@@ -124,4 +124,9 @@ static constexpr PixelColour PC_FIELDS             {0x25};           ///< Light 
 static constexpr PixelColour PC_TREES              {0x57};           ///< Green palette colour for trees.
 static constexpr PixelColour PC_WATER              {0xC9};           ///< Dark blue palette colour for water.
 
+static constexpr PixelColour PC_UNDERGROUND_GROUND     {GREY_SCALE(1)}; ///< Ground in the underground view.
+static constexpr PixelColour PC_UNDERGROUND_LINE       {0x1C};          ///< Ruled lines in the underground view.
+static constexpr PixelColour PC_UNDERGROUND_FAINT_LINE {0x18};          ///< Ruled lines in the underground view when zoomed out.
+static constexpr PixelColour PC_UNDERGROUND_BALLAST    {0x22};          ///< Ballast below track in the underground view.
+
 #endif /* PALETTE_FUNC_H */
