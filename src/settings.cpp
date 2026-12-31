@@ -39,9 +39,12 @@
 #include "gamelog.h"
 #include "settings_cmd.h"
 #include "settings_func.h"
+#include "settings_preset.h"
 #include "station_base.h"
 #include "settings_table.h"
 #include "ini_type.h"
+#include "ai/ai.hpp"
+#include "ai/ai_info.hpp"
 #include "ai/ai_config.hpp"
 #include "game/game_config.hpp"
 #include "newgrf_badge_config.h"
@@ -55,6 +58,7 @@
 #include "transparency.h"
 #include "window_func.h"
 #include "core/backup_type.hpp"
+#include "core/container_func.hpp"
 #include "core/string_consumer.hpp"
 
 #include "sl/saveload.h"
@@ -1770,6 +1774,365 @@ void DeleteGRFPresetFromConfig(std::string_view config_name)
 	ini.SaveToDisk(_config_file);
 }
 
+/** Scanner for the settings preset files. */
+class SettingsPresetScanner : FileScanner {
+	std::vector<SettingsPresetInfo> presets; ///< The presets found so far.
+	StringList basenames; ///< File names relative to the preset directory, parallel to #presets.
+
+	bool AddFile(const std::string &filename, size_t basepath_length, const std::string &) override
+	{
+		ConfigIniFile ini(filename);
+		const IniGroup *group = ini.GetGroup("preset");
+		if (group == nullptr) return false;
+
+		auto get = [&](std::string_view key) -> std::string {
+			const IniItem *item = group->GetItem(key);
+			return item != nullptr ? item->value.value_or("") : "";
+		};
+
+		std::string basename = filename.substr(basepath_length);
+
+		SettingsPresetInfo info;
+		info.filename = filename;
+		info.name = StrMakeValid(get("name"));
+		if (info.name.empty()) info.name = StrMakeValid(basename);
+		info.description = StrMakeValid(get("description"));
+		info.readonly = get("readonly") == "true";
+		for (const IniGroup &g : ini.groups) {
+			if (g.name == "newgrf") {
+				info.parts.Set(SettingsPresetPart::NewGRF);
+			} else if (g.name == "ai_players") {
+				info.parts.Set(SettingsPresetPart::Ai);
+			} else if (g.name != "preset" && g.name != "ai_content" && g.name != "newgrf_content" && g.name != "version" && !g.items.empty()) {
+				info.parts.Set(SettingsPresetPart::Settings);
+			}
+		}
+
+		/* The same directory can be reached via several search paths. The user's own file wins from a shipped one. */
+		auto it = std::ranges::find(this->basenames, basename);
+		if (it != std::end(this->basenames)) {
+			SettingsPresetInfo &other = this->presets[it - std::begin(this->basenames)];
+			if (other.readonly && !info.readonly) other = std::move(info);
+			return false;
+		}
+
+		this->basenames.push_back(std::move(basename));
+		this->presets.push_back(std::move(info));
+		return true;
+	}
+
+public:
+	std::vector<SettingsPresetInfo> DoScan()
+	{
+		this->Scan(".cfg", Subdirectory::Preset, false, false);
+		std::ranges::sort(this->presets, [](const SettingsPresetInfo &a, const SettingsPresetInfo &b) {
+			/* Shipped presets first, these are ordered by their file name. */
+			if (a.readonly != b.readonly) return a.readonly;
+			if (a.readonly) return a.filename < b.filename;
+			return StrNaturalCompare(a.name, b.name) < 0;
+		});
+		return std::move(this->presets);
+	}
+};
+
+/**
+ * Get the presets that are available, both shipped and made by the user.
+ * @return The presets in the order to show them.
+ */
+std::vector<SettingsPresetInfo> GetSettingsPresetList()
+{
+	return SettingsPresetScanner{}.DoScan();
+}
+
+/**
+ * Get the part of a preset a setting belongs to.
+ * @param sd The setting.
+ * @return The part, or \c std::nullopt when the setting must not be in a preset.
+ */
+static std::optional<SettingsPresetPart> GetSettingsPresetPart(const SettingDesc &sd)
+{
+	if (!SlIsObjectCurrentlyValid(sd.save.version_from, sd.save.version_to, sd.save.ext_feature_test)) return std::nullopt;
+	if (sd.startup || sd.flags.Any({SettingFlag::NotInConfig, SettingFlag::NoNewgame})) return std::nullopt;
+
+	/* Presets can come from someone else: leave alone what concerns the network, this computer, or the playback of music. */
+	std::string_view name = sd.name;
+	if (name.starts_with("network.") || name.starts_with("music.")) return std::nullopt;
+	if (name == "gui.refresh_rate") return std::nullopt;
+
+	if (name == "difficulty.max_no_competitors" || name == "difficulty.competitors_interval") return SettingsPresetPart::Ai;
+	if (name.starts_with("ai.") || name.starts_with("script.")) return SettingsPresetPart::Ai;
+	return SettingsPresetPart::Settings;
+}
+
+/**
+ * Call a function for all settings that can be in a preset.
+ * @param proc Function that gets the setting, its group and item name in the ini file and the object it is in.
+ */
+template <typename F>
+static void IterateSettingsPresetSettings(F proc)
+{
+	auto handle_table = [&](const SettingTable &table, std::string_view default_group, void *object) {
+		for (const auto &sd : table) {
+			auto part = GetSettingsPresetPart(*sd);
+			if (!part.has_value()) continue;
+
+			std::string_view name = GetSettingConfigName(*sd);
+			std::string_view group = default_group;
+			if (auto pos = name.find('.'); pos != std::string_view::npos) {
+				group = name.substr(0, pos);
+				name.remove_prefix(pos + 1);
+			}
+			proc(*sd, *part, group, name, object);
+		}
+	};
+
+	for (const auto &table : _generic_setting_tables) handle_table(table, "patches", &_settings_newgame);
+	handle_table(_company_settings, "company", &_settings_client.company);
+}
+
+/**
+ * Find an AI by its content ID.
+ * @param unique_id The ID as used by the content server.
+ * @return The name of the AI, or an empty string when we do not have it.
+ */
+static std::string FindAINameByContentID(uint32_t unique_id)
+{
+	if (unique_id == 0) return {};
+	for (const auto &item : *AI::GetInfoList()) {
+		const std::string &short_name = item.second->GetShortName();
+		uint32_t id = 0;
+		for (size_t i = 0; i < 4 && i < short_name.size(); i++) id |= static_cast<uint8_t>(short_name[i]) << (8 * i);
+		if (id == unique_id) return item.second->GetName();
+	}
+	return {};
+}
+
+/**
+ * Get the content of an AI in a preset.
+ * @param ini The preset.
+ * @param name The name of the AI in the preset.
+ * @return The content.
+ */
+static SettingsPresetContent GetSettingsPresetAI(const ConfigIniFile &ini, const std::string &name)
+{
+	SettingsPresetContent content;
+	content.type = ContentType::Ai;
+	content.name = StrMakeValid(name);
+
+	if (const IniGroup *group = ini.GetGroup("ai_content"); group != nullptr) {
+		std::array<uint8_t, 4> id;
+		const IniItem *item = group->GetItem(name);
+		if (item != nullptr && item->value.has_value() && ConvertHexToBytes(*item->value, id)) {
+			content.unique_id = id[0] | id[1] << 8 | id[2] << 16 | static_cast<uint32_t>(id[3]) << 24;
+		}
+	}
+
+	content.present = AI::FindInfo(name, -1, false) != nullptr || !FindAINameByContentID(content.unique_id).empty();
+	content.usable = content.present;
+	return content;
+}
+
+/**
+ * Get the content of a NewGRF in a preset.
+ * @param ini The preset.
+ * @param key The name of the item in the NewGRF group.
+ * @return The content.
+ */
+static SettingsPresetContent GetSettingsPresetNewGRF(const ConfigIniFile &ini, std::string_view key)
+{
+	SettingsPresetContent content;
+	content.type = ContentType::NewGRF;
+
+	GrfID grfid;
+	auto pos = key.find('|');
+	if (pos != std::string_view::npos && ConvertHexToBytes(key.substr(0, pos), grfid)) {
+		key.remove_prefix(pos + 1);
+		content.unique_id = std::byteswap(FlattenNewGRFLabel(grfid));
+
+		MD5Hash md5sum;
+		pos = key.find('|');
+		if (pos != std::string_view::npos && ConvertHexToBytes(key.substr(0, pos), md5sum)) {
+			key.remove_prefix(pos + 1);
+			content.md5sum = md5sum;
+		}
+
+		const GRFConfig *newest = FindGRFConfig(grfid, FindGRFConfigMode::NewestValid);
+		content.usable = newest != nullptr;
+		content.present = content.md5sum.has_value() ? FindGRFConfig(grfid, FindGRFConfigMode::Exact, &md5sum) != nullptr : content.usable;
+		if (content.present) content.usable = true;
+
+		if (newest != nullptr) {
+			content.name = StrMakeValid(newest->GetName());
+		} else if (const IniGroup *group = ini.GetGroup("newgrf_content"); group != nullptr) {
+			const IniItem *item = group->GetItem(fmt::format("{}", grfid));
+			if (item != nullptr) content.name = StrMakeValid(item->value.value_or(""));
+		}
+	} else {
+		content.present = FioCheckFileExists(std::string{key}, Subdirectory::NewGrf);
+		content.usable = content.present;
+	}
+
+	if (content.name.empty()) content.name = StrMakeValid(key);
+	return content;
+}
+
+/**
+ * Get the content that is used by a preset.
+ * @param filename Full path of the preset.
+ * @param parts The parts of the preset to look at.
+ * @return The content, without duplicates.
+ */
+std::vector<SettingsPresetContent> GetSettingsPresetContent(const std::string &filename, SettingsPresetParts parts)
+{
+	std::vector<SettingsPresetContent> list;
+	auto add = [&](SettingsPresetContent &&content) {
+		if (std::ranges::any_of(list, [&](const auto &c) { return c.type == content.type && c.unique_id == content.unique_id && c.name == content.name; })) return;
+		list.push_back(std::move(content));
+	};
+
+	ConfigIniFile ini(filename);
+	if (const IniGroup *group = ini.GetGroup("ai_players"); group != nullptr && parts.Test(SettingsPresetPart::Ai)) {
+		for (const IniItem &item : group->items) {
+			if (item.name != "none") add(GetSettingsPresetAI(ini, item.name));
+		}
+	}
+	if (const IniGroup *group = ini.GetGroup("newgrf"); group != nullptr && parts.Test(SettingsPresetPart::NewGRF)) {
+		for (const IniItem &item : group->items) add(GetSettingsPresetNewGRF(ini, item.name));
+	}
+	return list;
+}
+
+/**
+ * Get the file to save a preset of the user in.
+ * @param name The name of the preset.
+ * @return Full path of the file.
+ */
+std::string GetSettingsPresetFilename(std::string_view name)
+{
+	std::string basename{name};
+	SanitizeFilename(basename);
+	return _personal_dir + "preset" PATHSEP + basename + ".cfg";
+}
+
+/**
+ * Save the current configuration for new games as preset.
+ * @param filename Full path of the file to (over)write.
+ * @param name Name of the preset.
+ * @param description Description of the preset.
+ * @return True iff the file was written.
+ */
+bool SaveSettingsPreset(const std::string &filename, std::string_view name, std::string_view description)
+{
+	ConfigIniFile ini(filename);
+	ini.groups.clear();
+
+	IniGroup &preset = ini.GetOrCreateGroup("preset");
+	preset.GetOrCreateItem("name").SetValue(name);
+	preset.GetOrCreateItem("description").SetValue(description);
+
+	IterateSettingsPresetSettings([&](const SettingDesc &sd, SettingsPresetPart, std::string_view group, std::string_view key, void *object) {
+		format_buffer buf;
+		sd.FormatValue(buf, object);
+		ini.GetOrCreateGroup(group).GetOrCreateItem(key).SetValue(buf);
+	});
+
+	AISaveConfig(ini, "ai_players");
+	IniGroup &ai_content = ini.GetOrCreateGroup("ai_content");
+	for (CompanyID c = CompanyID::Begin(); c < MAX_COMPANIES; ++c) {
+		const AIConfig *config = AIConfig::GetConfig(c, AIConfig::ScriptSettingSource::ForceNewGame);
+		if (config->GetInfo() == nullptr) continue;
+		format_buffer id;
+		for (char ch : config->GetInfo()->GetShortName().substr(0, 4)) id.format("{:02x}", static_cast<uint8_t>(ch));
+		ai_content.GetOrCreateItem(config->GetName()).SetValue(id);
+	}
+
+	GRFSaveConfig(ini, "newgrf", _grfconfig_newgame);
+	IniGroup &newgrf_content = ini.GetOrCreateGroup("newgrf_content");
+	for (const auto &c : _grfconfig_newgame) {
+		newgrf_content.GetOrCreateItem(fmt::format("{}", c->ident.grfid)).SetValue(StrMakeValid(c->GetName()));
+	}
+
+	return ini.SaveToDisk(filename);
+}
+
+/**
+ * Apply a preset to the configuration for new games.
+ * Content that is not available is left out.
+ * @param filename Full path of the preset.
+ * @param parts The parts of the preset to apply.
+ * @return Names of the content that was left out.
+ * @pre _game_mode == GameMode::Menu
+ */
+StringList ApplySettingsPreset(const std::string &filename, SettingsPresetParts parts)
+{
+	assert(_game_mode == GameMode::Menu);
+
+	StringList left_out;
+	ConfigIniFile ini(filename);
+
+	{
+		/* Do not write the configuration file for each and every setting. */
+		AutoRestoreBackup save_backup(_save_config, false);
+
+		IterateSettingsPresetSettings([&](const SettingDesc &sd, SettingsPresetPart part, std::string_view group_name, std::string_view key, void *object) {
+			if (!parts.Test(part)) return;
+			const IniGroup *group = ini.GetGroup(group_name);
+			if (group == nullptr) return;
+			const IniItem *item = group->GetItem(key);
+			if (item == nullptr || !item->value.has_value()) return;
+
+			if (sd.IsIntSetting()) {
+				const IntSettingDesc *isd = sd.AsIntSetting();
+				isd->ChangeValue(object, isd->ParseValue(*item->value), STCF_NONE);
+			} else if (sd.IsStringSetting()) {
+				sd.AsStringSetting()->ChangeValue(object, std::string{*item->value}, STCF_NONE);
+			} else {
+				sd.ParseValue(item, object);
+			}
+		});
+		ValidateSettings();
+	}
+
+	if (IniGroup *group = ini.GetGroup("ai_players"); group != nullptr && parts.Test(SettingsPresetPart::Ai)) {
+		for (auto it = group->items.begin(); it != group->items.end(); /* nothing */) {
+			if (it->name != "none" && AI::FindInfo(it->name, -1, false) == nullptr) {
+				/* The name of an AI may differ from what the author of the preset assumed; the content ID is decisive. */
+				SettingsPresetContent content = GetSettingsPresetAI(ini, it->name);
+				std::string name = FindAINameByContentID(content.unique_id);
+				if (name.empty()) {
+					include(left_out, content.name);
+					it = group->items.erase(it);
+					continue;
+				}
+				it->name = std::move(name);
+			}
+			++it;
+		}
+		AILoadConfig(ini, "ai_players");
+	}
+
+	if (IniGroup *group = ini.GetGroup("newgrf"); group != nullptr && parts.Test(SettingsPresetPart::NewGRF)) {
+		for (auto it = group->items.begin(); it != group->items.end(); /* nothing */) {
+			SettingsPresetContent content = GetSettingsPresetNewGRF(ini, it->name);
+			if (content.usable) {
+				++it;
+			} else {
+				include(left_out, content.name);
+				it = group->items.erase(it);
+			}
+		}
+		_grfconfig_newgame = GRFLoadConfig(ini, "newgrf", false);
+		for (auto &c : _grfconfig_newgame) {
+			if (c->param.empty()) c->SetParameterDefaults();
+		}
+	}
+
+	if (_save_config) SaveToConfig(STCF_GENERIC);
+
+	ScheduleErrorMessage(_settings_error_list);
+	return left_out;
+}
+
 /**
  * Handle changing a value. This performs validation of the input value and
  * calls the appropriate callbacks, and saves it when the value is changed.
@@ -1928,6 +2291,8 @@ CommandCost CmdChangeSetting(DoCommandFlags flags, const std::string &name, int3
 		const auto previous = passenger_modes();
 		sd->AsIntSetting()->ChangeValue(&settings, value, ConfigSaveFlagsUsingGameSettingsFor(sd));
 		const auto current = passenger_modes();
+		InvalidateWindowClassesData(WindowClass::TownView);
+		InvalidateWindowClassesData(WindowClass::TownDestinations);
 		if (_game_mode == GameMode::Normal && previous != current) {
 			for (Station *st : Station::Iterate()) {
 				st->passenger_routes.clear();

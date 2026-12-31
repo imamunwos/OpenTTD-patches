@@ -529,6 +529,8 @@ add_files(
     settings_gui.cpp
     settings_gui.h
     settings_internal.h
+    settings_preset.h
+    settings_preset_gui.cpp
     settings_table.cpp
     settings_table.h
     settings_type.h
@@ -663,6 +665,8 @@ add_files(
     toolbar_gui.h
     town.h
     town_cmd.cpp
+    town_destination.cpp
+    town_destination.h
     town_gui.cpp
     town_kdtree.h
     town_map.h

@@ -34,6 +34,7 @@ add_test_files(
     test_view_rotation.cpp
     test_window_desc.cpp
     tilearea.cpp
+    town_destination.cpp
     train_decouple.cpp
     underground_conversion.cpp
     underground_reservations.cpp

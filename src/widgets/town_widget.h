@@ -47,6 +47,16 @@ enum TownViewWidgets : WidgetID {
 	WID_TV_EXPAND_ROADS, ///< Expand roads of this town (scenario editor only).
 	WID_TV_DELETE,         ///< Delete this town (scenario editor only).
 	WID_TV_GRAPH,
+	WID_TV_DESTINATIONS,   ///< Show the destinations of passengers and mail.
+};
+
+/** Widgets of the #TownDestinationsWindow class. */
+enum TownDestinationsWidgets : WidgetID {
+	WID_TDE_CAPTION,   ///< Caption of window.
+	WID_TDE_HEADER,    ///< Column titles.
+	WID_TDE_LIST,      ///< List of destination towns.
+	WID_TDE_SCROLLBAR, ///< Scrollbar for the list.
+	WID_TDE_SUMMARY,   ///< Total demand without a service.
 };
 
 /** Widgets of the #FoundTownWindow class. */

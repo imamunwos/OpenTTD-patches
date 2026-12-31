@@ -300,6 +300,57 @@ struct TownAcceptedStructHandler final : public TypedSaveLoadStructHandler<TownA
 	}
 };
 
+struct TownDestinationStructHandler final : public TypedSaveLoadStructHandler<TownDestinationStructHandler, Town> {
+	NamedSaveLoadTable GetDescription() const override
+	{
+		static const NamedSaveLoad _destination_desc[] = {
+			NSL("town",   SLE_VAR(TownDestination, town,   SLE_UINT16)),
+			NSL("weight", SLE_VAR(TownDestination, weight, SLE_UINT32)),
+			NSL("flags",  SLE_VAR(TownDestination, flags,  SLE_UINT8)),
+		};
+		return _destination_desc;
+	}
+
+	void Save(Town *t) const override
+	{
+		SlSetStructListLength(t->destinations.size());
+		for (TownDestination &entry : t->destinations) SlObjectSaveFiltered(&entry, this->GetLoadDescription());
+	}
+
+	void Load(Town *t) const override
+	{
+		t->destinations.resize(SlGetStructListLength(UINT16_MAX));
+		for (TownDestination &entry : t->destinations) SlObjectLoadFiltered(&entry, this->GetLoadDescription());
+	}
+};
+
+struct TownDestinationStatStructHandler final : public TypedSaveLoadStructHandler<TownDestinationStatStructHandler, Town> {
+	NamedSaveLoadTable GetDescription() const override
+	{
+		static const NamedSaveLoad _destination_stat_desc[] = {
+			NSL("town",                SLE_VAR(TownDestinationStat, town,                SLE_UINT16)),
+			NSL("cargo",               SLE_VAR(TownDestinationStat, cargo,               SLE_UINT8)),
+			NSL("current_production",  SLE_VAR(TownDestinationStat, current.production,  SLE_UINT32)),
+			NSL("current_transported", SLE_VAR(TownDestinationStat, current.transported, SLE_UINT32)),
+			NSL("last_production",     SLE_VAR(TownDestinationStat, last.production,     SLE_UINT32)),
+			NSL("last_transported",    SLE_VAR(TownDestinationStat, last.transported,    SLE_UINT32)),
+		};
+		return _destination_stat_desc;
+	}
+
+	void Save(Town *t) const override
+	{
+		SlSetStructListLength(t->destination_stats.size());
+		for (TownDestinationStat &stat : t->destination_stats) SlObjectSaveFiltered(&stat, this->GetLoadDescription());
+	}
+
+	void Load(Town *t) const override
+	{
+		t->destination_stats.resize(SlGetStructListLength(UINT16_MAX));
+		for (TownDestinationStat &stat : t->destination_stats) SlObjectLoadFiltered(&stat, this->GetLoadDescription());
+	}
+};
+
 struct TownReceivedStructHandler final : public TypedSaveLoadStructHandler<TownReceivedStructHandler, Town> {
 	NamedSaveLoadTable GetDescription() const override
 	{
@@ -460,6 +511,8 @@ static const NamedSaveLoad _town_desc[] = {
 	NSLT_STRUCTLIST<TownSuppliedStructHandler>("supplied", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_SUPPLY_HISTORY, 1)),
 	NSLT_STRUCTLIST<TownAcceptedStructHandler>("accepted"),
 	NSLT_STRUCTLIST<TownReceivedStructHandler>("received"),
+	NSLT_STRUCTLIST<TownDestinationStructHandler>("destinations", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS)),
+	NSLT_STRUCTLIST<TownDestinationStatStructHandler>("destination_stats", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS)),
 	NSLT_STRUCT<TownSettingsOverrideStructHandler>("setting_overrides"),
 };
 
