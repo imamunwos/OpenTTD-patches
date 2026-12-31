@@ -749,6 +749,8 @@ add_files(
     waypoint_func.h
     waypoint_gui.cpp
     widget.cpp
+    widget_style.cpp
+    widget_style.h
     widget_type.h
     window.cpp
     window_func.h

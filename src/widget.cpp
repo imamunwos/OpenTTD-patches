@@ -12,6 +12,7 @@
 #include "company_func.h"
 #include "settings_gui.h"
 #include "strings_id_type.h"
+#include "widget_style.h"
 #include "window_gui.h"
 #include "viewport_func.h"
 #include "zoom_func.h"
@@ -315,6 +316,11 @@ void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, Fra
 	} else {
 		assert(colour < Colours::End);
 
+		if (UseFlatWidgets()) {
+			DrawFlatFrameRect({left, top, right, bottom}, colour, flags);
+			return;
+		}
+
 		const PixelColour dark         = GetColourGradient(colour, Shade::Dark);
 		const PixelColour medium_dark  = GetColourGradient(colour, Shade::Light);
 		const PixelColour medium_light = GetColourGradient(colour, Shade::Lighter);
@@ -373,7 +379,12 @@ void DrawSpriteIgnorePadding(SpriteID img, PaletteID pal, const Rect &r, Alignme
 static inline void DrawImageButtons(const Rect &r, WidgetType type, Colours colour, bool clicked, SpriteID img, Alignment align)
 {
 	dbg_assert(img != 0);
-	DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
+	if (UseFlatWidgets() && (type == WWT_SHADEBOX || type == WWT_STICKYBOX || type == WWT_DEFSIZEBOX || type == WWT_DEBUGBOX)) {
+		/* Part of the title bar. */
+		GfxFillRect(r, GetColourGradient(colour, clicked ? Shade::Lighter : Shade::Normal));
+	} else {
+		DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
+	}
 
 	if ((type & WWT_MASK) == WWT_IMGBTN_2 && clicked) img++; // Show different image when clicked for #WWT_IMGBTN_2.
 	DrawSpriteIgnorePadding(img, PAL_NONE, r, align);
@@ -471,7 +482,7 @@ static inline void DrawInset(const Rect &r, Colours colour, TextColour text_colo
  */
 static inline void DrawMatrix(const Rect &r, Colours colour, bool clicked, uint32_t num_columns, uint32_t num_rows, uint resize_x, uint resize_y)
 {
-	DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
+	DrawFrameRect(r, colour, clicked ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
 
 	int column_width; // Width of a single column in the matrix.
 	if (num_columns == 0) {
@@ -489,7 +500,7 @@ static inline void DrawMatrix(const Rect &r, Colours colour, bool clicked, uint3
 		row_height = r.Height() / num_rows;
 	}
 
-	PixelColour col = GetColourGradient(colour, Shade::Lighter);
+	PixelColour col = GetColourGradient(colour, UseFlatWidgets() ? Shade::Light : Shade::Lighter);
 
 	int x = r.left;
 	for (int ctr = num_columns; ctr > 1; ctr--) {
@@ -540,6 +551,11 @@ static inline void DrawVerticalScrollbar(const Rect &r, Colours colour, bool up_
 
 	/* draw "shaded" background */
 	Rect bg = r.Shrink(0, height);
+	if (UseFlatWidgets()) {
+		auto [top, bottom] = HandleScrollbarHittest(scrollbar, r.top, r.bottom, false);
+		DrawFlatScrollbar(bg, {r.left, top, r.right, bottom}, colour, bar_dragged);
+		return;
+	}
 	GfxFillRect(bg, c2);
 	GfxFillRect(bg, c1, FillRectMode::Checker);
 
@@ -580,6 +596,11 @@ static inline void DrawHorizontalScrollbar(const Rect &r, Colours colour, bool l
 
 	/* draw "shaded" background */
 	Rect bg = r.Shrink(width, 0);
+	if (UseFlatWidgets()) {
+		auto [left, right] = HandleScrollbarHittest(scrollbar, r.left, r.right, true);
+		DrawFlatScrollbar(bg, {left, r.top, right, r.bottom}, colour, bar_dragged);
+		return;
+	}
 	GfxFillRect(bg, c2);
 	GfxFillRect(bg, c1, FillRectMode::Checker);
 
@@ -615,8 +636,8 @@ static inline void DrawFrame(const Rect &r, Colours colour, TextColour text_colo
 
 	if (!str.empty()) x2 = DrawString(r.left + WidgetDimensions::scaled.frametext.left, r.right - WidgetDimensions::scaled.frametext.right, r.top, str, text_colour, align, false, fs);
 
-	PixelColour c1 = GetColourGradient(colour, Shade::Dark);
-	PixelColour c2 = GetColourGradient(colour, Shade::Lightest);
+	PixelColour c1 = GetColourGradient(colour, UseFlatWidgets() ? Shade::Normal : Shade::Dark);
+	PixelColour c2 = GetColourGradient(colour, UseFlatWidgets() ? Shade::Light : Shade::Lightest);
 
 	/* If the frame has text, adjust the top bar to fit half-way through */
 	Rect inner = r.Shrink(ScaleGUITrad(1));
@@ -725,13 +746,18 @@ static inline void DrawResizeBox(const Rect &r, Colours colour, bool at_left, bo
  */
 static inline void DrawCloseBox(const Rect &r, Colours colour)
 {
-	if (colour != Colours::White) DrawFrameRect(r, colour, {});
+	const bool flat = UseFlatWidgets() && colour != Colours::White;
+	if (flat) {
+		GfxFillRect(r, GetColourGradient(colour, Shade::Normal));
+	} else if (colour != Colours::White) {
+		DrawFrameRect(r, colour, {});
+	}
 	Point offset;
 	Dimension d = GetSpriteSize(SPR_CLOSEBOX, &offset);
 	d.width  -= offset.x;
 	d.height -= offset.y;
 	int s = ScaleSpriteTrad(1); // Offset to account for shadow of SPR_CLOSEBOX.
-	DrawSprite(SPR_CLOSEBOX, to_underlying(colour != Colours::White ? TextColour::Black : TextColour::Silver) | (1U << PALETTE_TEXT_RECOLOUR), CentreBounds(r.left, r.right, d.width - s) - offset.x, CentreBounds(r.top, r.bottom, d.height - s) - offset.y);
+	DrawSprite(SPR_CLOSEBOX, to_underlying(flat ? TextColour::White : colour != Colours::White ? TextColour::Black : TextColour::Silver) | (1U << PALETTE_TEXT_RECOLOUR), CentreBounds(r.left, r.right, d.width - s) - offset.x, CentreBounds(r.top, r.bottom, d.height - s) - offset.y);
 }
 
 /**
@@ -748,12 +774,16 @@ void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_col
 {
 	bool company_owned = owner < MAX_COMPANIES;
 
-	DrawFrameRect(r, colour, FrameFlag::BorderOnly);
 	Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
-	DrawFrameRect(ir, colour, company_owned ? FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened, FrameFlag::BorderOnly} : FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened});
+	if (UseFlatWidgets()) {
+		GfxFillRect(r, GetColourGradient(company_owned ? _company_colours[owner] : colour, Shade::Normal));
+	} else {
+		DrawFrameRect(r, colour, FrameFlag::BorderOnly);
+		DrawFrameRect(ir, colour, company_owned ? FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened, FrameFlag::BorderOnly} : FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened});
 
-	if (company_owned) {
-		GfxFillRect(ir.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(_company_colours[owner], Shade::Normal));
+		if (company_owned) {
+			GfxFillRect(ir.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(_company_colours[owner], Shade::Normal));
+		}
 	}
 
 	if (str.empty()) return;
@@ -795,6 +825,15 @@ static inline void DrawButtonDropdown(const Rect &r, Colours colour, bool clicke
 void Window::DrawWidgets() const
 {
 	this->nested_root->Draw(this);
+
+	if (UseFlatWidgets() && this->window_class != WindowClass::MainWindow) {
+		const NWidgetCore *background = nullptr;
+		for (const WidgetType type : {WWT_CAPTION, WWT_PANEL, WWT_IMGBTN}) {
+			background = dynamic_cast<const NWidgetCore *>(this->nested_root->GetWidgetOfType(type));
+			if (background != nullptr) break;
+		}
+		if (background != nullptr) DrawFlatWindowEdge(this->width, this->height, background->colour);
+	}
 
 	if (this->flags.Test(WindowFlag::WhiteBorder)) {
 		DrawFrameRect(0, 0, this->width - 1, this->height - 1, Colours::White, FrameFlag::BorderOnly);
@@ -2327,7 +2366,7 @@ void NWidgetBackground::Draw(const Window *w)
 
 	switch (this->type) {
 		case WWT_PANEL:
-			DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlag::Lowered : FrameFlags{});
+			DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
 			break;
 
 		case WWT_FRAME:
@@ -2342,11 +2381,13 @@ void NWidgetBackground::Draw(const Window *w)
 			NOT_REACHED();
 	}
 
+	const Colours previous_panel = SetFlatPanelColour(this->colour);
 	if (this->index >= 0) w->DrawWidget(r, this->index);
 	if (this->child != nullptr) this->child->Draw(w);
+	SetFlatPanelColour(previous_panel);
 
 	if (this->IsDisabled()) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		DrawDisabledOverlay(r, this->colour, FrameFlag::Panel);
 	}
 
 	DrawOutline(w, this);
@@ -2630,7 +2671,7 @@ void NWidgetScrollbar::Draw(const Window *w)
 	}
 
 	if (this->IsDisabled()) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		DrawDisabledOverlay(r, this->colour);
 	}
 
 	DrawOutline(w, this);
@@ -3127,7 +3168,7 @@ void NWidgetLeaf::Draw(const Window *w)
 
 	if (this->IsDisabled() && this->type != WWT_BOOLBTN) {
 		/* WWT_BOOLBTN is excluded as it draws its own disabled state. */
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		DrawDisabledOverlay(r, this->colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 	}
 
 	DrawOutline(w, this);
