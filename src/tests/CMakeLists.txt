@@ -11,6 +11,7 @@ add_test_files(
     flatset_type.cpp
     format_target.cpp
     history_func.cpp
+    industry_partner.cpp
     landscape_partial_pixel_z.cpp
     linkgraph_incremental_mcf.cpp
     math_func.cpp

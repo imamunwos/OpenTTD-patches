@@ -34,6 +34,8 @@ enum class DistributionType : uint8_t {
 
 	FixedDestination = 22,   ///< Passenger selector: choose a final station and retain it through transfers.
 	TownDestination = 23,    ///< Passengers and mail choose a town when they are generated, whether or not it is served.
+	PartnersPreferred = 24,  ///< Industries send cargo to chosen partners where there is a way, and to others where there is none.
+	PartnersOnly = 25,       ///< Industries send cargo to chosen partners only.
 	PerCargoDefault = 128,   ///< Per cargo: Use default value
 };
 

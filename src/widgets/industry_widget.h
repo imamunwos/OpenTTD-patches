@@ -30,6 +30,16 @@ enum IndustryViewWidgets : WidgetID {
 	WID_IV_GOTO,     ///< Goto button.
 	WID_IV_DISPLAY,  ///< Display chain button.
 	WID_IV_GRAPH,    ///< Production history button.
+	WID_IV_PARTNERS, ///< Partners button.
+};
+
+/** Widgets of the #IndustryPartnersWindow class. */
+enum IndustryPartnersWidgets : WidgetID {
+	WID_IPA_CAPTION,   ///< Caption of the window.
+	WID_IPA_HEADER,    ///< Column titles.
+	WID_IPA_LIST,      ///< List of partners.
+	WID_IPA_SCROLLBAR, ///< Scrollbar of the list.
+	WID_IPA_SUMMARY,   ///< Cargo without a way to its partner.
 };
 
 /** Widgets of the #IndustryDirectoryWindow class. */

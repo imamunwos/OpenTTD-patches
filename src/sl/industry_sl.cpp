@@ -235,6 +235,59 @@ struct IndustryProducedStructHandler final : public TypedSaveLoadStructHandler<I
 	}
 };
 
+struct IndustryPartnerStructHandler final : public TypedSaveLoadStructHandler<IndustryPartnerStructHandler, Industry> {
+	NamedSaveLoadTable GetDescription() const override
+	{
+		static const NamedSaveLoad _industry_partner_desc[] = {
+			NSL("cargo",    SLE_VAR(IndustryPartner, cargo,    SLE_UINT8)),
+			NSL("industry", SLE_VAR(IndustryPartner, industry, SLE_UINT16)),
+			NSL("town",     SLE_VAR(IndustryPartner, town,     SLE_UINT16)),
+			NSL("weight",   SLE_VAR(IndustryPartner, weight,   SLE_UINT32)),
+		};
+		return _industry_partner_desc;
+	}
+
+	void Save(Industry *i) const override
+	{
+		SlSetStructListLength(i->partners.size());
+		for (IndustryPartner &partner : i->partners) SlObjectSaveFiltered(&partner, this->GetLoadDescription());
+	}
+
+	void Load(Industry *i) const override
+	{
+		i->partners.resize(SlGetStructListLength(UINT16_MAX));
+		for (IndustryPartner &partner : i->partners) SlObjectLoadFiltered(&partner, this->GetLoadDescription());
+	}
+};
+
+struct IndustryPartnerStatStructHandler final : public TypedSaveLoadStructHandler<IndustryPartnerStatStructHandler, Industry> {
+	NamedSaveLoadTable GetDescription() const override
+	{
+		static const NamedSaveLoad _industry_partner_stat_desc[] = {
+			NSL("cargo",               SLE_VAR(IndustryPartnerStat, cargo,               SLE_UINT8)),
+			NSL("industry",            SLE_VAR(IndustryPartnerStat, industry,            SLE_UINT16)),
+			NSL("town",                SLE_VAR(IndustryPartnerStat, town,                SLE_UINT16)),
+			NSL("current_production",  SLE_VAR(IndustryPartnerStat, current.production,  SLE_UINT32)),
+			NSL("current_transported", SLE_VAR(IndustryPartnerStat, current.transported, SLE_UINT32)),
+			NSL("last_production",     SLE_VAR(IndustryPartnerStat, last.production,     SLE_UINT32)),
+			NSL("last_transported",    SLE_VAR(IndustryPartnerStat, last.transported,    SLE_UINT32)),
+		};
+		return _industry_partner_stat_desc;
+	}
+
+	void Save(Industry *i) const override
+	{
+		SlSetStructListLength(i->partner_stats.size());
+		for (IndustryPartnerStat &stat : i->partner_stats) SlObjectSaveFiltered(&stat, this->GetLoadDescription());
+	}
+
+	void Load(Industry *i) const override
+	{
+		i->partner_stats.resize(SlGetStructListLength(UINT16_MAX));
+		for (IndustryPartnerStat &stat : i->partner_stats) SlObjectLoadFiltered(&stat, this->GetLoadDescription());
+	}
+};
+
 static std::vector<NamedSaveLoad> MakeIndustryDesc()
 {
 	std::vector<NamedSaveLoad> output;
@@ -319,6 +372,9 @@ static std::vector<NamedSaveLoad> MakeIndustryDesc()
 
 		NSLT("valid_history",                SLE_CONDVAR_X(Industry, valid_history,              SLE_UINT64,                       SL_MIN_VERSION,                  SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_INDUSTRY_CARGO_REORGANISE, 3))),
 		NSLT("accumulated_wait_count",             SLE_VAR(Industry, accumulated_wait_count,     SLE_UINT8)),
+
+		NSLT_STRUCTLIST<IndustryPartnerStructHandler>("partners", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS, 2)),
+		NSLT_STRUCTLIST<IndustryPartnerStatStructHandler>("partner_stats", SL_MIN_VERSION, SL_MAX_VERSION, SlXvFeatureTest(XSLFTO_AND, XSLFI_TOWN_DESTINATIONS, 2)),
 
 		NSL("", SLE_CONDNULL(32, SLV_2, SLV_144)), // old reserved space
 	});

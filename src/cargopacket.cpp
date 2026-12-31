@@ -150,7 +150,7 @@ void CargoPacket::SetPassengerTicket(PassengerTicket replacement)
 bool KeepsCargoDestination(CargoType cargo)
 {
 	const auto &settings = _settings_game.linkgraph;
-	if (settings.UsesTownDestinations(cargo)) return true;
+	if (settings.ChoosesTrips(cargo)) return true;
 	return settings.AssignPassengerDestinations() && cargo == GetCargoTypeByLabel(CT_PASSENGERS) && settings.GetDistributionType(cargo) != DistributionType::Manual;
 }
 
@@ -359,6 +359,7 @@ CargoPacket::CargoPacket(CargoPacketID index, uint16_t count, Money feeder_share
 	this->passenger_alight = original.passenger_alight;
 	this->passenger_destination = original.passenger_destination;
 	this->destination_town = original.destination_town;
+	this->destination_industry = original.destination_industry;
 	this->external_source_city = original.external_source_city;
 	this->external_distance = original.external_distance;
 	dbg_assert(count != 0);
@@ -1090,7 +1091,7 @@ void VehicleCargoList::AgeCargo()
 
 static StationID FindPassengerConnection(const CargoPacket &packet, StationID current, CargoType cargo)
 {
-	if (_settings_game.linkgraph.UsesTownDestinations(cargo)) {
+	if (_settings_game.linkgraph.ChoosesTrips(cargo)) {
 		if (!Station::IsValidID(packet.passenger_destination)) return StationID::Invalid();
 		return FindCargoTripHop(current, packet.GetFirstStation(), packet.passenger_destination, cargo);
 	}
@@ -1551,10 +1552,23 @@ static WaitingTrip ReviewWaitingTrip(CargoPacket &packet, const Station &station
 			return WaitingTrip::Move;
 		}
 	}
-	if (packet.HasThroughFare() || !Town::IsValidID(packet.destination_town)) return WaitingTrip::Keep;
+	const bool partners = _settings_game.linkgraph.UsesIndustryPartners(cargo);
+	const CargoTripTarget target = GetCargoTripTarget(packet);
+	if (packet.HasThroughFare() || (!target.IsPlace() && !partners)) return WaitingTrip::Keep;
 
-	const CargoTripStation trip = PickCargoTripStation(station, origin, cargo, {packet.destination_town});
-	if (!trip.IsValid()) return WaitingTrip::Leave;
+	CargoTripStation trip;
+	if (target.IsPlace()) trip = PickCargoTripStation(station, origin, cargo, target);
+	if (!trip.IsValid()) {
+		if (!partners || _settings_game.linkgraph.GetDistributionType(cargo) == DistributionType::PartnersOnly) return WaitingTrip::Leave;
+		/* Partners are only preferred, so go wherever the cargo is accepted. */
+		packet.passenger_destination = StationID::Invalid();
+		packet.destination_town = TownID::Invalid();
+		packet.destination_industry = IndustryID::Invalid();
+		const StationID next = station.goods[cargo].GetVia(origin);
+		if (next == via) return WaitingTrip::Keep;
+		via = next;
+		return WaitingTrip::Move;
+	}
 	packet.SetPassengerTicket({});
 	packet.passenger_destination = trip.station;
 	if (trip.next_hop == via) return WaitingTrip::Keep;
@@ -1567,13 +1581,14 @@ static WaitingTrip ReviewWaitingTrip(CargoPacket &packet, const Station &station
 void StationCargoList::RetryPassengerDestinations(const Station &station, CargoType cargo, uint64_t round)
 {
 	if (this->AvailableCount() == 0) return;
-	if (station.goods[cargo].ConstFlows().empty() && !_settings_game.linkgraph.UsesTownDestinations(cargo)) return;
+	if (station.goods[cargo].ConstFlows().empty() && !_settings_game.linkgraph.ChoosesTrips(cargo)) return;
 	constexpr size_t batch = 32;
 	const size_t total = this->packets.size();
 	if (total == 0) return;
 	size_t skip = (round % CeilDiv(total, batch)) * batch;
 	size_t left = batch;
-	const bool town_destinations = _settings_game.linkgraph.UsesTownDestinations(cargo);
+	const bool chooses_trips = _settings_game.linkgraph.ChoosesTrips(cargo);
+	const bool partners = _settings_game.linkgraph.UsesIndustryPartners(cargo);
 	std::vector<std::pair<StationID, CargoPacket *>> moved;
 	for (auto it = this->packets.begin(); it != this->packets.end() && left != 0;) {
 		auto &[via, list] = *it;
@@ -1587,7 +1602,7 @@ void StationCargoList::RetryPassengerDestinations(const Station &station, CargoT
 		for (size_t i = 0; i < take; ++i) {
 			CargoPacket *packet = list[index];
 			StationID next = via;
-			if (town_destinations && (packet->passenger_destination != StationID::Invalid() || packet->destination_town != TownID::Invalid())) {
+			if (chooses_trips && (packet->passenger_destination != StationID::Invalid() || GetCargoTripTarget(*packet).IsPlace())) {
 				if (ReviewWaitingTrip(*packet, station, cargo, next) == WaitingTrip::Leave) {
 					this->RemoveFromCache(packet, packet->count);
 					list.erase(list.begin() + index);
@@ -1595,7 +1610,7 @@ void StationCargoList::RetryPassengerDestinations(const Station &station, CargoT
 					delete packet;
 					continue;
 				}
-			} else {
+			} else if (!partners) {
 				next = RetryWaitingPassenger(*packet, station, cargo, via, round);
 			}
 			if (next == via) {

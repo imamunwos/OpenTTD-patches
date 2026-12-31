@@ -2293,6 +2293,8 @@ CommandCost CmdChangeSetting(DoCommandFlags flags, const std::string &name, int3
 		const auto current = passenger_modes();
 		InvalidateWindowClassesData(WindowClass::TownView);
 		InvalidateWindowClassesData(WindowClass::TownDestinations);
+		InvalidateWindowClassesData(WindowClass::IndustryView);
+		InvalidateWindowClassesData(WindowClass::IndustryPartners);
 		if (_game_mode == GameMode::Normal && previous != current) {
 			for (Station *st : Station::Iterate()) {
 				st->passenger_routes.clear();

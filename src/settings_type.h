@@ -1040,6 +1040,22 @@ struct LinkGraphSettings {
 
 	bool AnyTownDestinations() const { return this->distribution_pax == DistributionType::TownDestination || this->distribution_mail == DistributionType::TownDestination; }
 
+	/** Does an industry send cargo of this type to chosen partners? */
+	bool UsesIndustryPartners(CargoType cargo) const
+	{
+		const DistributionType type = this->GetDistributionType(cargo);
+		return type == DistributionType::PartnersPreferred || type == DistributionType::PartnersOnly;
+	}
+
+	bool AnyIndustryPartners() const
+	{
+		auto is_partners = [](DistributionType type) { return type == DistributionType::PartnersPreferred || type == DistributionType::PartnersOnly; };
+		return is_partners(this->distribution_default) || is_partners(this->distribution_armoured) || std::ranges::any_of(this->distribution_per_cargo, is_partners);
+	}
+
+	/** Does cargo of this type choose where to go when it is generated, whether or not there is a way? */
+	bool ChoosesTrips(CargoType cargo) const { return this->UsesTownDestinations(cargo) || this->UsesIndustryPartners(cargo); }
+
 	bool AssignPassengerDestinations() const
 	{
 		return this->distribution_pax == DistributionType::FixedDestination || this->distribution_pax == DistributionType::TownDestination || this->passenger_ticketing;
