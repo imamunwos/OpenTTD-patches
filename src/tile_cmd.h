@@ -33,9 +33,12 @@ enum class VehicleEnterTileState : uint8_t {
 /** Bitset of \c VehicleEnterTileState elements. */
 using VehicleEnterTileStates = EnumBitSet<VehicleEnterTileState, uint8_t>;
 
-/** Tile information, used while rendering the tile */
+/**
+ * Tile information, used while rendering the tile.
+ * The coordinates and the slope are those of the rotated view, see view_rotation.h.
+ */
 struct TileInfo : Coord3D<int> {
-	Slope tileh;    ///< Slope of the tile
+	Slope tileh;    ///< Slope of the tile in the view
 	TileIndex tile; ///< Tile index
 };
 

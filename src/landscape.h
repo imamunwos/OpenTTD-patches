@@ -14,6 +14,7 @@
 #include "direction_type.h"
 #include "slope_type.h"
 #include "tile_type.h"
+#include "view_rotation.h"
 #include "zoom_type.h"
 #include <vector>
 
@@ -105,19 +106,33 @@ inline std::pair<Slope, int> GetFoundationPixelSlope(TileIndex tile)
 }
 
 /**
- * Map 3D world or tile coordinate to equivalent 2D coordinate as used in the viewports and smallmap.
- * @param x X world or tile coordinate (runs in SW direction in the 2D view).
- * @param y Y world or tile coordinate (runs in SE direction in the 2D view).
- * @param z Z world or tile coordinate (runs in N direction in the 2D view).
+ * Map 3D view coordinate (see view_rotation.h) to equivalent 2D coordinate as used in the viewports.
+ * @param x X view coordinate (runs in SW direction in the 2D view).
+ * @param y Y view coordinate (runs in SE direction in the 2D view).
+ * @param z Z coordinate (runs in N direction in the 2D view).
  * @return Equivalent coordinate in the 2D view.
- * @see RemapCoords2
+ * @see RemapCoords
  */
-inline Point RemapCoords(int x, int y, int z)
+inline Point RemapViewCoords(int x, int y, int z)
 {
 	Point pt;
 	pt.x = (y - x) * 2 * ZOOM_BASE;
 	pt.y = (y + x - z) * ZOOM_BASE;
 	return pt;
+}
+
+/**
+ * Map 3D world coordinate to equivalent 2D coordinate as used in the viewports.
+ * @param x X world coordinate (runs in SW direction in the unrotated 2D view).
+ * @param y Y world coordinate (runs in SE direction in the unrotated 2D view).
+ * @param z Z world coordinate (runs in N direction in the 2D view).
+ * @return Equivalent coordinate in the 2D view.
+ * @see RemapCoords2
+ */
+inline Point RemapCoords(int x, int y, int z)
+{
+	const Point pt = WorldToViewPoint(x, y);
+	return RemapViewCoords(pt.x, pt.y, z);
 }
 
 /**
@@ -134,18 +149,44 @@ inline Point RemapCoords2(int x, int y)
 }
 
 /**
- * Map 2D viewport or smallmap coordinate to 3D world or tile coordinate.
+ * Map 2D viewport coordinate to 3D view coordinate.
  * Function assumes <tt>z == 0</tt>. For other values of \p z, add \p z to \a y before the call.
  * @param x X coordinate of the 2D coordinate.
  * @param y Y coordinate of the 2D coordinate.
- * @return X and Y components of equivalent world or tile coordinate.
+ * @return X and Y components of equivalent view coordinate.
+ * @note Inverse of #RemapViewCoords function. Smaller values may get rounded.
+ */
+inline Point InverseRemapViewCoords(int x, int y)
+{
+	Point pt = {(y * 2 - x) >> (2 + ZOOM_BASE_SHIFT), (y * 2 + x) >> (2 + ZOOM_BASE_SHIFT)};
+	return pt;
+}
+
+/**
+ * Map 2D viewport coordinate to 3D world coordinate.
+ * Function assumes <tt>z == 0</tt>. For other values of \p z, add \p z to \a y before the call.
+ * @param x X coordinate of the 2D coordinate.
+ * @param y Y coordinate of the 2D coordinate.
+ * @return X and Y components of equivalent world coordinate.
  * @note Inverse of #RemapCoords function. Smaller values may get rounded.
  * @see InverseRemapCoords2
  */
 inline Point InverseRemapCoords(int x, int y)
 {
-	Point pt = {(y * 2 - x) >> (2 + ZOOM_BASE_SHIFT), (y * 2 + x) >> (2 + ZOOM_BASE_SHIFT)};
-	return pt;
+	const Point pt = InverseRemapViewCoords(x, y);
+	return ViewToWorldPixel(pt.x, pt.y);
+}
+
+/**
+ * Get the viewport coordinates of the corner of a tile which is at the top in the rotated view, on the ground.
+ * @param tile The tile.
+ * @return Viewport coordinates.
+ */
+inline Point RemapTileCoords(TileIndex tile)
+{
+	const Point view = GetTileViewOrigin(tile);
+	const Point world = ViewToWorldPixel(view.x, view.y);
+	return RemapViewCoords(view.x, view.y, GetSlopePixelZ(world.x, world.y, false));
 }
 
 Point InverseRemapCoords2(int x, int y, bool clamp_to_map = false, bool *clamped = nullptr);

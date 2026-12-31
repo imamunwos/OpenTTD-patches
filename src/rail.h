@@ -592,4 +592,16 @@ enum SignalOffsets {
 	SIGNAL_TO_NORTH,
 };
 
+namespace ViewRotation {
+	inline constexpr SignalOffsets Rotate(SignalOffsets image, uint8_t turns)
+	{
+		constexpr SignalOffsets next[] = {
+			SIGNAL_TO_NORTHWEST, SIGNAL_TO_SOUTHEAST, SIGNAL_TO_SOUTHWEST, SIGNAL_TO_NORTHEAST,
+			SIGNAL_TO_SOUTH, SIGNAL_TO_NORTH, SIGNAL_TO_WEST, SIGNAL_TO_EAST,
+		};
+		for (uint8_t i = turns & 3; i > 0; i--) image = next[image];
+		return image;
+	}
+}
+
 #endif /* RAIL_H */

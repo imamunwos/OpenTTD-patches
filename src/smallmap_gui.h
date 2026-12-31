@@ -185,6 +185,8 @@ protected:
 
 	Point TileToPixel(int tx, int ty) const;
 	Point PixelToTile(int px, int py) const;
+	Point ViewToPixel(int tx, int ty) const;
+	Point PixelToView(int px, int py) const;
 	void SetZoomLevel(ZoomLevelChange change, const Point *zoom_pt);
 	void SetOverlayCargoMask();
 	void SetupWidgetData();

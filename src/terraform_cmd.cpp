@@ -8,6 +8,7 @@
 /** @file terraform_cmd.cpp Commands related to terraforming. */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "blueprint.h"
 #include "command_func.h"
 #include "tunnel_map.h"
@@ -270,6 +271,10 @@ CommandCost CmdTerraformLand(DoCommandFlags flags, TileIndex tile, Slope slope, 
 						return err;
 					}
 				}
+				if (CommandCost ret = CheckElevatedRailTerraform(t, z_min, z_max); ret.Failed()) {
+					ret.SetTile(t);
+					return ret;
+				}
 				/* Check if tunnel would take damage */
 				if (direction == -1 && IsTunnelInWay(t, z_min, ITIWF_IGNORE_CHUNNEL)) {
 					CommandCost err(STR_ERROR_EXCAVATION_WOULD_DAMAGE);
@@ -464,11 +469,15 @@ CommandCost CmdLevelUnderground(DoCommandFlags flags, TileIndex end, TileIndex s
 			for (const RoadVehicle *rv : VehiclesOnTile<VehicleType::Road>(tile)) {
 				if (rv->buried_level >= road_low && rv->buried_level <= road_high) return CommandCost(STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
 			}
+			/* A ramp with its own slope does not rest on the shared floor, so the floor cannot carry it along. */
+			if (old_road->second.uphill != DiagDirection::Invalid && (road_low != old_ground.second || old_road->second.uphill != GetInclinedSlopeDirection(old_ground.first))) {
+				return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+			}
 			BuriedRoad to = old_road->second;
 			to.level = static_cast<int16_t>(low);
 			to.uphill = GetInclinedSlopeDirection(slope);
 			if (slope != SLOPE_FLAT && (to.uphill == DiagDirection::Invalid ||
-					(to.bits && to.bits != DiagDirToRoadBits(to.uphill).base()))) return CommandCost(STR_UNDERGROUND_GRADE_ERROR);
+					!AxisToRoadBits(DiagDirToAxis(to.uphill)).All(static_cast<RoadBits>(to.bits)))) return CommandCost(STR_UNDERGROUND_GRADE_ERROR);
 			road_moves.emplace_back(old_road->first, to);
 			if (old == _buried_tracks.end()) continue;
 		}
@@ -492,6 +501,10 @@ CommandCost CmdLevelUnderground(DoCommandFlags flags, TileIndex end, TileIndex s
 					return CommandCost(STR_ERROR_TRAIN_IN_THE_WAY);
 				}
 			}
+		}
+		/* A ramp with its own slope does not rest on the shared floor, so the floor cannot carry it along. */
+		if (from.bits != 0 && from.uphill != DiagDirection::Invalid && (rail_low != old_ground.second || from.uphill != GetInclinedSlopeDirection(old_ground.first))) {
+			return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 		}
 		BuriedTrack to = from;
 		to.level = low;

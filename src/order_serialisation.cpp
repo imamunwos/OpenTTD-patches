@@ -784,6 +784,18 @@ enum class JSONToVehicleMode {
 
 template <JSONToVehicleMode Tmode> struct JSONToVehicleModeTraits;
 
+/**
+ * Get the text of an order import error in the current language.
+ * @param str The error message.
+ * @param args The names of the fields or the values which the error is about.
+ * @return The error text.
+ */
+template <typename... Targs>
+static std::string GetImportError(StringID str, const Targs &... args)
+{
+	return GetString(str, std::string{args}...);
+}
+
 template <> struct JSONToVehicleModeTraits<JSONToVehicleMode::Global> {
 	using LoggingIDType = std::monostate;
 };
@@ -839,7 +851,7 @@ private:
 		if (default_used) return true;
 
 		if (!success) {
-			this->LogError(fmt::format("Value for '{}' is invalid", field), error_type);
+			this->LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, field), error_type);
 		}
 
 		return success;
@@ -896,7 +908,7 @@ public:
 					const char *result = nullptr;
 					to_json(result, temp);
 					if (result == nullptr) {
-						this->LogError(fmt::format("Value of '{}' is invalid", label), fail_type);
+						this->LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, label), fail_type);
 						return std::nullopt;
 					}
 				}
@@ -904,7 +916,7 @@ public:
 				return std::move(temp);
 			}
 		} catch (...) {
-			this->LogError(fmt::format("Data type of '{}' is invalid", label), fail_type);
+			this->LogError(GetImportError(STR_ORDER_IMPORT_ERROR_TYPE, label), fail_type);
 			return std::nullopt;
 		}
 	}
@@ -916,7 +928,7 @@ public:
 		if (iter != this->json.end()) {
 			return this->TryGetFromValue<T>(key, *iter, fail_type);
 		} else if (fail_type == JOIET_CRITICAL) {
-			this->LogError(fmt::format("Required '{}' is missing", key), fail_type);
+			this->LogError(GetImportError(STR_ORDER_IMPORT_ERROR_MISSING, key), fail_type);
 		}
 		return std::nullopt;
 	}
@@ -1031,7 +1043,7 @@ static void ImportJsonOrder(JSONToVehicleCommandParser<JSONToVehicleMode::Order>
 				destination = DepotID::Invalid();
 				if (auto it = json.find(OFName::DEPOT_ID); it != json.end()) {
 					if (!it->is_string() || !(*it == "nearest")) {
-						json_importer.LogError(fmt::format("Value of '{}' is invalid", OFName::DEPOT_ID) , JOIET_MAJOR);
+						json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, OFName::DEPOT_ID), JOIET_MAJOR);
 					}
 				}
 			}
@@ -1187,14 +1199,14 @@ static void ImportJsonOrder(JSONToVehicleCommandParser<JSONToVehicleMode::Order>
 			auto cond_dispatch_tag = json_importer.TryGetField<uint>(OFName::CONDITION_CHECK_TAG, JOIET_MAJOR);
 			auto cond_dispatch_route = json_importer.TryGetField<uint16_t>(OFName::CONDITION_CHECK_ROUTE, JOIET_MAJOR);
 			if ((cond_dispatch_slot.has_value() + cond_dispatch_tag.has_value() + cond_dispatch_route.has_value()) != 1) {
-				json_importer.LogError(fmt::format("Either '{}', '{}' or '{}' must be defined", OFName::CONDITION_CHECK_SLOT, OFName::CONDITION_CHECK_TAG, OFName::CONDITION_CHECK_ROUTE), JOIET_MAJOR);
+				json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_ONE_OF, OFName::CONDITION_CHECK_SLOT, OFName::CONDITION_CHECK_TAG, OFName::CONDITION_CHECK_ROUTE), JOIET_MAJOR);
 			} else if (cond_dispatch_slot.has_value()) {
 				if (cond_dispatch_slot.value() == "last") {
 					SetBit(val, ODFLCB_LAST_SLOT);
 				} else if (cond_dispatch_slot.value() == "first") {
 					/* No bit needs to be set. */
 				} else {
-					json_importer.LogError(fmt::format("Invalid value in '{}'", OFName::CONDITION_CHECK_SLOT), JOIET_MAJOR);
+					json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, OFName::CONDITION_CHECK_SLOT), JOIET_MAJOR);
 				}
 			} else if (cond_dispatch_tag.has_value()) {
 				SB(val, ODCB_MODE_START, ODCB_MODE_COUNT, OCDM_TAG);
@@ -1230,13 +1242,13 @@ static void ImportJsonOrder(JSONToVehicleCommandParser<JSONToVehicleMode::Order>
 			for (const auto &[key, val] : it->items()) {
 				auto cargo_res = IntFromChars<std::underlying_type_t<CargoType>>((std::string_view)key);
 				if (!cargo_res.has_value() || *cargo_res >= to_underlying(NUM_CARGO)) {
-					json_importer.LogError(fmt::format("in '{}','{}' is not a valid cargo_id", OFName::LOAD_BY_CARGO_TYPE, key), JOIET_MAJOR);
+					json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_CARGO, OFName::LOAD_BY_CARGO_TYPE, key), JOIET_MAJOR);
 					continue;
 				}
 				CargoType cargo_id{*cargo_res};
 
 				if (!val.is_object()) {
-					json_importer.LogError(fmt::format("loading options in '{}'[{}] are not valid", OFName::LOAD_BY_CARGO_TYPE, key), JOIET_MAJOR);
+					json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_LOADING, OFName::LOAD_BY_CARGO_TYPE, key), JOIET_MAJOR);
 					continue;
 				};
 
@@ -1249,7 +1261,7 @@ static void ImportJsonOrder(JSONToVehicleCommandParser<JSONToVehicleMode::Order>
 				}
 			}
 		} else {
-			json_importer.LogError(fmt::format("'{}' must be an object", OFName::LOAD_BY_CARGO_TYPE), JOIET_MAJOR);
+			json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_OBJECT, OFName::LOAD_BY_CARGO_TYPE), JOIET_MAJOR);
 		}
 	}
 
@@ -1259,14 +1271,14 @@ static void ImportJsonOrder(JSONToVehicleCommandParser<JSONToVehicleMode::Order>
 			if (*it == "auto") {
 				json_importer.cmd_buffer.op_serialiser.Refit(CARGO_AUTO_REFIT);
 			} else {
-				json_importer.LogError(fmt::format("Value of '{}' is invalid", OFName::REFIT_CARGO), JOIET_MAJOR);
+				json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, OFName::REFIT_CARGO), JOIET_MAJOR);
 			}
 		} else {
 			CargoType cargo_id;
 			if (json_importer.TryGetField(OFName::REFIT_CARGO, cargo_id, JOIET_MAJOR)) {
 				json_importer.cmd_buffer.op_serialiser.Refit(cargo_id);
 			} else {
-				json_importer.LogError(fmt::format("Value of '{}' is invalid", OFName::REFIT_CARGO), JOIET_MAJOR);
+				json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_VALUE, OFName::REFIT_CARGO), JOIET_MAJOR);
 			}
 		}
 	}
@@ -1322,8 +1334,7 @@ static void ImportJsonDispatchSchedule(JSONToVehicleCommandParser<JSONToVehicleM
 	StateTicks start_tick = day_start;
 	if (relative_start_time.has_value() && absolute_start_time.has_value()) {
 		json_importer.LogError(
-			fmt::format(
-				"'{}' and '{}' are incompatible",
+			GetImportError(STR_ORDER_IMPORT_ERROR_INCOMPATIBLE,
 				SFName::RELATIVE_START_TIME,
 				SFName::ABSOLUTE_START_TIME),
 			JOIET_MAJOR);
@@ -1354,7 +1365,7 @@ static void ImportJsonDispatchSchedule(JSONToVehicleCommandParser<JSONToVehicleM
 			int index = TagStringToIndex(names.key());
 
 			if (index == -1 || !names.value().is_string()) {
-				json_importer.LogError(fmt::format("'{}' is not a valid tag index.", names.key()), JOIET_MINOR);
+				json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_TAG, names.key()), JOIET_MINOR);
 			} else {
 				if (auto result = json_importer[SFName::RENAMED_TAGS].TryGetField<std::string_view>(names.key(), JOIET_MINOR)) {
 					json_importer.cmd_buffer.op_serialiser.RenameScheduleTag((uint16_t)index, *result);
@@ -1374,7 +1385,7 @@ static void ImportJsonDispatchSchedule(JSONToVehicleCommandParser<JSONToVehicleM
 					json_importer.cmd_buffer.PostDispatchCmd();
 				}
 			} else {
-				json_importer.LogError(fmt::format("'{}' is not a valid route ID.", names.key()), JOIET_MINOR);
+				json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_ROUTE, names.key()), JOIET_MINOR);
 			}
 		}
 	}
@@ -1410,7 +1421,7 @@ static void ImportJsonDispatchSchedule(JSONToVehicleCommandParser<JSONToVehicleM
 								if (tag_num.has_value() && IsValidSerialisedTagNumber(*tag_num)) tag = *tag_num - 1;
 							}
 							if (tag == -1) {
-								json_importer.LogError(fmt::format("'{}' is not a valid tag index", tag_json.dump()), JOIET_MAJOR);
+								json_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_TAG, tag_json.dump()), JOIET_MAJOR);
 							} else {
 								SetBit(flags, DispatchSlot::SDSF_FIRST_TAG + tag);
 							}
@@ -1430,7 +1441,7 @@ static void ImportJsonDispatchSchedule(JSONToVehicleCommandParser<JSONToVehicleM
 						uint32_t offset = (uint32_t)slot_data;
 						json_importer.cmd_buffer.op_serialiser.AddScheduleSlot(offset);
 					} catch (...) {
-						json_importer.LogError("Dispatch schedule slot key not in ticks", JOIET_MAJOR);
+						json_importer.LogError(GetString(STR_ORDER_IMPORT_ERROR_SLOT_KEY), JOIET_MAJOR);
 						continue;
 					}
 				}
@@ -1545,7 +1556,7 @@ OrderImportErrors ImportJsonOrderList(const Vehicle *veh, std::string_view json_
 		const auto &schedules = *it;
 
 		if (!schedules.is_array()) {
-			json_importer.LogGlobalError(fmt::format("'{}' must be an array", FName::Schedules::NAME), JOIET_CRITICAL);
+			json_importer.LogGlobalError(GetImportError(STR_ORDER_IMPORT_ERROR_ARRAY, FName::Schedules::NAME), JOIET_CRITICAL);
 		} else if (schedules.size() > 0) {
 			bool have_schedule = false;
 			for (const auto &value : orders_json) {
@@ -1636,7 +1647,7 @@ OrderImportErrors ImportJsonOrderList(const Vehicle *veh, std::string_view json_
 			if (jm_iter != jump_map.end()) {
 				local_importer.ModifyOrder(MOF_COND_DESTINATION, jm_iter->second, INVALID_CARGO, {}, order_id);
 			} else {
-				local_importer.LogError(fmt::format("Unknown jump label '{}'",jump_label), JOIET_MAJOR);
+				local_importer.LogError(GetImportError(STR_ORDER_IMPORT_ERROR_JUMP, jump_label), JOIET_MAJOR);
 			}
 		}
 

@@ -78,6 +78,13 @@ uint32_t RoadStopScopeResolver::GetRandomTriggers() const
 	return triggers.base();
 }
 
+/** Get the disallowed directions of a drive-through stop as a NewGRF should see them. */
+static DisallowedRoadDirections GetCallbackDisallowedRoadDirections(TileIndex tile)
+{
+	const DisallowedRoadDirections drd = GetDriveThroughStopDisallowedRoadDirections(tile);
+	return _view_callbacks ? ToViewDisallowedRoadDirections(drd, GetDriveThroughStopAxis(tile)) : drd;
+}
+
 uint32_t RoadStopScopeResolver::GetNearbyRoadStopsInfo(uint32_t parameter, RoadStopScopeResolver::NearbyRoadStopInfoMode mode) const
 {
 	if (this->tile == INVALID_TILE) return 0xFFFFFFFF;
@@ -88,7 +95,7 @@ uint32_t RoadStopScopeResolver::GetNearbyRoadStopsInfo(uint32_t parameter, RoadS
 	GrfID grfid = this->st->roadstop_speclist[GetCustomRoadStopSpecIndex(this->tile)].grfid;
 	bool same_orientation = GetStationGfx(this->tile) == GetStationGfx(nearby_tile);
 	bool same_station = GetStationIndex(nearby_tile) == this->st->index;
-	uint32_t res = GetStationGfx(nearby_tile) << 12 | !same_orientation << 11 | !!same_station << 10;
+	uint32_t res = (_view_callbacks ? RoadStopGfxToView(GetStationGfx(nearby_tile)) : GetStationGfx(nearby_tile)) << 12 | !same_orientation << 11 | !!same_station << 10;
 	StationType type = GetStationType(nearby_tile);
 	if (type == StationType::Truck) res |= (1 << 16);
 	if (type == StationType::RoadWaypoint) res |= (2 << 16);
@@ -101,7 +108,7 @@ uint32_t RoadStopScopeResolver::GetNearbyRoadStopsInfo(uint32_t parameter, RoadS
 		res |= 1 << (ssl.grfid != grfid ? 9 : 8);
 	}
 	if (IsDriveThroughStopTile(nearby_tile)) {
-		res |= (GetDriveThroughStopDisallowedRoadDirections(nearby_tile).base() << 21);
+		res |= (GetCallbackDisallowedRoadDirections(nearby_tile).base() << 21);
 	}
 
 	switch (mode) {
@@ -144,7 +151,7 @@ uint32_t RoadStopScopeResolver::GetVariable(uint16_t variable, uint32_t paramete
 			return 2;
 
 		/* Terrain type */
-		case 0x42: return this->tile == INVALID_TILE ? 0 : (GetTileSlope(this->tile) << 8 | GetTerrainType(this->tile, TileContext::Normal));
+		case 0x42: return this->tile == INVALID_TILE ? 0 : (ToCallbackView(GetTileSlope(this->tile)) << 8 | GetTerrainType(this->tile, TileContext::Normal));
 
 		/* Road type */
 		case 0x43: return get_road_type_variable(RoadTramType::Road);
@@ -177,8 +184,11 @@ uint32_t RoadStopScopeResolver::GetVariable(uint16_t variable, uint32_t paramete
 			uint32_t result = 0;
 			if (this->tile != INVALID_TILE) {
 				if (IsDriveThroughStopTile(this->tile)) {
-					result |= GetDriveThroughStopDisallowedRoadDirections(this->tile).base();
+					result |= GetCallbackDisallowedRoadDirections(this->tile).base();
 					RoadCachedOneWayState rcows = GetRoadCachedOneWayState(this->tile);
+					if (_view_callbacks && (rcows == RCOWS_NON_JUNCTION_A || rcows == RCOWS_NON_JUNCTION_B) && IsViewAxisReversed(GetDriveThroughStopAxis(this->tile))) {
+						rcows = rcows == RCOWS_NON_JUNCTION_A ? RCOWS_NON_JUNCTION_B : RCOWS_NON_JUNCTION_A;
+					}
 					if (rcows <= RCOWS_NO_ACCESS) result |= (rcows << 2);
 				}
 			} else {
@@ -258,9 +268,9 @@ uint32_t RoadStopScopeResolver::GetVariable(uint16_t variable, uint32_t paramete
 
 			if (!IsNormalRoadTile(nearby_tile)) return 0xFFFFFFFF;
 
-			RoadBits road = GetRoadBits(nearby_tile, RoadTramType::Road);
-			RoadBits tram = GetRoadBits(nearby_tile, RoadTramType::Tram);
-			Slope tileh = GetTileSlope(nearby_tile);
+			RoadBits road = ToCallbackView(GetRoadBits(nearby_tile, RoadTramType::Road));
+			RoadBits tram = ToCallbackView(GetRoadBits(nearby_tile, RoadTramType::Tram));
+			Slope tileh = ToCallbackView(GetTileSlope(nearby_tile));
 			extern uint GetRoadSpriteOffset(Slope slope, RoadBits bits);
 			uint road_offset = (road.None()) ? 0xFF : GetRoadSpriteOffset(tileh, road);
 			uint tram_offset = (tram.None()) ? 0xFF : GetRoadSpriteOffset(tileh, tram);
@@ -351,6 +361,9 @@ void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec,
 	assert(roadtype != INVALID_ROADTYPE);
 	assert(spec != nullptr);
 
+	/* Show the stop as it will be seen on the map. */
+	view = RoadStopGfxToView(view);
+
 	const RoadTypeInfo *rti = GetRoadTypeInfo(roadtype);
 	RoadStopResolverObject object(spec, nullptr, INVALID_TILE, roadtype, type, view);
 	const TileLayoutSpriteGroup *group = object.Resolve<TileLayoutSpriteGroup>();
@@ -408,6 +421,7 @@ void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec,
 
 const TileLayoutSpriteGroup *GetRoadStopLayout(TileInfo *ti, const RoadStopSpec *spec, BaseStation *st, StationType type, int view)
 {
+	ScopedViewCallbacks view_callbacks(true);
 	RoadStopResolverObject object(spec, st, ti->tile, INVALID_ROADTYPE, type, view);
 	return object.Resolve<TileLayoutSpriteGroup>();
 }

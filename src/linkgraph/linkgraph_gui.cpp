@@ -88,7 +88,7 @@ void LinkGraphOverlay::MarkStationViewportLinksDirty(const Station *st)
 {
 	if (this->window->viewport) {
 		Viewport *vp = this->window->viewport;
-		const Point pt = RemapCoords2(TileX(st->xy) * TILE_SIZE, TileY(st->xy) * TILE_SIZE);
+		const Point pt = RemapTileCoords(st->xy);
 		const int padding = ScaleByZoom(3 * this->scale, vp->zoom);
 		MarkViewportDirty(vp, pt.x - padding, pt.y - padding, pt.x + padding, pt.y - padding, VMDF_NOT_LANDSCAPE);
 
@@ -97,11 +97,11 @@ void LinkGraphOverlay::MarkStationViewportLinksDirty(const Station *st)
 			if (i->from_id == st->index) {
 				const Station *stb = Station::GetIfValid(i->to_id);
 				if (stb == nullptr) continue;
-				MarkViewportLineDirty(vp, pt, RemapCoords2(TileX(stb->xy) * TILE_SIZE, TileY(stb->xy) * TILE_SIZE), block_radius, VMDF_NOT_LANDSCAPE);
+				MarkViewportLineDirty(vp, pt, RemapTileCoords(stb->xy), block_radius, VMDF_NOT_LANDSCAPE);
 			} else if (i->to_id == st->index) {
 			const Station *sta = Station::GetIfValid(i->from_id);
 			if (sta == nullptr) continue;
-				MarkViewportLineDirty(vp, RemapCoords2(TileX(sta->xy) * TILE_SIZE, TileY(sta->xy) * TILE_SIZE), pt, block_radius, VMDF_NOT_LANDSCAPE);
+				MarkViewportLineDirty(vp, RemapTileCoords(sta->xy), pt, block_radius, VMDF_NOT_LANDSCAPE);
 			}
 		}
 	}

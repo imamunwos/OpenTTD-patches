@@ -691,7 +691,7 @@ protected:
 	}
 
 public:
-	bool CanExpandUnderground() const { return !_unfinished_portals.empty(); }
+	bool CanExpandExtraplanar() const { return HasAnyExtraplanarPortals(); }
 
 	/**
 	 * Called by YAPF to move from the given node to the next tile. For each
@@ -703,8 +703,8 @@ public:
 		TrackFollower F(Yapf().GetVehicle(), Yapf().GetCompatibleRailTypes());
 		if (F.Follow(old_node.GetLastTile(), old_node.GetLastTrackdir())) {
 			Yapf().AddMultipleNodes(&old_node, F);
-		} else if (this->CanExpandUnderground()) {
-			ExpandUndergroundRailEdges(Yapf(), old_node, true);
+		} else if (this->CanExpandExtraplanar()) {
+			ExpandExtraplanarRailEdges(Yapf(), old_node, true);
 		}
 	}
 
@@ -821,7 +821,7 @@ public:
 
 /** Follow layered rail as separate arcs to each usable surface continuation. */
 template <class Tpf>
-static void ExpandUndergroundRailEdges(Tpf &pf, typename Tpf::Node &old_node, bool prefer_ordered_facilities, FindDepotData *workshop = nullptr)
+static void ExpandExtraplanarRailEdges(Tpf &pf, typename Tpf::Node &old_node, bool prefer_ordered_facilities, FindDepotData *workshop = nullptr)
 {
 	const Train *v = pf.GetVehicle();
 	const Trackdir td = old_node.GetLastTrackdir();
@@ -836,9 +836,9 @@ static void ExpandUndergroundRailEdges(Tpf &pf, typename Tpf::Node &old_node, bo
 	const auto preferred = prefer_ordered_facilities ? PreferredUndergroundExits(v, entrance, network) : std::vector<TileIndex>{};
 	for (const auto &[exit, distance] : network.exits) {
 		if (!preferred.empty() && std::ranges::find(preferred, exit) == preferred.end()) continue;
-		const auto outward = ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)));
+		const auto outward = GetExtraplanarPortalOutwardDir(exit);
 		typename Tpf::TrackFollower onward(v, pf.GetCompatibleRailTypes());
-		if (!pf.AllowsRailRouteStep(exit, DiagDirToDiagTrackdir(outward)) || !onward.FollowFromUndergroundExit(exit, outward)) continue;
+		if (outward == DiagDirection::Invalid || !pf.AllowsRailRouteStep(exit, DiagDirToDiagTrackdir(outward)) || !onward.FollowFromUndergroundExit(exit, outward)) continue;
 		pf.AddMultipleNodes(&old_node, onward, [&](auto &n) {
 			n.underground_entrance = entrance;
 			n.underground_exit = exit;
@@ -873,7 +873,7 @@ private:
 
 public:
 	/* Depot discovery is independent of the current order. */
-	bool CanExpandUnderground() const { return !_unfinished_portals.empty(); }
+	bool CanExpandExtraplanar() const { return HasAnyExtraplanarPortals(); }
 
 	/** @copydoc CYapfBaseT::PfFollowNodeFunc */
 	inline void PfFollowNode(Node &old_node)
@@ -913,9 +913,9 @@ public:
 		}
 		if (follower.Follow(old_node.GetLastTile(), old_node.GetLastTrackdir())) {
 			Yapf().AddMultipleNodes(&old_node, follower);
-		} else if (this->CanExpandUnderground()) {
+		} else if (this->CanExpandExtraplanar()) {
 			FindDepotData workshop;
-			ExpandUndergroundRailEdges(Yapf(), old_node, false, &workshop);
+			ExpandExtraplanarRailEdges(Yapf(), old_node, false, &workshop);
 			if (workshop.best_length == UINT_MAX) return;
 			/* Include the entry mouth once, just as for a through arc. */
 			const int64_t total = int64_t{old_node.cost} + YAPF_TILE_LENGTH + workshop.best_length;
@@ -1106,10 +1106,10 @@ protected:
 	}
 
 public:
-	bool CanExpandUnderground()
+	bool CanExpandExtraplanar()
 	{
 		const Train *v = Yapf().GetVehicle();
-		return !_unfinished_portals.empty() && (v->current_order.IsBaseStationOrder() || v->current_order.IsType(OT_GOTO_DEPOT) ||
+		return HasAnyExtraplanarPortals() && (v->current_order.IsBaseStationOrder() || v->current_order.IsType(OT_GOTO_DEPOT) ||
 				(v->current_order.IsType(OT_GOTO_COUPLE) && IsCoupleTargetBuried(v)));
 	}
 
@@ -1142,8 +1142,8 @@ public:
 		}
 		if (follower.Follow(old_node.GetLastTile(), old_node.GetLastTrackdir())) {
 			Yapf().AddMultipleNodes(&old_node, follower);
-		} else if (this->CanExpandUnderground()) {
-			ExpandUndergroundRailEdges(Yapf(), old_node, true);
+		} else if (this->CanExpandExtraplanar()) {
+			ExpandExtraplanarRailEdges(Yapf(), old_node, true);
 		}
 	}
 
@@ -1513,8 +1513,8 @@ static YapfRailRouteReason YapfExportRailRoute(const Train *v, Tpf &pf, uint max
 
 	for (const Node *node : nodes) {
 		if (node->underground_entrance != INVALID_TILE) {
-			const Trackdir into = DiagDirToDiagTrackdir(GetInclinedSlopeDirection(GetTileSlope(node->underground_entrance)));
-			const Trackdir out = DiagDirToDiagTrackdir(ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(node->underground_exit))));
+			const Trackdir into = DiagDirToDiagTrackdir(GetExtraplanarPortalInwardDir(node->underground_entrance));
+			const Trackdir out = DiagDirToDiagTrackdir(GetExtraplanarPortalOutwardDir(node->underground_exit));
 			if (!append({node->underground_entrance, into})) return YapfRailRouteReason::RouteLimit;
 			if (exported) return YapfRailRouteReason::Complete;
 			if (!append({node->underground_exit, out, node->underground_entrance, into, node->underground_distance - 2})) return YapfRailRouteReason::RouteLimit;
@@ -1839,9 +1839,9 @@ FindDepotData YapfTrainFindDepotFrom(const Train *v, TileIndex tile, Trackdir td
 
 FindDepotData YapfTrainFindDepotFromBuriedExit(const Train *v, TileIndex exit, int max_cost, UndergroundPathSignal previous)
 {
-	const auto uphill = GetInclinedSlopeDirection(GetTileSlope(exit));
-	if (uphill == DiagDirection::Invalid || !CanUseUndergroundEntrance(v, exit)) return {};
-	const auto td = DiagDirToDiagTrackdir(ReverseDiagDir(uphill));
+	const auto outward = GetExtraplanarPortalOutwardDir(exit);
+	if (outward == DiagDirection::Invalid || !CanUseExtraplanarEntrance(v, exit)) return {};
+	const auto td = DiagDirToDiagTrackdir(outward);
 	return _settings_game.pf.forbid_90_deg
 		? CYapfAnyDepotRailNo90::stFindNearestDepotFromBuriedExit(v, exit, td, max_cost, previous)
 		: CYapfAnyDepotRail::stFindNearestDepotFromBuriedExit(v, exit, td, max_cost, previous);

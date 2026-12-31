@@ -53,6 +53,7 @@
  */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "station_map.h"
 #include "viewport_func.h"
 #include "train.h"
@@ -80,7 +81,8 @@
  */
 static inline TileLocationGroup GetTileLocationGroup(TileIndex t)
 {
-	return static_cast<TileLocationGroup>((GB(TileX(t), 0, 1) << 1) + GB(TileY(t), 0, 1));
+	const Point pt = WorldToViewTile(TileX(t), TileY(t));
+	return static_cast<TileLocationGroup>((GB(pt.x, 0, 1) << 1) + GB(pt.y, 0, 1));
 }
 
 struct DualTrackBits {
@@ -300,6 +302,12 @@ static int GetPCPElevation(TileIndex tile, DiagDirection pcp_pos)
 	return (z + 2) & ~3; // this means z = (z + TILE_HEIGHT / 4) / (TILE_HEIGHT / 2) * (TILE_HEIGHT / 2);
 }
 
+/** Convert the tracks of a tile to the rotated view. */
+static DualTrackBits ToViewTracks(const DualTrackBits &config)
+{
+	return {ToView(config.primary), ToView(config.secondary)};
+}
+
 /**
  * Draws wires on a tunnel tile
  *
@@ -309,7 +317,7 @@ static int GetPCPElevation(TileIndex tile, DiagDirection pcp_pos)
  */
 void DrawRailCatenaryOnTunnel(const TileInfo *ti)
 {
-	DiagDirection dir = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	SpriteID wire_base = GetWireBase(ti->tile, GetRailType(ti->tile));
 
@@ -337,6 +345,11 @@ static BuriedCatenaryRail GetBuriedCatenaryRail(const BuriedTrack &rail, TrackBi
 	BuriedCatenaryRail geometry{rail.tile, tracks,
 			rail.uphill == DiagDirection::Invalid ? SLOPE_FLAT : InclinedSlope(rail.uphill), rail.level * int(TILE_HEIGHT)};
 	/* Diagonal platforms use the unobstructed stock layout. */
+	if (const auto *cell = FindExtraplanarInfraCell(rail.level, rail.tile); cell != nullptr && cell->kind == ExtraplanarInfraKind::BridgeHeadRamp) {
+		/* A ramp from the surface is stored at its upper end. */
+		geometry.slope = InclinedSlope(cell->portal_inward);
+		geometry.z -= TILE_HEIGHT;
+	}
 	if (rail.facility == UINT16_MAX || rail.platform_bits != 0) return geometry;
 	const BaseStation *station = BaseStation::GetIfValid(StationID{rail.facility});
 	if (station == nullptr) return geometry;
@@ -355,9 +368,12 @@ static std::optional<BuriedCatenaryRail> GetBuriedCatenaryNeighbour(const Buried
 	const DiagDirection edge = ReverseDiagDir(direction);
 	if ((home.tracks & DiagdirReachesTracks(edge)) == TRACK_BIT_NONE || (!home.pylons && !home.wires)) return std::nullopt;
 	const TileIndex tile = AddTileIndexDiffCWrap(home.tile, TileIndexDiffCByDiagDir(direction));
-	if (!IsValidTile(tile) || IsSurfaceTileVisibleAtLevel(tile, _rail_slice_level)) return std::nullopt;
+	if (!IsValidTile(tile)) return std::nullopt;
+	const int edge_level = home.EdgeZ(direction) / int(TILE_HEIGHT);
+	const bool elevated = FindElevatedRailCell(edge_level, home.tile) != nullptr;
+	if (elevated ? FindElevatedRailCell(edge_level, tile) == nullptr : IsSurfaceTileVisibleAtLevel(tile, _rail_slice_level)) return std::nullopt;
 
-	const auto [track, pieces] = GetBuriedTrackForView(GetUndergroundGround(_rail_slice_level, tile).second, tile);
+	const auto [track, pieces] = GetBuriedTrackForView(elevated ? edge_level : GetUndergroundGround(_rail_slice_level, tile).second, tile);
 	/* Portal roofs are separate sprites; they never place a shared pylon. */
 	if (track == nullptr || track->portal_mouth || (pieces & DiagdirReachesTracks(direction)) == TRACK_BIT_NONE) return std::nullopt;
 	const RailType type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(track->label));
@@ -415,7 +431,10 @@ static RailCatenaryNeighbour GetSurfaceCatenaryNeighbour(TileIndex tile, DiagDir
 	return {tracks, wires, slope, bridge && GetTunnelBridgeDirection(neighbour) == ReverseDiagDir(direction)};
 }
 
-/** Draw wires and pylons using the native placement rules on the selected layer. */
+/**
+ * Draw wires and pylons using the native placement rules on the selected layer.
+ * All tracks, directions and slopes in here are those of the rotated view.
+ */
 static void DrawRailCatenaryRailway(const TileInfo *ti, const BuriedCatenaryRail *buried = nullptr, RailType buried_type = INVALID_RAILTYPE)
 {
 	/* Pylons are placed on a tile edge, so we need to take into account
@@ -446,13 +465,22 @@ static void DrawRailCatenaryRailway(const TileInfo *ti, const BuriedCatenaryRail
 	 * 2) on the "far" end of a bridge head (the one that connects to bridge middle),
 	 *    because that one is drawn on the bridge. Exception is for length 0 bridges
 	 *    which have no middle tiles */
-	DualTrackBits home_track_config = buried != nullptr ? DualTrackBits{buried->tracks, TRACK_BIT_NONE} : GetRailTrackBitsUniversal(ti->tile, &override_pcp);
+	DiagDirections override_world{};
+	const DualTrackBits home_world = buried != nullptr ? DualTrackBits{buried->tracks, TRACK_BIT_NONE} : GetRailTrackBitsUniversal(ti->tile, &override_world);
+	const DualTrackBits home_track_config = ToViewTracks(home_world);
+	for (DiagDirection d : EnumRange(DiagDirection::End)) {
+		if (override_world.Test(d)) override_pcp.Set(ToView(d));
+	}
 	track_config[TileSource::Home] = home_track_config.primary | home_track_config.secondary;
-	wire_config[TileSource::Home] = buried != nullptr ? MaskBuriedWireBits(*buried) : MaskWireBits(ti->tile, track_config[TileSource::Home]);
+	wire_config[TileSource::Home] = ToView(buried != nullptr ? MaskBuriedWireBits(*buried) : MaskWireBits(ti->tile, home_world.primary | home_world.secondary));
 	/* If a track bit is present that is not in the main direction, the track is level */
 	is_flat[TileSource::Home] = ((track_config[TileSource::Home] & (TRACK_BIT_HORZ | TRACK_BIT_VERT)) != 0);
 
-	if (buried == nullptr) AdjustTileh(ti->tile, &tileh[TileSource::Home]);
+	if (buried == nullptr) {
+		Slope home_slope = ToWorld(tileh[TileSource::Home]);
+		AdjustTileh(ti->tile, &home_slope);
+		tileh[TileSource::Home] = ToView(home_slope);
+	}
 	const bool can_have_pylons = buried != nullptr ? buried->pylons : (!HasStationTileRail(ti->tile) || CanStationTileHavePylons(ti->tile));
 	const RailType primary_type = buried != nullptr ? buried_type : GetRailType(ti->tile);
 	/* NewGRF terrain and crossing variables must not read the tile above a cut. */
@@ -499,15 +527,18 @@ static void DrawRailCatenaryRailway(const TileInfo *ti, const BuriedCatenaryRail
 
 	for (DiagDirection i : EnumRange(DiagDirection::End)) {
 		SpriteID pylon_base = get_pylon_sprite(i, IsValidCorner(halftile_corner) && HasBit(InclinedSlope(i), to_underlying(halftile_corner)));
-		const int elevation = buried != nullptr ? buried->EdgeZ(i) : GetPCPElevation(ti->tile, i);
+		const int elevation = buried != nullptr ? buried->EdgeZ(ToWorld(i)) : GetPCPElevation(ti->tile, ToWorld(i));
 		RailCatenaryNeighbour neighbour;
 		if (buried != nullptr) {
-			if (const auto adjacent = GetBuriedCatenaryNeighbour(*buried, i)) {
+			if (const auto adjacent = GetBuriedCatenaryNeighbour(*buried, ToWorld(i))) {
 				neighbour = {adjacent->tracks, MaskBuriedWireBits(*adjacent), adjacent->slope};
 			}
 		} else {
-			neighbour = GetSurfaceCatenaryNeighbour(ti->tile, i, elevation);
+			neighbour = GetSurfaceCatenaryNeighbour(ti->tile, ToWorld(i), elevation);
 		}
+		neighbour.tracks = ToView(neighbour.tracks);
+		neighbour.wires = ToView(neighbour.wires);
+		neighbour.slope = ToView(neighbour.slope);
 		tileh[TileSource::Neighbour] = neighbour.slope;
 		track_config[TileSource::Neighbour] = neighbour.tracks;
 		wire_config[TileSource::Neighbour] = neighbour.wires;
@@ -562,7 +593,7 @@ static void DrawRailCatenaryRailway(const TileInfo *ti, const BuriedCatenaryRail
 		ViewportSortableSpriteSpecialFlags special_flags = VSSF_NONE;
 
 		if (buried == nullptr && IsBridgeAbove(ti->tile)) {
-			Track bridgetrack = AxisToTrack(GetBridgeAxis(ti->tile));
+			Track bridgetrack = AxisToTrack(ToView(GetBridgeAxis(ti->tile)));
 			int height = GetBridgeHeight(GetNorthernBridgeEnd(ti->tile));
 
 			int max_z = GetTileMaxZ(ti->tile);
@@ -679,10 +710,11 @@ static void DrawRailCatenaryRailway(const TileInfo *ti, const BuriedCatenaryRail
 		if (buried != nullptr) {
 			/* Round the local offset, so a base below zero stays at its own level. */
 			const int height = TILE_HEIGHT;
-			const int offset = GetPartialPixelZ(sss.origin.x, sss.origin.y, buried->slope);
+			const int offset = GetPartialPixelZ(sss.origin.x, sss.origin.y, ToView(buried->slope));
 			z = buried->z + (offset + height / 2) / height * height;
 		} else {
-			z = (GetSlopePixelZ(ti->x + sss.origin.x, ti->y + sss.origin.y, true) + 4) / 8 * 8;
+			const Point pt = ViewToWorldPixel(ti->x + sss.origin.x, ti->y + sss.origin.y);
+			z = (GetSlopePixelZ(pt.x, pt.y, true) + 4) / 8 * 8;
 		}
 		AddSortableSpriteToDraw(wire_base + sss.image_offset, PAL_NONE, ti->x, ti->y, z, sss, IsTransparencySet(TransparencyOption::Catenary));
 	}
@@ -708,9 +740,12 @@ void DrawRailCatenaryOnBridge(const TileInfo *ti)
 	TileIndex start = GetOtherBridgeEnd(end);
 
 	uint length = GetTunnelBridgeLength(start, end);
-	uint num = GetTunnelBridgeLength(ti->tile, start) + 1;
-
 	Axis axis = GetBridgeAxis(ti->tile);
+	/* The northern end in the view, where the pylons start. */
+	if (IsViewAxisReversed(axis)) std::swap(start, end);
+	uint num = GetTunnelBridgeLength(ti->tile, start) + 1;
+	axis = ToView(axis);
+
 	TileLocationGroup tlg = GetTileLocationGroup(ti->tile);
 
 	RailCatenarySprite offset = (RailCatenarySprite)(axis == Axis::X ? 0 : WIRE_Y_FLAT_BOTH - WIRE_X_FLAT_BOTH);
@@ -767,7 +802,7 @@ void DrawRailCatenary(const TileInfo *ti)
 	switch (GetTileType(ti->tile)) {
 		case TileType::Railway:
 			if (IsRailDepot(ti->tile)) {
-				const SortableSpriteStruct &sss = _rail_catenary_sprite_data_depot[GetRailDepotDirection(ti->tile)];
+				const SortableSpriteStruct &sss = _rail_catenary_sprite_data_depot[ToView(GetRailDepotDirection(ti->tile))];
 
 				SpriteID wire_base = GetWireBase(ti->tile, GetRailType(ti->tile));
 

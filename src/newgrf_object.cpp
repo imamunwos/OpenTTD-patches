@@ -326,12 +326,13 @@ static uint32_t GetCountAndDistanceOfClosestInstance(uint32_t local_id, GrfID gr
 	switch (variable) {
 		/* Relative position. */
 		case 0x40: {
+			if (this->drawn_position.has_value()) return *this->drawn_position;
 			TileIndexDiffCUnsigned offset = TileIndexToTileIndexDiffCUnsigned(this->tile, this->obj->location.tile);
 			return offset.y << 20 | offset.x << 16 | offset.y << 8 | offset.x;
 		}
 
 		/* Tile information. */
-		case 0x41: return GetTileSlope(this->tile) << 8 | GetTerrainType(this->tile);
+		case 0x41: return ToCallbackView(GetTileSlope(this->tile)) << 8 | GetTerrainType(this->tile);
 
 		/* Construction date */
 		case 0x42: return this->obj->build_date.base();
@@ -352,7 +353,7 @@ static uint32_t GetCountAndDistanceOfClosestInstance(uint32_t local_id, GrfID gr
 		case 0x47: return this->obj->recolour_offset;
 
 		/* Object view */
-		case 0x48: return this->obj->view;
+		case 0x48: return this->drawn_position.has_value() ? this->view : this->obj->view;
 
 		/* Get object ID at offset param */
 		case 0x60: return GetObjectIDAtOffset(GetNearbyTile(parameter, this->tile), this->ro.grffile->grfid);
@@ -381,7 +382,7 @@ static uint32_t GetCountAndDistanceOfClosestInstance(uint32_t local_id, GrfID gr
 			extern Foundation GetFoundation_Object(TileIndex tile, Slope tileh);
 			Slope slope = GetTileSlope(this->tile);
 			ApplyFoundationToSlope(GetFoundation_Object(this->tile, slope), slope);
-			return slope;
+			return ToCallbackView(slope);
 		}
 
 		case A2VRI_OBJECT_FOUNDATION_SLOPE_CHANGE: {
@@ -389,7 +390,7 @@ static uint32_t GetCountAndDistanceOfClosestInstance(uint32_t local_id, GrfID gr
 			Slope slope = GetTileSlope(this->tile);
 			Slope orig_slope = slope;
 			ApplyFoundationToSlope(GetFoundation_Object(this->tile, slope), slope);
-			return slope ^ orig_slope;
+			return ToCallbackView(slope) ^ ToCallbackView(orig_slope);
 		}
 	}
 
@@ -466,6 +467,7 @@ uint16_t GetObjectCallback(CallbackID callback, uint32_t param1, uint32_t param2
 
 void DrawObjectLandscapeGround(TileInfo *ti)
 {
+	ScopedMirroredSprites mirrored(false);
 	if (IsTileOnWater(ti->tile) && GetObjectGroundType(ti->tile) != OBJECT_GROUND_SHORE) {
 		DrawWaterClassGround(ti);
 	} else {
@@ -523,6 +525,17 @@ static void DrawTileLayout(TileInfo *ti, const TileLayoutSpriteGroup *group, con
 }
 
 /**
+ * Get which view of an object is seen in the rotated view.
+ * @param spec Object spec.
+ * @param view View of the object on the map.
+ * @return View to draw.
+ */
+static uint8_t GetObjectViewInView(const ObjectSpec *spec, uint8_t view)
+{
+	return spec->views < 2 ? view : (view + _view_rotation) % spec->views;
+}
+
+/**
  * Draw an object on the map.
  * @param ti   Information about the tile to draw on.
  * @param spec Object spec to draw.
@@ -531,6 +544,21 @@ void DrawNewObjectTile(TileInfo *ti, const ObjectSpec *spec, int building_z_offs
 {
 	Object *o = Object::GetByTile(ti->tile);
 	ObjectResolverObject object(spec, o, ti->tile);
+
+	/* Use another view of the object when there is one, else show the same front as a building does. */
+	bool mirror = false;
+	if (_view_rotation != 0) {
+		const TileArea &area = o->location;
+		Point pos = WorldToViewInRect(TileX(ti->tile) - TileX(area.tile), TileY(ti->tile) - TileY(area.tile), area.w, area.h);
+		if (IsViewAxisSwapped() && spec->views < 2 && area.w != area.h) {
+			mirror = true;
+			std::swap(pos.x, pos.y);
+		}
+		object.object_scope.view = GetObjectViewInView(spec, o->view);
+		object.object_scope.drawn_position = pos.y << 20 | pos.x << 16 | pos.y << 8 | pos.x;
+	}
+	ScopedMirroredSprites mirrored(mirror);
+	ScopedViewCallbacks callbacks(!mirror);
 
 	const TileLayoutSpriteGroup *group = object.Resolve<TileLayoutSpriteGroup>();
 	if (group == nullptr) return;
@@ -547,7 +575,7 @@ void DrawNewObjectTile(TileInfo *ti, const ObjectSpec *spec, int building_z_offs
  */
 void DrawNewObjectTileInGUI(int x, int y, const ObjectSpec *spec, uint8_t view)
 {
-	ObjectResolverObject object(spec, nullptr, INVALID_TILE, view);
+	ObjectResolverObject object(spec, nullptr, INVALID_TILE, GetObjectViewInView(spec, view));
 	const TileLayoutSpriteGroup *group = object.Resolve<TileLayoutSpriteGroup>();
 	if (group == nullptr) return;
 

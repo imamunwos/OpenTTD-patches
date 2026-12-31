@@ -82,7 +82,7 @@ SpriteID GetSpriteIDForRoughLand(const Slope slope, const uint rough_index)
  */
 void DrawRoughLandTile(const TileInfo *ti)
 {
-	DrawGroundSprite(GetSpriteIDForRoughLand(ti->tileh, GB(TileHash(ti->x, ti->y), 4, 3)), PAL_NONE);
+	DrawGroundSprite(GetSpriteIDForRoughLand(ti->tileh, GB(TileHash(TileX(ti->tile) * TILE_SIZE, TileY(ti->tile) * TILE_SIZE), 4, 3)), PAL_NONE);
 }
 
 SpriteID GetSpriteIDForRocks(const Slope slope, const uint tile_hash)
@@ -97,6 +97,7 @@ inline SpriteID GetSpriteIDForRocksUsingOffset(const uint slope_to_sprite_offset
 
 bool DrawCustomSpriteIDForRocks(const TileInfo *ti, uint8_t slope_to_sprite_offset, bool require_snow_flag)
 {
+	ScopedViewCallbacks view_callbacks(true);
 	for (const GRFFile *grf : _new_landscape_rocks_grfs) {
 		if (require_snow_flag && !HasBit(grf->new_landscape_ctrl_flags, NLCF_ROCKS_DRAW_SNOWY_ENABLED)) continue;
 
@@ -141,7 +142,7 @@ static void DrawClearLandFence(const TileInfo *ti)
 
 	bounds.extent.z += GetSlopeMaxPixelZ(ti->tileh);
 
-	uint fence_nw = GetFence(ti->tile, DiagDirection::NW);
+	uint fence_nw = GetFence(ti->tile, ToWorld(DiagDirection::NW));
 	if (fence_nw != 0) {
 		bounds.offset.x = 0;
 		bounds.offset.y = -static_cast<int>(TILE_SIZE);
@@ -150,7 +151,7 @@ static void DrawClearLandFence(const TileInfo *ti)
 		AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
 	}
 
-	uint fence_ne = GetFence(ti->tile, DiagDirection::NE);
+	uint fence_ne = GetFence(ti->tile, ToWorld(DiagDirection::NE));
 	if (fence_ne != 0) {
 		bounds.offset.x = -static_cast<int>(TILE_SIZE);
 		bounds.offset.y = 0;
@@ -159,8 +160,8 @@ static void DrawClearLandFence(const TileInfo *ti)
 		AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
 	}
 
-	uint fence_sw = GetFence(ti->tile, DiagDirection::SW);
-	uint fence_se = GetFence(ti->tile, DiagDirection::SE);
+	uint fence_sw = GetFence(ti->tile, ToWorld(DiagDirection::SW));
+	uint fence_se = GetFence(ti->tile, ToWorld(DiagDirection::SE));
 
 	if (fence_sw != 0 || fence_se != 0) {
 		bounds.offset.x = 0;
@@ -204,7 +205,7 @@ static void DrawTile_Clear(TileInfo *ti, DrawTileProcParams params)
 				} else {
 					uint8_t slope_to_sprite_offset = SlopeToSpriteOffset(ti->tileh);
 					if (DrawCustomSpriteIDForRocks(ti, slope_to_sprite_offset, false)) break;
-					DrawGroundSprite(GetSpriteIDForRocksUsingOffset(slope_to_sprite_offset, ti->x, ti->y), PAL_NONE);
+					DrawGroundSprite(GetSpriteIDForRocksUsingOffset(slope_to_sprite_offset, TileX(ti->tile) * TILE_SIZE, TileY(ti->tile) * TILE_SIZE), PAL_NONE);
 				}
 			}
 			break;

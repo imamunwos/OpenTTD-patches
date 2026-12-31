@@ -600,12 +600,12 @@ static inline PaletteID GetHouseColour(HouseID house_id, TileIndex tile = INVALI
 	return GetColourPalette(hs->random_colour[TileHash2Bit(TileX(tile), TileY(tile))]);
 }
 
-static void DrawTileLayout(const TileInfo *ti, const TileLayoutSpriteGroup *group, uint8_t stage, HouseID house_id)
+static void DrawTileLayout(const TileInfo *ti, TileIndex part, const TileLayoutSpriteGroup *group, uint8_t stage, HouseID house_id)
 {
 	auto processor = group->ProcessRegisters(&stage);
 	auto dts = processor.GetLayout();
 
-	PaletteID palette = GetHouseColour(house_id, ti->tile);
+	PaletteID palette = GetHouseColour(house_id, part);
 
 	SpriteID image = dts.ground.sprite;
 	PaletteID pal = dts.ground.pal;
@@ -623,25 +623,28 @@ static void DrawTileLayout(const TileInfo *ti, const TileLayoutSpriteGroup *grou
 void DrawNewHouseTile(TileInfo *ti, HouseID house_id)
 {
 	const HouseSpec *hs = HouseSpec::Get(house_id);
+	const ViewBuildingPart part = GetViewBuildingPart(ti->tile);
 
 	if (ti->tileh != SLOPE_FLAT) {
 		bool draw_old_one = true;
 		if (hs->callback_mask.Test(HouseCallbackMask::DrawFoundations)) {
 			/* Called to determine the type (if any) of foundation to draw for the house tile */
-			uint32_t callback_res = GetHouseCallback(CBID_HOUSE_DRAW_FOUNDATIONS, 0, 0, house_id, Town::GetByTile(ti->tile), ti->tile);
+			uint32_t callback_res = GetHouseCallback(CBID_HOUSE_DRAW_FOUNDATIONS, 0, 0, GetHouseType(ti->tile), Town::GetByTile(ti->tile), ti->tile);
 			if (callback_res != CALLBACK_FAILED) draw_old_one = ConvertBooleanCallback(hs->grf_prop.grffile, CBID_HOUSE_DRAW_FOUNDATIONS, callback_res);
 		}
 
 		if (draw_old_one) DrawFoundation(ti, Foundation::Leveled);
 	}
 
-	HouseResolverObject object(house_id, ti->tile, Town::GetByTile(ti->tile));
+	ScopedMirroredSprites mirrored(part.mirrored);
+	ScopedViewCallbacks callbacks(ti->tile == part.tile);
+	HouseResolverObject object(house_id, part.tile, Town::GetByTile(part.tile));
 
 	const TileLayoutSpriteGroup *group = object.Resolve<TileLayoutSpriteGroup>();
 	if (group != nullptr) {
 		/* Limit the building stage to the number of stages supplied. */
-		uint8_t stage = GetHouseBuildingStage(ti->tile);
-		DrawTileLayout(ti, group, stage, house_id);
+		uint8_t stage = GetHouseBuildingStage(part.tile);
+		DrawTileLayout(ti, part.tile, group, stage, house_id);
 	}
 }
 

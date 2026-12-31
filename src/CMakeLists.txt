@@ -230,6 +230,16 @@ add_files(
     error_gui.cpp
     event_logs.cpp
     event_logs.h
+    elevated_rail.cpp
+    elevated_rail.h
+    extraplanar_infra.cpp
+    extraplanar_infra.h
+    extraplanar_rail.cpp
+    extraplanar_rail.h
+    extraplanar_rail_routing.cpp
+    extraplanar_rail_type.h
+    extraplanar_reservation.cpp
+    extraplanar_reservation.h
     fileio.cpp
     fileio_func.h
     fileio_type.h
@@ -308,6 +318,8 @@ add_files(
     league_cmd.h
     league_gui.h
     league_gui.cpp
+    level_links.cpp
+    level_links.h
     league_type.h
     library_loader.h
     livery.h
@@ -562,6 +574,8 @@ add_files(
     sprite.cpp
     sprite.h
     sprite_id_type.h
+    sprite_smoothing.cpp
+    sprite_smoothing.h
     spritecache.cpp
     spritecache.h
     station.cpp
@@ -709,6 +723,8 @@ add_files(
     vehiclelist.cpp
     vehiclelist.h
     vehiclelist_func.h
+    view_rotation.cpp
+    view_rotation.h
     viewport.cpp
     viewport_cmd.h
     viewport_func.h

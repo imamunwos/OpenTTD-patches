@@ -12,6 +12,8 @@
 #include "../newgrf_newsignals.h"
 #include <set>
 #include "../tunnel_base.h"
+#include "../extraplanar_infra.h"
+#include "../elevated_rail.h"
 #include "../legacy_tunnel_migration.h"
 #include "../underground_reservation.h"
 #include "../underground_detector.h"
@@ -379,9 +381,10 @@ static void CommitUndergroundReservationLoad()
 		for (size_t i = claim.first + 1; i < claim.route.size(); ++i) {
 			const auto &previous = claim.route[i - 1];
 			const auto &entry = claim.route[i];
+			/* Unlike a portal on a slope, the foot of an elevated ramp and an entrance on flat ground join two levels. */
+			const auto bad_slope = [](const auto &piece) { return piece.entry_level != piece.exit_level && !IsElevatedGroundRamp(piece.tile) && !IsWalledEntrance(piece.tile); };
 			if (!entry.Continues(previous) && (!IsBuriedPortalExit(previous) ||
-					!_unfinished_portals.contains(entry.tile) || IsBuriedPortalExit(entry) ||
-					entry.entry_level != entry.exit_level || previous.entry_level != previous.exit_level)) {
+					!HasExtraplanarPortal(entry.tile) || IsBuriedPortalExit(entry) || bad_slope(entry) || bad_slope(previous))) {
 				SlErrorCorrupt("Invalid gap between underground reservations");
 			}
 		}
@@ -523,7 +526,6 @@ static void Load_BRSR()
 			if (road.depot_facing >= DiagDirection::End || road.facility != UINT16_MAX || road.stop != UINT16_MAX ||
 					road.stop_kind != 0 || road.uphill != DiagDirection::Invalid || road.portal_mouth ||
 					road.one_way.Any() || road.roadtype >= ROADTYPE_END ||
-					RoadTypeIsTram(static_cast<RoadType>(road.roadtype)) ||
 					road.bits != (DiagDirToAxis(road.depot_facing) == Axis::X ? ROAD_X.base() : ROAD_Y.base())) SlErrorCorrupt("Invalid buried road depot");
 		} else if (road.depot_facing != DiagDirection::Invalid) {
 			SlErrorCorrupt("Invalid buried road depot facing");
@@ -559,7 +561,76 @@ static void Load_BRPT()
 	}
 }
 
+struct SavedOpenCut { TileIndex tile; };
+static const NamedSaveLoad _open_cut_desc[] = {
+	NSL("tile", SLE_VAR(SavedOpenCut, tile, SLE_UINT32)),
+};
+
+static void Save_OCUT()
+{
+	auto table = SlTableHeader(_open_cut_desc);
+	int index = 0;
+	for (const TileIndex tile : _open_cuts) {
+		SavedOpenCut cut{tile};
+		SlSetArrayIndex(index++);
+		SlObjectSaveFiltered(&cut, table);
+	}
+}
+
+static void Load_OCUT()
+{
+	auto table = SlTableHeaderOrRiff(_open_cut_desc);
+	while (SlIterateArray() != -1) {
+		SavedOpenCut cut{};
+		SlObjectLoadFiltered(&cut, table);
+		if (cut.tile >= Map::Size() || !_open_cuts.insert(cut.tile).second) SlErrorCorrupt("Invalid open cut");
+	}
+}
+
+struct SavedElevatedRail { TileIndex tile; int16_t level; ExtraplanarInfraKind kind; Owner owner; DiagDirection inward; };
+static const NamedSaveLoad _elevated_rail_desc[] = {
+	NSL("tile", SLE_VAR(SavedElevatedRail, tile, SLE_UINT32)),
+	NSL("level", SLE_VAR(SavedElevatedRail, level, SLE_INT16)),
+	NSL("kind", SLE_VAR(SavedElevatedRail, kind, SLE_UINT8)),
+	NSL("owner", SLE_VAR(SavedElevatedRail, owner, SLE_UINT8)),
+	NSL("inward", SLE_VAR(SavedElevatedRail, inward, SLE_UINT8)),
+};
+
+static void Save_ELVR()
+{
+	auto table = SlTableHeader(_elevated_rail_desc);
+	int index = 0;
+	for (const auto &[tile, levels] : _elevated_rail_levels) {
+		for (const int16_t level : levels) {
+			const auto &cell = *FindExtraplanarInfraCell(level, tile);
+			SavedElevatedRail record{tile, level, cell.kind, cell.owner, cell.portal_inward};
+			SlSetArrayIndex(index++);
+			SlObjectSaveFiltered(&record, table);
+		}
+	}
+}
+
+static void Load_ELVR()
+{
+	auto table = SlTableHeaderOrRiff(_elevated_rail_desc);
+	while (SlIterateArray() != -1) {
+		SavedElevatedRail record{};
+		SlObjectLoadFiltered(&record, table);
+		const bool ramp = record.kind == ExtraplanarInfraKind::BridgeHeadRamp || record.kind == ExtraplanarInfraKind::ViaductRamp;
+		if (record.tile >= Map::Size() || record.level < 1 || record.level > 255 || (!ramp && record.kind != ExtraplanarInfraKind::Viaduct) ||
+				(ramp ? record.inward >= DiagDirection::End : record.inward != DiagDirection::Invalid) ||
+				!AddElevatedRailCell(record.level, record.tile, record.kind, record.owner, record.inward)) SlErrorCorrupt("Invalid elevated rail");
+	}
+}
+
+static ChunkSaveLoadSpecialOpResult Special_ELVR(uint32_t, ChunkSaveLoadSpecialOp op)
+{
+	if (op == CSLSO_SHOULD_SAVE_CHUNK && _elevated_rail_levels.empty()) return CSLSOR_DONT_SAVE_CHUNK;
+	return CSLSOR_NONE;
+}
+
 extern const ChunkHandler tunnel_chunk_handlers[] = {
+	{ 'ELVR', Save_ELVR, Load_ELVR, nullptr, nullptr, ChunkType::Table, Special_ELVR },
 	{ 'UGDA', Save_UGDA, Load_UGDA, nullptr, nullptr, ChunkType::Table, Special_UGDA },
 	{ 'UGRS', Save_UGRS, Load_UGRS, nullptr, nullptr, ChunkType::Table, Special_UGRS },
 	{ 'UGCR', Save_UGCR, Load_UGCR, nullptr, nullptr, ChunkType::Table },
@@ -569,6 +640,7 @@ extern const ChunkHandler tunnel_chunk_handlers[] = {
 	{ 'UTMR', Save_UTMR, Load_UTMR, nullptr, nullptr, ChunkType::Table, Special_UTMR },
 	{ 'BRSR', Save_BRSR, Load_BRSR, nullptr, nullptr, ChunkType::Table },
 	{ 'BRPT', Save_BRPT, Load_BRPT, nullptr, nullptr, ChunkType::Table },
+	{ 'OCUT', Save_OCUT, Load_OCUT, nullptr, nullptr, ChunkType::Table },
 };
 
 extern const ChunkHandlerTable _tunnel_chunk_handlers(tunnel_chunk_handlers);

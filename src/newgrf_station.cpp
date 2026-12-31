@@ -157,6 +157,22 @@ uint32_t GetPlatformInfo(StationGfx gfx, int platforms, int length, int platform
 
 
 /**
+ * Get the platform information of a tile as a NewGRF should see it.
+ * @param gfx Layout of the tile on the map.
+ * @param axis Axis of the platform on the map.
+ * @see GetPlatformInfo
+ */
+static uint32_t GetPlatformInfoForCallback(StationGfx gfx, Axis axis, int platforms, int length, int platform, int position, bool centred)
+{
+	if (_view_callbacks) {
+		gfx = RailStationGfxToView(gfx);
+		if (IsViewAxisReversed(axis)) position = length - 1 - position;
+		if (IsViewAxisReversed(OtherAxis(axis))) platform = platforms - 1 - platform;
+	}
+	return GetPlatformInfo(gfx, platforms, length, platform, position, centred);
+}
+
+/**
  * Find the end of a railway station, from the \a tile, in the direction of \a delta.
  * @param tile Start tile.
  * @param delta Movement direction.
@@ -204,7 +220,7 @@ static uint32_t GetPlatformInfoHelper(TileIndex tile, bool check_type, bool chec
 		std::swap(tx, ty);
 	}
 
-	return GetPlatformInfo(GetStationGfx(tile), ex, ey, tx, ty, centred);
+	return GetPlatformInfoForCallback(GetStationGfx(tile), GetRailStationAxis(tile), ex, ey, tx, ty, centred);
 }
 
 
@@ -221,14 +237,16 @@ static uint32_t GetRailContinuationInfo(TileIndex tile, Axis axis = Axis::Invali
 	if (axis == Axis::Invalid) axis = GetRailStationAxis(tile);
 
 	/* Choose appropriate lookup table to use */
-	const Direction *dir = axis == Axis::X ? x_dir : y_dir;
-	const DiagDirection *diagdir = axis == Axis::X ? x_exits : y_exits;
+	const Axis view_axis = ToCallbackView(axis);
+	const Direction *dir = view_axis == Axis::X ? x_dir : y_dir;
+	const DiagDirection *diagdir = view_axis == Axis::X ? x_exits : y_exits;
 
 	uint32_t res = 0;
 	uint i;
 
 	for (i = 0; i < lengthof(x_dir); i++, dir++, diagdir++) {
-		TileIndex neighbour_tile = tile + TileOffsByDir(*dir);
+		TileIndex neighbour_tile = tile + TileOffsByDir(FromCallbackView(*dir));
+		const DiagDirection exit = FromCallbackView(*diagdir);
 		TrackBits trackbits = TRACK_BIT_NONE;
 		bool surface = layer == nullptr;
 		if (layer != nullptr && level != INT16_MIN) {
@@ -250,12 +268,12 @@ static uint32_t GetRailContinuationInfo(TileIndex tile, Axis axis = Axis::Invali
 
 			/* With tunnels and bridges the tile has tracks, but they are not necessarily connected
 			 * with the next tile because the ramp is not going in the right direction. */
-			if (surface && IsTileType(neighbour_tile, TileType::TunnelBridge) && GetTunnelBridgeDirection(neighbour_tile) == ReverseDiagDir(*diagdir)) {
+			if (surface && IsTileType(neighbour_tile, TileType::TunnelBridge) && GetTunnelBridgeDirection(neighbour_tile) == ReverseDiagDir(exit)) {
 				continue;
 			}
 
 			/* If any track reaches our exit direction, set the bit in the lower byte */
-			if (trackbits & DiagdirReachesTracks(*diagdir)) SetBit(res, i);
+			if (trackbits & DiagdirReachesTracks(exit)) SetBit(res, i);
 		}
 	}
 
@@ -389,7 +407,7 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 					};
 					const auto along = TileOffsByAxis(this->axis), across = TileOffsByAxis(OtherAxis(this->axis));
 					const int pos = extent(-along), row = extent(-across);
-					return GetPlatformInfo(*this->deck_layout, row + 1 + extent(across), pos + 1 + extent(along), row, pos, variable == 0x46 || variable == 0x47);
+					return GetPlatformInfoForCallback(*this->deck_layout, this->axis, row + 1 + extent(across), pos + 1 + extent(along), row, pos, variable == 0x46 || variable == 0x47);
 				}
 				if (const auto *wp = Waypoint::GetIfValid(this->st->index); wp != nullptr) {
 					const auto along = TileOffsByAxis(this->axis);
@@ -404,7 +422,7 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 						return count;
 					};
 					const int pos = extent(-along);
-					return GetPlatformInfo(*this->deck_layout, 1, pos + 1 + extent(along), 0, pos, variable == 0x46 || variable == 0x47);
+					return GetPlatformInfoForCallback(*this->deck_layout, this->axis, 1, pos + 1 + extent(along), 0, pos, variable == 0x46 || variable == 0x47);
 				}
 				const Station *station = Station::From(this->st);
 				const int height = GetBridgeHeight(GetNorthernBridgeEnd(this->tile));
@@ -424,7 +442,7 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 				};
 				const auto along = TileOffsByAxis(this->axis), across = TileOffsByAxis(OtherAxis(this->axis));
 				const int pos = extent(-along), row = extent(-across);
-				return GetPlatformInfo(*this->deck_layout, 1 + row + extent(across), 1 + pos + extent(along),
+				return GetPlatformInfoForCallback(*this->deck_layout, this->axis, 1 + row + extent(across), 1 + pos + extent(along),
 						row, pos, variable == 0x46 || variable == 0x47);
 			}
 			case 0x42: return GetTerrainType(this->tile) | (GetReverseRailTypeTranslation(this->rt, this->statspec->grf_prop.grffile) << 8);
@@ -438,7 +456,7 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 			case 0x45: return GetRailContinuationInfo(this->tile, this->axis, this->st, this->platform_level);
 			case 0x4A: return 0;
 			case 0x66: case 0x68: case 0x6A: case 0x6B: case A2VRI_STATION_INFO_NEARBY_TILES_V2: {
-				const TileIndex nearby = GetNearbyTile(parameter, this->tile, true, this->axis);
+				const TileIndex nearby = GetNearbyTile(parameter, this->tile, true, ToCallbackView(this->axis));
 				const BaseStation *other;
 				uint16_t style;
 				Axis axis;
@@ -474,7 +492,7 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 				return variable == 0x68 ? info | ClampTo<uint8_t>(local) : (info << 8) | local;
 			}
 			case 0x67: {
-				const auto tile = GetNearbyTile(parameter, this->tile, true, this->axis);
+				const auto tile = GetNearbyTile(parameter, this->tile, true, ToCallbackView(this->axis));
 				const int level = this->platform_level;
 				TileType type = TileType::Clear;
 				int height;
@@ -491,7 +509,8 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 					if (!IsBridgeAbove(tile) || GetBridgeHeight(GetNorthernBridgeEnd(tile)) != height) return GetNearbyTileInformation(tile, this->ro.grffile->grf_version >= 8, extra.mask);
 					type = GetBridgePlatform(tile) != nullptr || GetBridgeWaypoint(tile) != nullptr ? TileType::Station : TileType::TunnelBridge;
 				}
-				if (this->axis == Axis::Y && HasBit(slope, to_underlying(Corner::W)) != HasBit(slope, to_underlying(Corner::E))) slope = static_cast<Slope>(slope ^ SLOPE_EW);
+				slope = ToCallbackView(slope);
+				if (ToCallbackView(this->axis) == Axis::Y && HasBit(slope, to_underlying(Corner::W)) != HasBit(slope, to_underlying(Corner::E))) slope = static_cast<Slope>(slope ^ SLOPE_EW);
 				return (uint32_t(to_underlying(type)) << 24) | (uint32_t(ClampTo<uint8_t>(height * (this->ro.grffile->grf_version >= 8 ? 1 : int(TILE_HEIGHT)))) << 16) | (GetTerrainType(tile) << 10) | slope;
 			}
 		}
@@ -537,13 +556,13 @@ uint32_t StationScopeResolver::GetNearbyStationInfo(uint32_t parameter, StationS
 		}
 
 		case 0x67: { // Land info of nearby tile
-			Axis axis = GetRailStationAxis(this->tile);
+			Axis axis = ToCallbackView(GetRailStationAxis(this->tile));
 			TileIndex tile = this->tile;
 			if (parameter != 0) tile = GetNearbyTile(parameter, tile); // only perform if it is required
 
 			uint32_t result = GetNearbyTileInformation(tile, this->ro.grffile->grf_version >= 8, extra.mask);
 			if (extra.mask & SLOPE_EW) {
-				Slope tileh = GetTileSlope(tile);
+				Slope tileh = ToCallbackView(GetTileSlope(tile));
 				if (axis == Axis::Y && HasBit(tileh, to_underlying(Corner::W)) != HasBit(tileh, to_underlying(Corner::E))) result ^= SLOPE_EW;
 			}
 			return result;
@@ -998,11 +1017,16 @@ static bool DrawStationStyle(int x, int y, RailType railtype, Axis axis, const S
 	const DrawTileSprites *sprites = nullptr;
 	const RailTypeInfo *rti = GetRailTypeInfo(railtype);
 	if (statspec == nullptr) return false;
-	const TileIndex map_tile = deck == nullptr ? INVALID_TILE : deck->tile;
+	/* Everything but the station scope is as seen in the rotated view. */
+	const Axis world_axis = axis;
 	const uint8_t initial_gfx = (tile & ~1u) + to_underlying(axis);
+	tile = RailStationGfxToView(initial_gfx) & ~1u;
+	axis = ToView(axis);
+	ScopedViewCallbacks view_callbacks(deck != nullptr);
+	const TileIndex map_tile = deck == nullptr ? INVALID_TILE : deck->tile;
 	auto set_scope = [&](StationResolverObject &object) {
 		if (deck != nullptr) {
-			object.station_scope.axis = axis;
+			object.station_scope.axis = world_axis;
 			object.station_scope.deck_layout = initial_gfx;
 			if (station != nullptr && station->buried_levels.contains(deck->z / int(TILE_HEIGHT))) {
 				const auto rail = _buried_tracks.find({deck->z / int(TILE_HEIGHT), deck->tile});
@@ -1109,10 +1133,10 @@ void DrawBuriedPlatform(const TileInfo &ti, RailType rt, Axis axis, BaseStation 
 	if (index != 0 && index < st.speclist.size() && DrawStationStyle(0, 0, rt, axis, st.speclist[index].spec, style & 0xFF, GetCompanyPalette(st.owner), &ti, &st)) return;
 	const bool wp = Waypoint::IsExpected(&st);
 	if (!wp) {
-		DrawRailTileSeq(&ti, GetStationTileLayout(StationType::Rail, (style & 0xFE) + to_underlying(axis)), TransparencyOption::Buildings, GetRailTypeInfo(rt)->GetRailtypeSpriteOffset(), 0, GetCompanyPalette(st.owner));
+		DrawRailTileSeq(&ti, GetStationTileLayout(StationType::Rail, RailStationGfxToView((style & 0xFE) + to_underlying(axis))), TransparencyOption::Buildings, GetRailTypeInfo(rt)->GetRailtypeSpriteOffset(), 0, GetCompanyPalette(st.owner));
 		return;
 	}
-	const bool x = axis == Axis::X;
+	const bool x = ToView(axis) == Axis::X;
 	const SpriteID rear = wp ? (x ? SPR_WAYPOINT_X_1 : SPR_WAYPOINT_Y_1) : (x ? SPR_RAIL_PLATFORM_X_REAR : SPR_RAIL_PLATFORM_Y_REAR);
 	const SpriteID front = wp ? (x ? SPR_WAYPOINT_X_2 : SPR_WAYPOINT_Y_2) : (x ? SPR_RAIL_PLATFORM_X_FRONT : SPR_RAIL_PLATFORM_Y_FRONT);
 	const auto palette = GetCompanyPalette(st.owner);
@@ -1132,7 +1156,7 @@ bool DrawBridgePlatformStyle(const TileInfo &deck, RailType railtype, Axis axis,
 	const uint16_t style = station.bridge_platform_styles[it - station.bridge_platform_tiles.begin()];
 	const uint index = style >> 8;
 	if (index == 0 || index >= station.speclist.size() || station.speclist[index].spec == nullptr) {
-		const DrawTileSprites *layout = GetStationTileLayout(StationType::Rail, (style & 0xFE) + to_underlying(axis));
+		const DrawTileSprites *layout = GetStationTileLayout(StationType::Rail, RailStationGfxToView((style & 0xFE) + to_underlying(axis)));
 		DrawTileSpriteSpan groundless{PalSpriteID{}, layout->GetSequence()};
 		DrawRailTileSeq(&deck, &groundless, TransparencyOption::Buildings, GetRailTypeInfo(railtype)->GetRailtypeSpriteOffset(), 0, GetCompanyPalette(station.owner));
 		return true;

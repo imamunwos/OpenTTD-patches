@@ -437,7 +437,31 @@ static const uint16_t AIRTYPE_SPRITE_TOTAL_COUNT           = AIRTYPE_SPRITE_COUN
 
 /* From where can we start putting NewGRFs? */
 static const SpriteID SPR_DIAGONAL_PLATFORMS_BASE = SPR_AIRTYPE_BASE + AIRTYPE_SPRITE_TOTAL_COUNT;
-static const SpriteID SPR_NEWGRFS_BASE = SPR_DIAGONAL_PLATFORMS_BASE + 32;
+/* Decks and piers of elevated railways and roads, see media/baseset/elevated_decks.py.
+ * Halves of a tile are ordered N, S, W, E. */
+static const SpriteID SPR_ELEVATED_DECK           = SPR_DIAGONAL_PLATFORMS_BASE + 32; ///< Whole tile and four halves.
+static const SpriteID SPR_ELEVATED_PARAPET        = SPR_ELEVATED_DECK + 5;     ///< One for each DiagDirection.
+static const SpriteID SPR_ELEVATED_PARAPET_CUT    = SPR_ELEVATED_PARAPET + 4;  ///< Along the cut of the four halves.
+static const SpriteID SPR_ELEVATED_EDGE           = SPR_ELEVATED_PARAPET_CUT + 4; ///< Edge without a parapet, SE and SW.
+static const SpriteID SPR_ELEVATED_RAMP           = SPR_ELEVATED_EDGE + 2;     ///< One for each uphill DiagDirection, as the following.
+static const SpriteID SPR_ELEVATED_RAMP_BACK      = SPR_ELEVATED_RAMP + 4;
+static const SpriteID SPR_ELEVATED_RAMP_FRONT     = SPR_ELEVATED_RAMP_BACK + 4;
+static const SpriteID SPR_ELEVATED_RAMP_WALL      = SPR_ELEVATED_RAMP_FRONT + 4; ///< Front with a retaining wall down to the ground.
+static const SpriteID SPR_ELEVATED_PIER_HEAD      = SPR_ELEVATED_RAMP_WALL + 4; ///< One for each Axis of the route.
+static const SpriteID SPR_ELEVATED_PIER_SHAFT     = SPR_ELEVATED_PIER_HEAD + 2;
+static const SpriteID SPR_ELEVATED_PIER_SHAFT_TOP = SPR_ELEVATED_PIER_SHAFT + 1;
+static const SpriteID SPR_ELEVATED_PIER_FOOT      = SPR_ELEVATED_PIER_SHAFT_TOP + 1;
+static const SpriteID SPR_ELEVATED_SHADOW         = SPR_ELEVATED_PIER_FOOT + 1; ///< Whole tile and four halves.
+static const SpriteID SPR_WALLED_ENTRANCE_PIT     = SPR_ELEVATED_SHADOW + 5;   ///< One for each DiagDirection in which the entrance descends.
+static const SpriteID SPR_WALLED_ENTRANCE_MOUTH   = SPR_WALLED_ENTRANCE_PIT + 4; ///< Opening below the roof, NE and NW.
+static const SpriteID SPR_WALLED_ENTRANCE_COVER   = SPR_WALLED_ENTRANCE_MOUTH + 2; ///< Roof at the lower end, one for each DiagDirection.
+static const SpriteID SPR_WALLED_ENTRANCE_WALL    = SPR_WALLED_ENTRANCE_COVER + 4; ///< Along each side of the tile.
+static const SpriteID SPR_OPEN_CUT_FLOOR          = SPR_WALLED_ENTRANCE_WALL + 4; ///< Floor of a tile dug one level down.
+static const SpriteID SPR_OPEN_CUT_WALL           = SPR_OPEN_CUT_FLOOR + 1;    ///< Walls along the NE and NW sides.
+static const SpriteID SPR_OPEN_CUT_MOUTH          = SPR_OPEN_CUT_WALL + 2;     ///< Tunnel openings in those walls.
+static const SpriteID SPR_OPEN_CUT_RIM            = SPR_OPEN_CUT_MOUTH + 2;    ///< Edge at ground level, one for each side.
+static const SpriteID SPR_WALLED_ENTRANCE_OPEN_PIT = SPR_OPEN_CUT_RIM + 4;    ///< Pits without a wall at the lower end, NE and NW.
+static const SpriteID SPR_NEWGRFS_BASE = SPR_WALLED_ENTRANCE_OPEN_PIT + 2;
 
 /* Manager face sprites */
 static const SpriteID SPR_GRADIENT = 874; // background gradient behind manager face

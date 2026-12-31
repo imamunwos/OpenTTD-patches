@@ -11,6 +11,7 @@
  */
 
 #include "stdafx.h"
+#include "elevated_rail.h"
 #include "waypoint_func.h"
 #include <set>
 #include "newgrf_object.h"
@@ -52,6 +53,7 @@
 #include "industry_map.h"
 #include "object_map.h"
 #include "newgrf_station.h"
+#include "station_cmd.h"
 #include "station_func.h"
 #include "tracerestrict.h"
 #include <queue>
@@ -750,6 +752,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 
 		/* Check for bridges above the bridge ramps. */
 		for (TileIndex tile : {tile_start, tile_end}) {
+			if (CommandCost below = CheckBuildBelowElevatedRail(tile, z_start + 2 - int(GetTileMaxZ(tile))); below.Failed()) return below;
 			if (!IsBridgeAbove(tile)) continue;
 
 			if (direction == GetBridgeAxis(tile)) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
@@ -760,6 +763,7 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
 		TileIndexDiff delta = TileOffsByAxis(direction);
 		for (TileIndex tile = tile_start + delta; tile != tile_end; tile += delta) {
 			if (GetTileMaxZ(tile) > z_start) return CommandCost(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
+			if (FindElevatedRailCell(z_start + 1, tile) != nullptr || IsElevatedPlatformBelow(z_start + 1, tile)) return CommandCost(STR_ERROR_ELEVATED_RAIL_IN_THE_WAY);
 
 			if (z_start >= (GetTileZ(tile) + _settings_game.construction.max_bridge_height)) {
 				/*
@@ -1468,7 +1472,7 @@ static void PlaceSurfaceRailPortal(TileIndex tile, CompanyID owner, uint32_t rai
 }
 
 /** Check the deck and supports above the surface opening of an underground railway. */
-static bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill)
+bool HasUndergroundPortalBridgeClearance(TileIndex tile, DiagDirection uphill)
 {
 	if (!IsBridgeAbove(tile)) return true;
 	const auto bridge = GetBridgeAboveInfo(tile);
@@ -1522,6 +1526,7 @@ CommandCost CmdUndergroundPortal(DoCommandFlags flags, TileIndex tile, uint8_t t
 	}
 	if (FindBuriedRoadTile(GetTileZ(tile), tile) != _buried_roads.end()) return CommandCost(STR_ERROR_UNDERGROUND_NO_CROSSING);
 	const auto uphill = GetInclinedSlopeDirection(GetTileSlope(tile));
+	if (IsWalledEntrance(tile)) return CommandCost(STR_ERROR_ALREADY_BUILT);
 	if (uphill == DiagDirection::Invalid || HasTileWaterGround(tile) || !HasUndergroundPortalBridgeClearance(tile, uphill) ||
 			_unfinished_portals.contains(tile) || IsTileType(tile, TileType::TunnelBridge) || IsTunnelInWay(tile, GetTileZ(tile))) return CommandCost(STR_ERROR_UNDERGROUND_PORTALS);
 	auto clear = Command<Commands::LandscapeClear>::Do(flags, tile);
@@ -2242,1530 +2247,10 @@ CommandCost CmdUndergroundRail(DoCommandFlags flags, TileIndex start, TileIndex 
 	return cost;
 }
 
-static bool IsWrongWayForBuriedRail(const BuriedTrack &rail, Trackdir td)
-{
-	return HasBit(rail.one_way, TrackdirToTrack(td)) && !HasBit(rail.signals, td);
-}
-
-bool IsWrongWayBuriedSignal(const UndergroundRouteStep &step)
-{
-	const auto rail = FindBuriedTile(std::min(step.entry_level, step.exit_level), step.tile);
-	return rail != _buried_tracks.end() && IsWrongWayForBuriedRail(rail->second, step.direction);
-}
-
-/** Query the directed signal program without applying reservation actions. */
-static std::optional<uint32_t> EvaluateUndergroundPathSignal(const BuriedTrack &rail, Trackdir td, const Train *train,
-		const TraceRestrictPreviousSignal &previous)
-{
-	if (IsWrongWayForBuriedRail(rail, td)) return std::nullopt;
-	const auto track = TrackdirToTrack(td);
-	const bool facing = HasBit(rail.signals, td);
-	if (train == nullptr) return 0;
-	const auto *program = GetBuriedSignalProgram(rail, track);
-	if (program == nullptr || !(program->actions_used_flags & TRPAUF_PF)) return 0;
-	TraceRestrictProgramInput input(rail.tile, td, [](const Train *v, const void *context, TraceRestrictPBSEntrySignalAuxField mode) -> TraceRestrictPreviousSignal {
-		if (mode == TRPESAF_RES_END_TILE) return {};
-		const auto &signal = *static_cast<const TraceRestrictPreviousSignal *>(context);
-		if (signal.tile != INVALID_TILE) {
-			/* Native YAPF also records block signal heads in the route context.
-			 * An observed non-PBS head is a known missing predecessor, so do
-			 * not fall back to a different signal near the physical vehicle. */
-			if (signal.level == INT16_MIN) {
-				const bool native_pbs = IsValidTrackdir(signal.direction) &&
-						(HasPbsSignalOnTrackdir(signal.tile, signal.direction) ||
-								(IsTileType(signal.tile, TileType::TunnelBridge) && IsTunnelBridgeSignalSimulationExit(signal.tile) &&
-										IsTunnelBridgeEffectivelyPBS(signal.tile) && TrackdirExitsTunnelBridge(signal.tile, signal.direction)));
-				if (!native_pbs) return {};
-			}
-			return signal;
-		}
-		return VehiclePosTraceRestrictPreviousSignalCallback(v, nullptr, mode);
-	}, &previous);
-	input.buried_signal_owner = static_cast<Owner>(rail.owner);
-	input.buried_signal_facing = facing;
-	input.buried_signal_level = rail.level;
-	TraceRestrictProgramResult result;
-	program->Execute(train, input, result);
-	if (result.flags & TRPRF_DENY) return std::nullopt;
-	return result.penalty;
-}
-
-bool CanPassBuriedLegacyOutlet(const Train *train, const UndergroundRouteStep &step)
-{
-	assert(GetBuriedLegacySignal(step) == BuriedLegacySignal::PbsOutlet);
-	const auto &rail = _buried_tracks.at({step.entry_level, step.tile});
-	return EvaluateUndergroundPathSignal(rail, step.direction, train, {step.tile, step.direction, rail.level}).has_value();
-}
-
-/** Reservation-only occupancy cost for station/waypoint platform planning.
- * Buried signals have no stored block state, so an occupied platform is priced
- * like a reserved station tile and other occupied track like a reserved
- * crossing, mirroring native YAPF. This is deliberately not a red-signal
- * penalty: see the GetSignalAspect @todo in underground_reservation.h for the
- * deferred block-signal alignment. */
-static uint32_t EvaluateBuriedOccupancyPenalty(const Train *train, const BuriedTrack &rail, const UndergroundRouteStep &step)
-{
-	if (train == nullptr || _underground_reservations.IsFreeFor(train->index, step)) return 0;
-	const auto &settings = _settings_game.pf.yapf;
-	if (rail.facility != UINT16_MAX && !rail.IsDepot() && GetBuriedPlatformPosition(step, rail.facility).has_value()) {
-		return settings.rail_pbs_station_penalty;
-	}
-	int cost = settings.rail_pbs_cross_penalty;
-	if (!IsDiagonalTrackdir(step.direction)) cost = (cost * YAPF_TILE_CORNER_LENGTH) / YAPF_TILE_LENGTH;
-	return cost;
-}
-
-/* A topology-only search has no vehicle to constrain, but still needs a valid rail type. */
-static bool CanSearchUndergroundRailLabel(uint32_t label, const RailTypes *compatible)
-{
-	const RailType type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(label));
-	return type != INVALID_RAILTYPE && (compatible == nullptr || compatible->Test(type));
-}
-
-RailType GetBuriedPortalRailType(TileIndex portal)
-{
-	const auto found = _unfinished_portals.find(portal);
-	if (found == _unfinished_portals.end()) return INVALID_RAILTYPE;
-	return GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(found->second));
-}
-
-bool BuriedRail90DegTurnDisallowed(Trackdir previous_direction, RailType previous_type, const BuriedTrack &next, bool forbid_90_deg)
-{
-	dbg_assert(IsValidTrackdir(previous_direction));
-	const RailType next_type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(next.label));
-	return Rail90DegTurnDisallowed(previous_type, next_type, forbid_90_deg);
-}
-
-static bool IsSearchPortalExit(TileIndex tile, int level, DiagDirection travel, Owner owner, const Train *train, const RailTypes *compatible)
-{
-	if (!IsValidTile(tile) || level != GetTileZ(tile) || GetInclinedSlopeDirection(GetTileSlope(tile)) != ReverseDiagDir(travel)) return false;
-	const auto target = _unfinished_portals.find(tile);
-	if (target == _unfinished_portals.end() || !CanSearchUndergroundRailLabel(target->second, compatible)) return false;
-	return train != nullptr ? IsInfraTileUsageAllowed(VehicleType::Train, train->owner, tile) : IsTileOwner(tile, owner);
-}
-
-/** Explore physical rail from a mouth, keeping direction and height distinct at crossings. */
-static UndergroundConnections SearchUnderground(TileIndex entrance, TileIndex destination, std::vector<UndergroundRouteStep> *route, const Train *train, StationID station, const UndergroundRouteStep *from = nullptr, bool stop_before_signal = false, uint clearance = 0, bool follow_incoming = false,
-		const std::function<bool(const UndergroundRouteStep &)> *visit = nullptr, const UndergroundRouteStep *goal = nullptr,
-		TraceRestrictPreviousSignal first_signal = {}, std::map<TileIndex, UndergroundPathSignal> *exit_signals = nullptr,
-		const std::function<bool(const UndergroundRouteStep &)> *allow_step = nullptr, uint64_t *goal_cost = nullptr, FindDepotData *workshop = nullptr,
-		bool seek_workshop = false, DepotID depot_target = DepotID::Invalid())
-{
-	UndergroundConnections result;
-	if (route != nullptr) route->clear();
-	const auto portal = from == nullptr ? _unfinished_portals.find(entrance) :
-			IsBuriedPortal(*from) ? _unfinished_portals.find(from->tile) : _unfinished_portals.end();
-	const auto origin_rail = from == nullptr ? _buried_tracks.end() : FindBuriedTile(std::min(from->entry_level, from->exit_level), from->tile);
-	if (portal == _unfinished_portals.end() && origin_rail == _buried_tracks.end()) return result;
-	const DiagDirection dir = from == nullptr ? GetInclinedSlopeDirection(GetTileSlope(entrance)) : TrackdirToExitdir(from->direction);
-	if (dir == DiagDirection::Invalid) return result;
-	if (origin_rail != _buried_tracks.end() && origin_rail->second.IsDepot() &&
-			origin_rail->second.depot_facing != dir) return result;
-	const Owner owner = portal != _unfinished_portals.end() ? GetTileOwner(portal->first) : Owner{origin_rail->second.owner};
-	if (train != nullptr && !IsInfraUsageAllowed(VehicleType::Train, train->owner, owner)) return result;
-	const uint32_t label = portal != _unfinished_portals.end() ? portal->second : origin_rail->second.label;
-	RailTypes compatible;
-	if (train != nullptr) {
-		if (train->railtypes.Any()) {
-			compatible = train->GetIndirectCompatibleRailTypes();
-		} else {
-			/* A consist without a populated cache may continue on its current
-			 * type, but do not let it choose a differently typed exit. */
-			const RailType current = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(label));
-			if (current == INVALID_RAILTYPE) return result;
-			compatible.Set(current);
-		}
-	}
-	const RailTypes *required_types = train == nullptr ? nullptr : &compatible;
-	/* An already occupied piece is the origin of a continuation, not a
-	 * new entry that has to be booked from the surface. */
-	if (from == nullptr && !CanSearchUndergroundRailLabel(label, required_types)) return result;
-	const auto can_use_rail = [&](const BuriedTrack &rail) {
-		const bool allowed = train != nullptr ? IsInfraUsageAllowed(VehicleType::Train, train->owner, Owner{rail.owner}) : rail.owner == owner.base();
-		return allowed && (rail.label == label || CanSearchUndergroundRailLabel(rail.label, required_types));
-	};
-	const bool forbid_90_deg = _settings_game.pf.forbid_90_deg;
-	using Position = std::tuple<TileIndex, int, DiagDirection, TraceRestrictPreviousSignal, Trackdir, RailType>;
-	uint32_t entry_penalty = 0;
-	if (from == nullptr) {
-		const auto rail = _buried_tracks.find({GetTileZ(entrance), entrance});
-		if (rail != _buried_tracks.end() && rail->second.signals != 0) {
-			const auto td = DiagDirToDiagTrackdir(follow_incoming ? ReverseDiagDir(dir) : dir);
-			const UndergroundRouteStep step{entrance, td, rail->second.level, rail->second.level};
-			const auto previous = GetBuriedLegacySignal(step) == BuriedLegacySignal::PbsOutlet ?
-					TraceRestrictPreviousSignal{entrance, td, rail->second.level} : first_signal;
-			const auto penalty = EvaluateUndergroundPathSignal(rail->second, td, train, previous);
-			if (!penalty) return result;
-			entry_penalty = *penalty;
-			result.has_junction = true;
-			if (train != nullptr && !follow_incoming && HasBit(rail->second.signals, td)) first_signal = {entrance, td, rail->second.level};
-		}
-	} else if (train != nullptr && !follow_incoming && origin_rail != _buried_tracks.end() && HasBit(origin_rail->second.signals, from->direction)) {
-		first_signal = {from->tile, from->direction, origin_rail->second.level};
-	}
-	const Trackdir entry_direction = forbid_90_deg ? (from == nullptr ? DiagDirToDiagTrackdir(dir) : from->direction) : INVALID_TRACKDIR;
-	const RailType entry_type = forbid_90_deg ? GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(label)) : INVALID_RAILTYPE;
-	const Position first{AddTileIndexDiffCWrap(from == nullptr ? entrance : from->tile, TileIndexDiffCByDiagDir(dir)), from == nullptr ? GetTileZ(entrance) : int(from->exit_level), dir, first_signal, entry_direction, entry_type};
-	/* A stable tie-break preserves track order on equal-cost routes. Keep physical
-	 * depth separate: a programmed penalty is not extra track or braking distance. */
-	struct Node {
-		uint64_t cost;
-		size_t sequence;
-		Position position;
-		uint depth;
-		uint clearance_distance;
-		bool operator<(const Node &other) const { return std::tie(cost, sequence) > std::tie(other.cost, other.sequence); }
-	};
-	std::priority_queue<Node> frontier;
-	size_t sequence = 0;
-	frontier.push({entry_penalty, sequence++, first, 0, 0});
-	uint64_t best_facility_cost = UINT64_MAX;
-	/* Occupancy pricing is a platform concern (stations and rail waypoints).
-	 * Depot and exit searches compare raw distances, so leave their costs
-	 * untouched; they always pass an invalid station here. */
-	const bool priced_facility = train != nullptr && BaseStation::GetIfValid(station) != nullptr;
-	/* Keep predecessors only when a caller needs the actual route. */
-	std::map<Position, std::pair<Position, UndergroundRouteStep>> predecessors;
-	std::map<Position, uint64_t> best_cost{{first, entry_penalty}};
-	/* This search follows already-built track. The length limit is enforced by
-	 * tunnel construction; visited (tile, layer, direction) bounds exploration. */
-	while (!frontier.empty()) {
-		const auto node = frontier.top();
-		frontier.pop();
-		if (node.cost >= best_facility_cost) break;
-		const auto &[tile, level, travel, previous_signal, incoming_direction, incoming_type] = node.position;
-		const uint depth = node.depth;
-		if (!IsValidTile(tile) || best_cost.at(node.position) != node.cost) continue;
-		if (_unfinished_portals.contains(tile) && level == GetTileZ(tile)) {
-			const bool at_origin_portal = from == nullptr && tile == entrance;
-			if (at_origin_portal) continue;
-			if (!IsSearchPortalExit(tile, level, travel, owner, train, required_types)) {
-				/* A portal facing the other way is an entrance mouth, not an
-				 * outlet for this search direction. */
-				continue;
-			} else {
-			const auto portal_level = static_cast<int16_t>(level);
-			if (allow_step != nullptr && !(*allow_step)({tile, DiagDirToDiagTrackdir(travel), portal_level, portal_level})) continue;
-			uint32_t exit_penalty = 0;
-			auto last_signal = previous_signal;
-			const auto rail = _buried_tracks.find({level, tile});
-			if (rail != _buried_tracks.end() && rail->second.signals != 0) {
-				const auto td = DiagDirToDiagTrackdir(follow_incoming ? ReverseDiagDir(travel) : travel);
-				const UndergroundRouteStep step{tile, td, rail->second.level, rail->second.level};
-				const auto previous = GetBuriedLegacySignal(step) == BuriedLegacySignal::PbsOutlet ?
-						TraceRestrictPreviousSignal{tile, td, rail->second.level} : previous_signal;
-				const auto penalty = EvaluateUndergroundPathSignal(rail->second, td, train, previous);
-				if (!penalty) continue;
-				exit_penalty = *penalty;
-				result.has_junction = true;
-				if (HasBit(rail->second.signals, td)) last_signal = {tile, td, rail->second.level};
-			}
-			/* Adjacent mouths link only when both have physical rail at the
-			 * portal level. Bare portal objects cannot form a railway. */
-			const auto entry = depth == 0 && from == nullptr ? FindBuriedTile(level, entrance) : _buried_tracks.end();
-			const auto portal_track = DiagDirToDiagTrack(travel);
-			const bool direct = entry != _buried_tracks.end() && rail != _buried_tracks.end() &&
-					can_use_rail(entry->second) && can_use_rail(rail->second) &&
-					HasBit(entry->second.bits, portal_track) && HasBit(rail->second.bits, portal_track) &&
-					entry->second.uphill == DiagDirection::Invalid && rail->second.uphill == DiagDirection::Invalid;
-			if ((depth > 0 || from != nullptr || direct) && result.exits.try_emplace(tile, depth + 1).second) {
-				/* A mixed route cannot be flattened into one native rail type. */
-				if (_unfinished_portals.at(tile) != label || (direct && (entry->second.label != label || rail->second.label != label))) result.has_junction = true;
-				result.exit_penalty.emplace(tile, node.cost + exit_penalty - uint64_t(depth) * YAPF_TILE_LENGTH);
-				if (exit_signals != nullptr && last_signal.tile != INVALID_TILE) {
-					exit_signals->emplace(tile, UndergroundPathSignal{last_signal.tile, last_signal.direction, last_signal.level});
-				}
-				if (route != nullptr && tile == destination) {
-					Position pos = node.position;
-					while (pos != first) {
-						const auto &previous = predecessors.at(pos);
-						route->push_back(previous.second);
-						pos = previous.first;
-					}
-					std::reverse(route->begin(), route->end());
-				}
-			}
-			/* An exit immediately backed by an entrance is a portal-to-portal
-			 * link, not a surface outlet. Continue on the buried rail beyond
-			 * the entrance; otherwise the search would stop at a bare portal. */
-			const TileIndex link_tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(travel));
-			const TileIndex prev_tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(ReverseDiagDir(travel)));
-			const TileIndex after_tile = IsValidTile(link_tile) ? AddTileIndexDiffCWrap(link_tile, TileIndexDiffCByDiagDir(travel)) : INVALID_TILE;
-			const auto prev_rail = IsValidTile(prev_tile) ? _buried_tracks.find({level, prev_tile}) : _buried_tracks.end();
-			const auto after_rail = IsValidTile(after_tile) ? _buried_tracks.find({level, after_tile}) : _buried_tracks.end();
-			const auto link_portal = IsValidTile(link_tile) ? _unfinished_portals.find(link_tile) : _unfinished_portals.end();
-			const bool link_ok = route == nullptr || tile != destination;
-			if (link_ok && link_portal != _unfinished_portals.end() && GetTileZ(link_tile) == level &&
-					GetInclinedSlopeDirection(GetTileSlope(link_tile)) == travel &&
-					CanSearchUndergroundRailLabel(link_portal->second, required_types) &&
-					(train != nullptr ? IsInfraTileUsageAllowed(VehicleType::Train, train->owner, link_tile) : IsTileOwner(link_tile, owner)) &&
-					prev_rail != _buried_tracks.end() && after_rail != _buried_tracks.end() &&
-					can_use_rail(prev_rail->second) && can_use_rail(after_rail->second) &&
-					prev_rail->second.uphill == DiagDirection::Invalid && after_rail->second.uphill == DiagDirection::Invalid &&
-					HasBit(prev_rail->second.bits, DiagDirToDiagTrack(travel)) &&
-					HasBit(after_rail->second.bits, DiagDirToDiagTrack(travel)) &&
-					(allow_step == nullptr || (*allow_step)({link_tile, DiagDirToDiagTrackdir(travel), portal_level, portal_level}))) {
-				const auto link_type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(after_rail->second.label));
-				const Trackdir link_td = DiagDirToDiagTrackdir(travel);
-				const Position link_position{link_tile, static_cast<int>(level), travel, last_signal, link_td, link_type};
-				const Position successor{after_tile, static_cast<int>(level), travel, last_signal, link_td, link_type};
-				if (link_portal->second != label || prev_rail->second.label != link_portal->second ||
-						after_rail->second.label != link_portal->second ||
-						prev_rail->second.owner != after_rail->second.owner) result.has_junction = true;
-				/* The exit portal's signal program still applies when the rail
-				 * continues directly into an adjacent entrance. */
-				const uint64_t link_cost = node.cost + exit_penalty + 2 * YAPF_TILE_LENGTH;
-				const auto [best_link, fresh_link] = best_cost.try_emplace(successor, link_cost);
-				const bool better_link = fresh_link || link_cost < best_link->second;
-				if (better_link) {
-					best_link->second = link_cost;
-					if (route != nullptr) {
-						predecessors.insert_or_assign(link_position,
-								std::make_pair(node.position, UndergroundRouteStep{tile, link_td, portal_level, portal_level}));
-						predecessors.insert_or_assign(successor,
-								std::make_pair(link_position, UndergroundRouteStep{link_tile, link_td, portal_level, portal_level}));
-					}
-					frontier.push({link_cost, sequence++, successor, depth + 2, node.clearance_distance + 2 * TILE_SIZE});
-				}
-			}
-			continue;
-			}
-		}
-		auto it = FindBuriedTile(level, tile);
-		if (it == _buried_tracks.end()) continue;
-		const auto &rail = it->second;
-		/* A mixed-type route needs per-piece reservations even on a straight line. */
-		if (rail.owner == owner.base() ? rail.label != label : train != nullptr && IsInfrastructureSharingEnabled(VehicleType::Train)) result.has_junction = true;
-		if (!can_use_rail(rail)) continue;
-		const RailType rail_type = forbid_90_deg ? GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(rail.label)) : INVALID_RAILTYPE;
-		TrackBits bits = static_cast<TrackBits>(rail.bits & DiagdirReachesTracks(travel));
-		if (bits == TRACK_BIT_NONE) continue;
-		if (forbid_90_deg && BuriedRail90DegTurnDisallowed(incoming_direction, incoming_type, rail, forbid_90_deg)) {
-			/* The same mask as the surface follower applies when entering a tile. */
-			bits &= TrackdirBitsToTrackBits(~TrackdirCrossesTrackdirs(incoming_direction));
-			if (bits == TRACK_BIT_NONE) continue;
-		}
-		for (Track piece : SetTrackBitIterator(bits)) {
-			const auto directed = TrackEnterdirToTrackdir(piece, travel);
-			const auto physical = GetBuriedRailStep(rail, level, directed);
-			if (!physical) continue;
-			if (depth >= _settings_game.construction.max_tunnel_length || rail.signals != 0 || rail.HasFacility()) result.has_junction = true; // Signalled routes require per-piece reservations.
-			const Trackdir signal_direction = follow_incoming ? ReverseTrackdir(directed) : directed;
-			const bool prohibited = HasBit(rail.one_way, piece) && !HasBit(rail.signals, signal_direction);
-			if (stop_before_signal && depth > 0 && (HasBit(rail.signals, directed) || prohibited)) {
-				/* End on the approach side. Crossing the signal will still
-				 * require a new non-conflicting reservation. */
-				for (Position pos = node.position; pos != first;) {
-					const auto &previous = predecessors.at(pos);
-					route->push_back(previous.second);
-					pos = previous.first;
-				}
-				std::reverse(route->begin(), route->end());
-				return result;
-			}
-			const auto penalty = EvaluateUndergroundPathSignal(rail, signal_direction, train, previous_signal);
-			if (!penalty) continue;
-			const auto exit = TrackdirToExitdir(directed);
-			const TileIndex next_tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(exit));
-			const auto &current = *physical;
-			const int next_level = current.exit_level;
-			/* The back wall is closed even when the next tile carries matching rail.
-			 * Check before exposing the step to incoming and outgoing searches. */
-			const bool is_depot = rail.IsDepot();
-			if (is_depot && (rail.depot_facing != ReverseDiagDir(exit) || level != next_level)) continue;
-			if (visit != nullptr && !(*visit)(current)) return result;
-			if (allow_step != nullptr && !(*allow_step)(current)) continue;
-			const uint32_t occupancy = priced_facility ? EvaluateBuriedOccupancyPenalty(train, rail, current) : 0;
-			const auto cost = node.cost + YAPF_TILE_LENGTH + *penalty + occupancy;
-			/* Price workshops during the same directed search as outlets. Only
-			 * compatible, signal-permitted rail reaches this point. */
-			if (workshop != nullptr && train != nullptr && cost < workshop->best_length && is_depot) {
-				if (IsInfraUsageAllowed(VehicleType::Train, train->owner, Owner{rail.owner})) {
-					if (const auto *d = Depot::GetIfValid(DepotID{rail.depot})) {
-						workshop->tile = tile;
-						workshop->best_length = static_cast<uint>(cost);
-						workshop->buried_depot = d->index;
-					}
-				}
-			}
-			const auto save_facility_route = [&]() {
-				best_facility_cost = cost;
-				route->clear();
-				route->push_back(current);
-				for (Position pos = node.position; pos != first;) {
-					const auto &previous = predecessors.at(pos);
-					route->push_back(previous.second);
-					pos = previous.first;
-				}
-				if (from == nullptr) route->push_back({entrance, DiagDirToDiagTrackdir(dir), int16_t(GetTileZ(entrance)), int16_t(GetTileZ(entrance))});
-				std::reverse(route->begin(), route->end());
-			};
-			/* Only a destination may consume this terminal step. Never enqueue
-			 * its successor, including for a station or portal beyond the depot. */
-			if (is_depot) {
-				const bool matches = depot_target != DepotID::Invalid() ? rail.depot == depot_target.base() :
-						(seek_workshop && station == StationID::Invalid());
-				if (!matches || cost >= best_facility_cost ||
-						(seek_workshop && depot_target == DepotID::Invalid() && from != nullptr && tile == from->tile && level == from->entry_level)) continue;
-				const auto *d = Depot::GetIfValid(DepotID{rail.depot});
-				if (d != nullptr && train != nullptr && IsInfraUsageAllowed(VehicleType::Train, train->owner, Owner{rail.owner})) save_facility_route();
-				continue;
-			}
-			if (goal != nullptr && current.tile == goal->tile && current.direction == goal->direction &&
-					current.entry_level == goal->entry_level && current.exit_level == goal->exit_level) {
-				if (goal_cost != nullptr) *goal_cost = cost;
-				route->push_back(current);
-				for (Position pos = node.position; pos != first;) {
-					const auto &previous = predecessors.at(pos);
-					route->push_back(previous.second);
-					pos = previous.first;
-				}
-				std::reverse(route->begin(), route->end());
-				return result;
-			}
-			/* Detect facing and trailing junctions. A one-exit native tunnel must
-			 * never consume a branch merely because it was approached backwards. */
-			if (!HasExactlyOneBit(bits) || !HasExactlyOneBit(rail.bits & DiagdirReachesTracks(ReverseDiagDir(exit)))) result.has_junction = true;
-			const auto next_signal = train != nullptr && !follow_incoming && HasBit(rail.signals, signal_direction) ?
-					TraceRestrictPreviousSignal{tile, signal_direction, rail.level} : previous_signal;
-			Position successor{next_tile, next_level, exit, next_signal,
-					forbid_90_deg ? directed : INVALID_TRACKDIR,
-					forbid_90_deg ? rail_type : INVALID_RAILTYPE};
-			const uint distance = node.clearance_distance + (IsDiagonalTrackdir(directed) ? TILE_SIZE : TILE_SIZE / 2);
-			const auto [best, fresh] = best_cost.try_emplace(successor, cost);
-			const bool better = fresh || cost < best->second;
-			if (better) {
-				best->second = cost;
-				if (route != nullptr) predecessors.insert_or_assign(successor, std::make_pair(node.position,
-						UndergroundRouteStep{tile, directed, static_cast<int16_t>(level), static_cast<int16_t>(next_level)}));
-			}
-			if (clearance != 0) {
-				if (distance >= clearance) {
-					route->push_back({tile, directed, static_cast<int16_t>(level), static_cast<int16_t>(next_level)});
-					for (Position pos = node.position; pos != first;) {
-						const auto &previous = predecessors.at(pos);
-						route->push_back(previous.second);
-						pos = previous.first;
-					}
-					std::reverse(route->begin(), route->end());
-					return result;
-				}
-			}
-			if (station != StationID::Invalid() && rail.facility == station.base() && cost < best_facility_cost) {
-				/* A diagonal station can also carry an ordinary track on the same
-				 * tile. Stop only on its platform and at the end this train can reach. */
-				const auto platform = GetBuriedPlatformPosition(current, rail.facility);
-				if (platform.has_value()) {
-					const auto following = NextBuriedPlatformPosition(next_level, *platform, rail.facility);
-					const auto next_rail = following.has_value() ? FindBuriedTile(next_level, following->tile) : _buried_tracks.end();
-					if (next_rail == _buried_tracks.end() || !can_use_rail(next_rail->second)) {
-						save_facility_route();
-						continue;
-					}
-				}
-			}
-			if (better) frontier.push({cost, sequence++, successor, depth + 1, distance});
-		}
-	}
-	return result;
-}
-
-UndergroundConnections VisitBuriedRailAhead(const UndergroundRouteStep &from, const std::function<bool(const UndergroundRouteStep &)> &visit)
-{
-	return SearchUnderground(from.tile, INVALID_TILE, nullptr, nullptr, StationID::Invalid(), &from, false, 0, false, &visit);
-}
-
-std::vector<UndergroundRouteStep> PlanBuriedRailToStep(const Train *train, const UndergroundRouteStep &from, const UndergroundRouteStep &goal, size_t &budget,
-		const std::function<bool(const UndergroundRouteStep &)> &allow_step, uint64_t *cost)
-{
-	std::vector<UndergroundRouteStep> route;
-	const std::function<bool(const UndergroundRouteStep &)> spend = [&budget](const auto &) {
-		if (budget == 0) return false;
-		--budget;
-		return true;
-	};
-	SearchUnderground(from.tile, INVALID_TILE, &route, train, StationID::Invalid(), &from, false, 0, false,
-			&spend, &goal, {}, nullptr, allow_step ? &allow_step : nullptr, cost);
-	return route;
-}
-
-UndergroundConnections FindUndergroundConnections(TileIndex entrance, TileIndex destination, std::vector<UndergroundRouteStep> *route, const Train *train)
-{
-	return SearchUnderground(entrance, destination, route, train, StationID::Invalid());
-}
-
-UndergroundConnections FindUndergroundConnectionsWithSignals(TileIndex entrance, TileIndex destination,
-		std::vector<UndergroundRouteStep> *route, const Train *train, UndergroundPathSignal previous,
-		std::map<TileIndex, UndergroundPathSignal> *exit_signals, FindDepotData *workshop)
-{
-	const auto [tile, direction, level] = previous;
-	return SearchUnderground(entrance, destination, route, train, StationID::Invalid(), nullptr, false, 0, false,
-			nullptr, nullptr, {tile, direction, level}, exit_signals, nullptr, nullptr, workshop);
-}
-
-/** Walk backwards from a mouth to find a structurally connected incoming route. */
-bool HasIncomingUndergroundConnection(TileIndex mouth)
-{
-	return !SearchUnderground(mouth, INVALID_TILE, nullptr, nullptr, StationID::Invalid(), nullptr, false, 0, true).exits.empty();
-}
-
-static UndergroundRouteStep ReverseBuriedStep(UndergroundRouteStep step)
-{
-	step.direction = ReverseTrackdir(step.direction);
-	std::swap(step.entry_level, step.exit_level);
-	return step;
-}
-
-FindDepotData FindClosestDepotFromBuried(const Train *train, int max_distance)
-{
-	FindDepotData best;
-	const int limit = max_distance > 0 ? max_distance : INT_MAX;
-	const auto consider = [&](const FindDepotData &surface, uint64_t buried_cost, bool reverse) {
-		if (surface.best_length == UINT_MAX) return;
-		const uint64_t total = buried_cost + surface.best_length;
-		if (total <= static_cast<uint64_t>(limit) && total < best.best_length) {
-			best = surface;
-			best.best_length = static_cast<uint>(total);
-			best.reverse = reverse;
-		}
-	};
-
-	for (bool reverse : {false, true}) {
-		const Train *part = reverse ? train->GetMovingBack() : train->GetMovingFront();
-		const auto position = GetTrainBuriedPosition(part);
-		if (!position.has_value()) {
-			/* A train entering the tunnel can still have its rear on the surface. */
-			if (reverse && !IsTrainOnBuriedRail(part) && IsValidTile(part->tile)) {
-				const auto td = part->GetVehicleTrackdir();
-				if (IsValidTrackdir(td) && HasTrackdir(GetTileTrackdirBits(part->tile, TransportType::Rail, 0), ReverseTrackdir(td))) {
-					consider(YapfTrainFindDepotFrom(train, part->tile, ReverseTrackdir(td), max_distance), 0, true);
-				}
-			}
-			continue;
-		}
-
-		const auto from = reverse ? ReverseBuriedStep(*position) : *position;
-		const auto find_from_exit = [&](TileIndex exit, uint64_t buried_cost, UndergroundPathSignal signal) {
-			/* A zero YAPF budget means unlimited, not that no surface step is left. */
-			if (buried_cost >= static_cast<uint64_t>(limit) || buried_cost >= best.best_length) return;
-			const int remaining = max_distance > 0 ? limit - static_cast<int>(buried_cost) : 0;
-			consider(YapfTrainFindDepotFromBuriedExit(train, exit, remaining, signal), buried_cost, reverse);
-		};
-
-		if (IsBuriedPortalExit(from)) {
-			UndergroundPathSignal signal{INVALID_TILE, INVALID_TRACKDIR, INT16_MIN};
-			if (const auto rail = _buried_tracks.find({from.entry_level, from.tile}); rail != _buried_tracks.end() && HasBit(rail->second.signals, from.direction)) {
-				signal = {from.tile, from.direction, from.entry_level};
-			}
-			find_from_exit(from.tile, 0, signal);
-			continue;
-		}
-
-		std::map<TileIndex, UndergroundPathSignal> signals;
-		FindDepotData workshop;
-		const auto network = SearchUnderground(from.tile, INVALID_TILE, nullptr, train, StationID::Invalid(), &from, false, 0, false,
-				nullptr, nullptr, {}, &signals, nullptr, nullptr, &workshop);
-		consider(workshop, 0, reverse);
-		for (const auto &[exit, distance] : network.exits) {
-			const auto previous = signals.find(exit);
-			find_from_exit(exit, uint64_t(distance) * YAPF_TILE_LENGTH + network.exit_penalty.at(exit),
-					previous != signals.end() ? previous->second : UndergroundPathSignal{INVALID_TILE, INVALID_TRACKDIR, INT16_MIN});
-		}
-	}
-	return best;
-}
-
-struct BuriedRouteTarget {
-	StationID station = StationID::Invalid();
-	DepotID depot = DepotID::Invalid();
-
-	bool Valid() const { return this->station != StationID::Invalid() || this->depot != DepotID::Invalid(); }
-};
-
-static BuriedRouteTarget GetBuriedRouteTarget(const Order &order)
-{
-	if (const auto *d = GetOrderedBuriedRailDepot(order)) return {StationID::Invalid(), d->index};
-	return {order.GetDestination().ToStationID(), DepotID::Invalid()};
-}
-
-static BuriedRouteTarget GetBuriedRouteTarget(const Train *train)
-{
-	if (IsCoupleTargetBuried(train)) {
-		const Train *target = Train::GetIfValid(train->Primary()->couple_target);
-		return {GetTrainCouplingStation(target->Primary()), DepotID::Invalid()};
-	}
-	return GetBuriedRouteTarget(train->current_order);
-}
-
-/** A reversing train needs a legal block beyond the waypoint for its trailing end. */
-static void FindBuriedFacilityRoute(const Train *train, TileIndex entrance, const BuriedRouteTarget &target, const UndergroundRouteStep *from,
-		std::vector<UndergroundRouteStep> &route, const std::function<bool(const UndergroundRouteStep &)> *allow_step = nullptr)
-{
-	SearchUnderground(entrance, INVALID_TILE, &route, train, target.station, from, false, 0, false, nullptr, nullptr, {}, nullptr, allow_step,
-			nullptr, nullptr, false, target.depot);
-	if (route.empty() || !train->current_order.IsType(OT_GOTO_WAYPOINT) || !train->current_order.GetWaypointFlags().Test(OrderWaypointFlag::Reverse)) return;
-	std::vector<UndergroundRouteStep> runout;
-	SearchUnderground(entrance, INVALID_TILE, &runout, train, StationID::Invalid(), &route.back(), false, train->gcache.cached_total_length,
-			false, nullptr, nullptr, {}, nullptr, allow_step);
-	route.insert(route.end(), runout.begin(), runout.end());
-}
-
-/** A previously booked through route can lead past the wrong branch after
- * the next order becomes known during a station stop. */
-bool WaitForBuriedWaypointRoute(const Train *train)
-{
-	if (train->cur_speed != 0 || train->reverse_distance != 0 || !train->current_order.IsType(OT_GOTO_WAYPOINT)) return false;
-	const auto *front = train->GetMovingFront();
-	const TileIndex here = TileVirtXY(front->x_pos, front->y_pos);
-	const auto rail = _buried_tracks.find({front->z_pos / int(TILE_HEIGHT), here});
-	if (rail == _buried_tracks.end() || rail->second.facility == UINT16_MAX || rail->second.facility != train->last_station_visited.base()) return false;
-	const auto target = GetBuriedRouteTarget(train);
-	const auto *wp = Waypoint::GetIfValid(target.station);
-	if (wp == nullptr || wp->buried_level == INT16_MIN) return false;
-
-	const auto &path = _underground_reservations.Claims().at(train->index);
-	const auto end = path.route.begin() + path.end;
-	const auto head = std::find_if(path.route.begin() + path.first, end, [here, front](const auto &pc) { return pc.MatchesPosition(here, front->z_pos); });
-	if (head == end || std::any_of(head, path.route.end(), [target](const auto &pc) {
-		const auto tr = FindBuriedTile(pc.entry_level, pc.tile);
-		return tr != _buried_tracks.end() && tr->second.facility == target.station.base();
-	})) return false;
-	/* Stuck trains are re-examined from the 20-tick PBS retry; its phase may
-	 * never hit this 16-tick modulo, so allow the retry tick through. */
-	const bool stuck_retry = train->flags.Test(VehicleRailFlag::Stuck) && train->wait_counter != 0 &&
-			_settings_game.pf.path_backoff_interval != 0 &&
-			train->wait_counter % _settings_game.pf.path_backoff_interval == 0;
-	if ((train->tick_counter & 15) != 0 && !stuck_retry) return true;
-	const auto pivot = std::next(head) == end ? head : std::next(head);
-	std::vector<UndergroundRouteStep> route;
-	FindBuriedFacilityRoute(train, front->tile, target, &*pivot, route);
-	/* If the target waypoint is not reachable from the current buried route
-	 * without surfacing, do not hold the train at the waypoint platform: let
-	 * it continue to the portal and replan on the surface. */
-	if (route.empty()) return false;
-	return !_underground_reservations.RedirectAhead(train->index, pivot - path.route.begin(), route);
-}
-
-static bool HasBuriedStationDestination(const Train *train)
-{
-	const Order &order = train->current_order;
-	if (order.IsBaseStationOrder() || GetOrderedBuriedRailDepot(order) != nullptr ||
-			(order.IsType(OT_WAIT_COUPLE) && order.HasWaitCoupleStation())) return true;
-	return IsCoupleTargetBuried(train);
-}
-
-static bool SameBuriedRouteStep(const UndergroundRouteStep &a, const UndergroundRouteStep &b);
-
-static void FindUnassignedWorkshopRoute(const Train *train, TileIndex entrance, const UndergroundRouteStep *from,
-		std::vector<UndergroundRouteStep> &route)
-{
-	SearchUnderground(entrance, INVALID_TILE, &route, train, StationID::Invalid(), from, false, 0, false,
-			nullptr, nullptr, {}, nullptr, nullptr, nullptr, nullptr, true);
-}
-
-std::vector<UndergroundRouteStep> UndergroundStationApproach(const Train *train, TileIndex from, Trackdir td)
-{
-	std::vector<UndergroundRouteStep> route;
-	const bool unordered = train->current_order.IsType(OT_NOTHING) && train->GetNumOrders() == 0;
-	if ((!unordered && !HasBuriedStationDestination(train)) || _unfinished_portals.empty()) return route;
-	const auto entrance = GetUndergroundApproach(from, td);
-	if (entrance == INVALID_TILE || !CanUseUndergroundEntrance(train, entrance)) return route;
-	if (unordered) {
-		FindUnassignedWorkshopRoute(train, entrance, nullptr, route);
-		return route;
-	}
-	if (train->current_order.IsType(OT_GOTO_COUPLE) && IsCoupleTargetBuried(train)) {
-		const Train *target = Train::GetIfValid(train->Primary()->couple_target);
-		if (target == nullptr) return route;
-		const Train *waiting = target->Primary();
-		const auto portal = GetBuriedRailPortal(entrance);
-		if (!portal.has_value()) return route;
-
-		std::multimap<TileIndex, UndergroundRouteStep> footprint;
-		for (const Train *part = waiting->First(); part != nullptr; part = part->Next()) {
-			if (const auto step = GetTrainBuriedPosition(part); step.has_value()) footprint.emplace(step->tile, *step);
-		}
-
-		std::set<const Train *> visited;
-		std::optional<std::vector<UndergroundRouteStep>> best;
-		std::tuple<uint64_t, uint32_t, Trackdir, bool> best_key{};
-		const Train *const first = waiting->First();
-		const Train *const last = waiting->Last();
-		for (const Train *end : {first, last}) {
-			if (!visited.insert(end).second) continue;
-			const auto piece = GetTrainBuriedPosition(end);
-			if (!piece.has_value()) continue;
-			for (bool reverse : {false, true}) {
-				const auto goal = reverse ? ReverseBuriedStep(*piece) : *piece;
-				const std::function<bool(const UndergroundRouteStep &)> allow_step = [&](const auto &step) {
-					if (SameBuriedRouteStep(step, goal)) return true;
-					const auto [begin, overlap_end] = footprint.equal_range(step.tile);
-					return std::none_of(begin, overlap_end, [&](const auto &part) { return step.ConflictsWith(part.second); });
-				};
-				size_t budget = std::max(1u, _settings_game.pf.yapf.max_search_nodes);
-				uint64_t cost = 0;
-				auto suffix = PlanBuriedRailToStep(train, *portal, goal, budget, allow_step, &cost);
-				if (suffix.empty()) continue;
-				const auto key = std::make_tuple(cost, end->index.base(), goal.direction, reverse);
-				if (!best.has_value() || key < best_key) {
-					best_key = key;
-					best = std::move(suffix);
-				}
-			}
-		}
-		if (!best.has_value()) return route;
-		route = {*portal};
-		route.insert(route.end(), best->begin(), best->end());
-		return route;
-	}
-	const auto target = GetBuriedRouteTarget(train);
-	if (target.depot == DepotID::Invalid()) {
-		const auto *station = BaseStation::GetIfValid(target.station);
-		if (station == nullptr || station->buried_level == INT16_MIN) return route;
-	}
-	FindBuriedFacilityRoute(train, entrance, target, nullptr, route);
-	return route;
-}
-
-static TileIndex PlanUndergroundExitFrom(const Train *train, TileIndex entrance, std::vector<UndergroundRouteStep> &route,
-		const UndergroundRouteStep *from, int64_t *total_cost = nullptr, const std::function<bool(const UndergroundRouteStep &)> *allow_step = nullptr,
-		bool force_route = false, bool surface_orders = false, StationID station_override = StationID::Invalid());
-
-/** Compare paths from the two physical ends of a stopped consist. The portal
- * stored in Vehicle::tile is not the location of either driving cab. */
-bool ShouldReverseForBuriedStation(const Train *train)
-{
-	if (!HasBuriedStationDestination(train) || train->cur_speed != 0 || train->flags.Test(VehicleRailFlag::JustDecoupled)) return false;
-	const auto owned = _underground_reservations.Claims().find(train->index);
-	if (owned == _underground_reservations.Claims().end()) return false;
-	const auto *front = train->GetMovingFront();
-	const auto head = GetTrainBuriedPosition(front);
-	const auto tail = GetTrainBuriedPosition(train->GetMovingBack());
-	if (!head.has_value() || !tail.has_value()) return false;
-	const auto target = GetBuriedRouteTarget(train);
-	if (target.station != StationID::Invalid() && target.station == train->last_station_visited) return false;
-	const auto *st = target.station != StationID::Invalid() ? BaseStation::GetIfValid(target.station) : nullptr;
-	if (target.station != StationID::Invalid() && st == nullptr) return false;
-	std::vector<UndergroundRouteStep> forward, reverse;
-	auto reversed = *tail;
-	reversed.direction = ReverseTrackdir(reversed.direction);
-	std::swap(reversed.entry_level, reversed.exit_level);
-	if (target.depot != DepotID::Invalid() || (st != nullptr && st->buried_level != INT16_MIN)) {
-		FindBuriedFacilityRoute(train, front->tile, target, &*head, forward);
-		FindBuriedFacilityRoute(train, front->tile, target, &reversed, reverse);
-		if (!forward.empty() || !reverse.empty()) return !reverse.empty() && (forward.empty() || reverse.size() < forward.size());
-	}
-	/* A surface destination may only be reachable through a portal behind
-	 * the train. Compare complete routes beyond each portal as well. */
-	int64_t forward_cost = INT64_MAX, reverse_cost = INT64_MAX;
-	PlanUndergroundExitFrom(train, front->tile, forward, &*head, &forward_cost);
-	PlanUndergroundExitFrom(train, front->tile, reverse, &reversed, &reverse_cost);
-	return reverse_cost < forward_cost;
-}
-
-static bool SameBuriedRouteStep(const UndergroundRouteStep &a, const UndergroundRouteStep &b)
-{
-	return a.tile == b.tile && a.direction == b.direction && a.entry_level == b.entry_level && a.exit_level == b.exit_level;
-}
-
-struct BuriedCoupleRoute {
-	const Train *contact;
-	UndergroundRouteStep goal;
-	std::vector<UndergroundRouteStep> suffix;
-	uint64_t cost;
-	bool reverse;
-	bool surface_target = false;
-};
-
-/** Compare both physical ends of the approaching train, not a station ID or an exit. */
-static std::optional<BuriedCoupleRoute> PlanBuriedCoupleRoute(const Train *train)
-{
-	const auto *front = train->GetMovingFront();
-	const auto *back = train->GetMovingBack();
-	const auto head = GetTrainBuriedPosition(front);
-	const auto tail = GetTrainBuriedPosition(back);
-	if (!head.has_value()) return std::nullopt;
-
-	std::optional<BuriedCoupleRoute> best;
-	std::tuple<uint64_t, bool, VehicleID, Trackdir, bool> best_key{};
-	for (const Train *contact : GetBuriedCoupleContactEnds(train)) {
-		const auto position = GetTrainBuriedPosition(contact);
-		StationID surface_station = StationID::Invalid();
-		if (!position.has_value()) {
-			surface_station = GetTrainCouplingStation(contact->Primary());
-			if (surface_station == StationID::Invalid()) continue;
-		}
-		const uint64_t preference = uint64_t(GetCoupleSpeedPreferencePenalty(train, contact)) * YAPF_TILE_LENGTH;
-		if (position.has_value()) {
-			const auto rail = FindBuriedTile(position->entry_level, position->tile);
-			if (rail == _buried_tracks.end() || !GetBuriedPlatformPosition(*position, rail->second.facility).has_value()) continue;
-
-			const auto *waiting = contact->Primary();
-			const bool at_front = contact == waiting->GetMovingFront();
-			const bool at_back = contact == waiting->GetMovingBack();
-			std::multimap<TileIndex, UndergroundRouteStep> footprint;
-			for (const Train *part = waiting->First(); part != nullptr; part = part->Next()) {
-				if (const auto step = GetTrainBuriedPosition(part); step.has_value()) footprint.emplace(step->tile, *step);
-			}
-			for (bool face_waiting : {false, true}) {
-				/* A rear contact follows the waiting train's direction; a front
-				 * contact faces it. A single vehicle can be approached either way. */
-				if (face_waiting ? !at_front : !at_back) continue;
-				const auto goal = face_waiting ? ReverseBuriedStep(*position) : *position;
-				const std::function<bool(const UndergroundRouteStep &)> allow_step = [&](const auto &step) {
-					if (SameBuriedRouteStep(step, goal)) return true;
-					const auto [begin, end] = footprint.equal_range(step.tile);
-					return std::none_of(begin, end, [&](const auto &part) { return step.ConflictsWith(part.second); });
-				};
-				for (bool reverse : {false, true}) {
-					if (reverse && !tail.has_value()) continue;
-					const auto start = reverse ? ReverseBuriedStep(*tail) : *head;
-					if (IsBuriedPortalExit(start)) continue;
-					uint64_t cost = 0;
-					std::vector<UndergroundRouteStep> suffix;
-					if (SameBuriedRouteStep(start, goal)) {
-						/* Both ends can be on this piece after a split. Check which
-						 * side of the other vehicle this end actually occupies. */
-						const auto *origin = reverse ? back : front;
-						const auto heading = TileIndexDiffCByDiagDir(TrackdirToExitdir(goal.direction));
-						if ((contact->x_pos - origin->x_pos) * heading.x + (contact->y_pos - origin->y_pos) * heading.y < 0) continue;
-					} else {
-						size_t budget = std::max(1u, _settings_game.pf.yapf.max_search_nodes);
-						suffix = PlanBuriedRailToStep(train, start, goal, budget, allow_step, &cost);
-						if (suffix.empty()) continue;
-					}
-					const auto key = std::make_tuple(cost + preference, reverse, contact->index, goal.direction, false);
-					if (!best.has_value() || key < best_key) {
-						best_key = key;
-						best = BuriedCoupleRoute{contact, goal, std::move(suffix), cost, reverse};
-					}
-				}
-			}
-			continue;
-		}
-
-		for (bool reverse : {false, true}) {
-			if (reverse && !tail.has_value()) continue;
-			const auto start = reverse ? ReverseBuriedStep(*tail) : *head;
-			if (IsBuriedPortalExit(start)) continue;
-			std::vector<UndergroundRouteStep> suffix;
-			int64_t exit_cost = INT64_MAX;
-			const TileIndex exit = PlanUndergroundExitFrom(train, start.tile, suffix, &start, &exit_cost, nullptr, true, false, surface_station);
-			if (exit == INVALID_TILE || exit_cost == INT64_MAX) continue;
-			if (suffix.empty() || suffix.back().tile != exit) {
-				const auto level = static_cast<int16_t>(GetTileZ(exit));
-				suffix.push_back({exit, DiagDirToDiagTrackdir(ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)))), level, level});
-			}
-			if (exit_cost < 0) continue;
-			const uint64_t cost = static_cast<uint64_t>(exit_cost) + preference;
-			const auto key = std::make_tuple(cost, reverse, contact->index, suffix.back().direction, true);
-			if (!best.has_value() || key < best_key) {
-				best_key = key;
-				best = BuriedCoupleRoute{contact, suffix.back(), std::move(suffix), cost, reverse, true};
-			}
-		}
-	}
-	return best;
-}
-
-static bool IsBuriedBufferEnd(const UndergroundRouteStep &step)
-{
-	if (IsBuriedPortal(step) || step.entry_level != step.exit_level) return false;
-	const auto rail = FindBuriedTile(step.exit_level, step.tile);
-	if (rail == _buried_tracks.end() || rail->second.HasFacility()) return false;
-	const auto offset = TileIndexDiffCByDiagDir(TrackdirToExitdir(step.direction));
-	const auto next = AddTileIndexDiffCWrap(step.tile, offset);
-	if (!IsValidTile(next) || FindBuriedTile(step.exit_level, next) != _buried_tracks.end() ||
-			(_unfinished_portals.contains(next) && GetTileZ(next) == step.exit_level)) return false;
-	/* A single missing rail in an otherwise connected line is a break. */
-	const auto beyond = AddTileIndexDiffCWrap(next, offset);
-	return !IsValidTile(beyond) || FindBuriedTile(step.exit_level, beyond) == _buried_tracks.end();
-}
-
-/** Reverse at a stop only when a route towards the actual order is available behind us. */
-bool ShouldReverseAtBuriedDeadEnd(const Train *train)
-{
-	if (train->cur_speed != 0 || train->reverse_distance != 0) return false;
-	if (train->current_order.IsType(OT_GOTO_COUPLE)) {
-		const auto plan = PlanBuriedCoupleRoute(train);
-		return plan.has_value() && plan->reverse;
-	}
-
-	const auto head = GetTrainBuriedPosition(train->GetMovingFront());
-	const auto tail = GetTrainBuriedPosition(train->GetMovingBack());
-	if (!head.has_value() || !tail.has_value()) return false;
-	std::vector<UndergroundRouteStep> route;
-	if (train->current_order.IsType(OT_NOTHING) && train->GetNumOrders() == 0) {
-		if (!IsBuriedBufferEnd(*head)) return false;
-		const auto back = ReverseBuriedStep(*tail);
-		FindUnassignedWorkshopRoute(train, back.tile, &back, route);
-		return !route.empty();
-	}
-	if (PlanUndergroundExitFrom(train, head->tile, route, &*head) != INVALID_TILE) return false;
-	const auto reversed = ReverseBuriedStep(*tail);
-	return PlanUndergroundExitFrom(train, reversed.tile, route, &reversed) != INVALID_TILE;
-}
-
-static bool ExtendBuriedCoupleJourney(Train *train)
-{
-	if (train->cur_speed != 0 || train->reverse_distance != 0) return false;
-	const auto plan = PlanBuriedCoupleRoute(train);
-	if (!plan.has_value()) return false;
-	const auto head = GetTrainBuriedPosition(train->GetMovingFront());
-	if (!head.has_value()) return false;
-	const auto pivot = [&]() -> std::optional<size_t> {
-		const auto &claim = _underground_reservations.Claims().at(train->index);
-		for (size_t i = claim.end; i != claim.first;) {
-			--i;
-			if (SameBuriedRouteStep(claim.route[i], *head)) return i;
-		}
-		return std::nullopt;
-	}();
-	if (!pivot.has_value()) return false;
-	if (plan->reverse) {
-		/* Drop an obsolete forward continuation so the stopped nose becomes
-		 * the reversal boundary. Do not release a surface outlet here. */
-		if (!IsBuriedPortal(*head)) _underground_reservations.TrimTo(train->index, *pivot);
-		return false;
-	}
-
-	const auto cost = static_cast<uint32_t>(std::min<uint64_t>(plan->cost, UINT32_MAX));
-	if (!ClaimBuriedCoupleTarget(train, plan->contact, cost)) return false;
-	if (plan->surface_target) {
-		/* The contact happens on the surface, but the claimed target still has
-		 * to be reserved before the underground reservation is redirected. */
-		_underground_reservations.CancelCoupleContact(train->index);
-		if (_underground_reservations.RedirectAhead(train->index, *pivot, plan->suffix)) return true;
-		_underground_reservations.CancelCoupleContact(train->index);
-		return false;
-	}
-	if (plan->suffix.empty()) return _underground_reservations.TrimTo(train->index, *pivot);
-	if (!_underground_reservations.AuthorizeCoupleContact(train->index, plan->contact->Primary()->index, plan->goal)) return false;
-	if (_underground_reservations.RedirectAhead(train->index, *pivot, plan->suffix)) return true;
-	_underground_reservations.CancelCoupleContact(train->index);
-	return false;
-}
-
-/** Plan to the ordered facility, or to an outlet with a valid onward route. */
-static std::vector<UndergroundRouteStep> FindBuriedContinuation(const Train *train, const UndergroundRouteStep &from,
-		const std::function<bool(const UndergroundRouteStep &)> *allow_step = nullptr)
-{
-	std::vector<UndergroundRouteStep> route;
-	const auto entrance = train->GetMovingFront()->tile;
-	if (HasBuriedStationDestination(train)) {
-		const auto target = GetBuriedRouteTarget(train);
-		if (target.depot != DepotID::Invalid()) {
-			FindBuriedFacilityRoute(train, entrance, target, &from, route, allow_step);
-		} else {
-			const auto *st = BaseStation::GetIfValid(target.station);
-			if (st != nullptr && st->buried_level != INT16_MIN) FindBuriedFacilityRoute(train, entrance, target, &from, route, allow_step);
-		}
-	}
-	if (!route.empty()) return route;
-	/* Prefer an exit route that does not run through another train's
-	 * reservation when the layout offers a free alternative (for example a
-	 * passing loop around an occupied platform). Fall back to the ordinary
-	 * search when every exit is blocked, so a following train can still
-	 * approach its boundary and wait. */
-	const std::function<bool(const UndergroundRouteStep &)> free_or_allowed = [train, allow_step](const UndergroundRouteStep &step) {
-		return _underground_reservations.IsFreeFor(train->index, step) &&
-				(allow_step == nullptr || (*allow_step)(step));
-	};
-	TileIndex exit = PlanUndergroundExitFrom(train, entrance, route, &from, nullptr, &free_or_allowed);
-	if (exit == INVALID_TILE) exit = PlanUndergroundExitFrom(train, entrance, route, &from, nullptr, allow_step);
-	if (exit != INVALID_TILE) {
-		const auto level = static_cast<int16_t>(GetTileZ(exit));
-		route.push_back({exit, DiagDirToDiagTrackdir(ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)))), level, level});
-	}
-	return route;
-}
-
-static bool HasOpposingBuriedReservation(const Train *train, std::span<const UndergroundRouteStep> route)
-{
-	return std::ranges::any_of(route, [train](const auto &step) {
-		return _underground_reservations.HasOpposingReservation(train->index, step);
-	});
-}
-
-static std::vector<UndergroundRouteStep> FindBuriedDetour(const Train *train, const UndergroundRouteStep &from)
-{
-	const std::function<bool(const UndergroundRouteStep &)> allow_step = [train](const auto &step) {
-		return !_underground_reservations.HasOpposingReservation(train->index, step);
-	};
-	return FindBuriedContinuation(train, from, &allow_step);
-}
-
-/** Continue from the platform towards the next ordered underground facility. */
-bool ExtendUndergroundStationJourney(Train *train)
-{
-	if (train->reverse_distance > 1) {
-		const auto from = _underground_reservations.Claims().at(train->index).route.back();
-		std::vector<UndergroundRouteStep> runout;
-		SearchUnderground(from.tile, INVALID_TILE, &runout, train, StationID::Invalid(), &from, false, train->reverse_distance - 1);
-		/* A short siding may have a few more usable pieces before its buffer. */
-		if (runout.empty()) SearchUnderground(from.tile, INVALID_TILE, &runout, train, StationID::Invalid(), &from, false, 1);
-		const bool appended = !runout.empty() && _underground_reservations.Append(train->index, runout);
-		if (appended || train->tick_counter % 128 == 0) {
-			const Train *primary = train->Primary();
-			Debug(buried, 2, "unit={} company={} veh={} buried-reverse: runout at ({},{}) level={} remaining={} pieces={} appended={}",
-					primary->unitnumber, primary->owner, primary->index, TileX(from.tile), TileY(from.tile), from.exit_level,
-					train->reverse_distance, runout.size(), appended);
-		}
-		return appended;
-	}
-	if (train->current_order.IsType(OT_GOTO_COUPLE)) return ExtendBuriedCoupleJourney(train);
-	if (train->current_order.IsType(OT_NOTHING) && train->GetNumOrders() == 0) {
-		const auto from = _underground_reservations.Claims().at(train->index).route.back();
-		std::vector<UndergroundRouteStep> home;
-		FindUnassignedWorkshopRoute(train, from.tile, &from, home);
-		return !home.empty() && _underground_reservations.Append(train->index, home);
-	}
-	const bool depot = train->current_order.IsType(OT_GOTO_DEPOT) && GetOrderedBuriedRailDepot(train->current_order) == nullptr;
-	if (!depot && !HasBuriedStationDestination(train)) return false;
-	const auto target = depot ? BuriedRouteTarget{} : GetBuriedRouteTarget(train);
-	const auto *st = target.station != StationID::Invalid() ? BaseStation::GetIfValid(target.station) : nullptr;
-	if (!depot && target.station != StationID::Invalid() && st == nullptr) return false;
-
-	const auto from = _underground_reservations.Claims().at(train->index).route.back();
-	const auto entrance = train->GetMovingFront()->tile;
-	auto next = FindBuriedContinuation(train, from);
-	if (next.empty()) SearchUnderground(entrance, INVALID_TILE, &next, train, StationID::Invalid(), &from, true);
-	if (HasOpposingBuriedReservation(train, next)) {
-		auto detour = FindBuriedDetour(train, from);
-		if (!detour.empty() && _underground_reservations.Append(train->index, detour)) {
-			const auto *primary = train->Primary();
-			Debug(buried, 2, "unit={} company={} veh={} buried-rail: detour planned reason=opposing-reservation from={} level={} pieces={}",
-					primary->unitnumber, primary->owner, primary->index, from.tile, from.exit_level, detour.size());
-			return true;
-		}
-	}
-	const bool appended = !next.empty() && _underground_reservations.Append(train->index, next);
-	if (train->cur_speed == 0 && (appended || train->tick_counter % 128 == 0)) {
-		const Train *primary = train->Primary();
-		Debug(buried, 2, "unit={} company={} veh={} buried-rail: continuation order={} destination={} from=({},{}) level={} td={} pieces={} appended={}",
-				primary->unitnumber, primary->owner, primary->index, static_cast<int>(train->current_order.GetType()), train->current_order.GetDestination(),
-				TileX(from.tile), TileY(from.tile), from.exit_level, static_cast<int>(from.direction), next.size(), appended);
-	}
-	return appended;
-}
-
-/** Ticks between retries of a dropped suffix that cannot be planned yet, the
- * same cadence as a surface train retrying its reservation. */
-static constexpr uint BURIED_SUFFIX_REPLAN_TICKS = 16;
-
-/** Plan a continuation from the booked boundary after its unbooked suffix
- * was dropped, so the train does not wait at the boundary forever.
- * @param immediate Try at once instead of at the retry interval. */
-bool ReplanBuriedSuffix(Train *train, bool immediate)
-{
-	if (train == nullptr) return false;
-	const auto found = _underground_reservations.Claims().find(train->index);
-	if (found == _underground_reservations.Claims().end()) return false;
-	const auto &claim = found->second;
-	/* Stations, waypoints, depots, reversing runouts, coupling and unassigned
-	 * workshop trips all have their continuation planner. A consist in a
-	 * transient order such as loading has no onward destination yet; it keeps
-	 * its flag and is replanned once the order advances. */
-	if (claim.end == 0 || claim.end != claim.route.size()) return false;
-	const bool pending = claim.suffix_discarded;
-	if (pending && !immediate && train->tick_counter % BURIED_SUFFIX_REPLAN_TICKS != 0) return false;
-	if (ExtendUndergroundStationJourney(train)) return true;
-	/* Nothing more to do for a consist that is about to reverse, or for an order without any planner. */
-	if (!pending || train->reverse_distance > 0 || !train->current_order.IsBaseStationOrder()) return false;
-	/* A station or waypoint on the surface: leave through the outlet with the best onward route. */
-	const auto &current = _underground_reservations.Claims().at(train->index);
-	const auto from = current.route.back();
-	std::vector<UndergroundRouteStep> route;
-	const auto exit = PlanUndergroundExitFrom(train, train->GetMovingFront()->tile, route, &from, nullptr, nullptr, false, true);
-	if (exit == INVALID_TILE) return false;
-	if (route.empty() || route.back().tile != exit) {
-		const auto level = static_cast<int16_t>(GetTileZ(exit));
-		route.push_back({exit, DiagDirToDiagTrackdir(ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)))), level, level});
-	}
-	return _underground_reservations.Append(train->index, route);
-}
-
-bool UndergroundRouteStep::MatchesPosition(TileIndex physical_tile, int pixel_z) const
-{
-	const auto [low, high] = std::minmax(this->entry_level, this->exit_level);
-	return this->tile == physical_tile && pixel_z >= low * int(TILE_HEIGHT) && pixel_z <= high * int(TILE_HEIGHT);
-}
-
-bool UndergroundRouteStep::Continues(const UndergroundRouteStep &previous) const
-{
-	const auto exit = TrackdirToExitdir(previous.direction);
-	return this->entry_level == previous.exit_level && DistanceManhattan(previous.tile, this->tile) == 1 &&
-			TileAddByDiagDir(previous.tile, exit) == this->tile && (DiagdirReachesTrackdirs(exit) & TrackdirToTrackdirBits(this->direction));
-}
-
-/** Compare directed route pieces using native PBS overlap rules on the same height. */
-bool UndergroundRouteStep::ConflictsWith(const UndergroundRouteStep &other) const
-{
-	if (tile != other.tile) return false;
-	const auto [low, high] = std::minmax(entry_level, exit_level);
-	const auto [other_low, other_high] = std::minmax(other.entry_level, other.exit_level);
-	if (high < other_low || other_high < low) return false;
-	return TrackOverlapsTracks(TrackToTrackBits(TrackdirToTrack(direction)), TrackdirToTrack(other.direction));
-}
-
-/** A surface track may only enter a mouth from its open side. */
-bool IsTrainOnBuriedRail(const Train *part)
-{
-	if (!part->vehstatus.Test(VehState::Hidden) || part->IsVirtualOrCarried() ||
-			!(part->track & TRACK_BIT_MASK) || (part->track & TRACK_BIT_WORMHOLE)) return false;
-	return part->flags.Test(VehicleRailFlag::OnBuriedTrack) || _unfinished_portals.contains(part->tile) ||
-			_underground_reservations.Claims().contains(part->Primary()->index);
-}
-
 bool IsTrainInsideRailTunnel(const Train *part)
 {
-	return IsTrainOnBuriedRail(part) || (part->vehstatus.Test(VehState::Hidden) && !part->IsVirtualOrCarried() &&
+	return IsTrainOnExtraplanarRail(part) || (part->vehstatus.Test(VehState::Hidden) && !part->IsVirtualOrCarried() &&
 			part->track == TRACK_BIT_WORMHOLE && IsTunnelTile(part->tile));
-}
-
-bool IsTrainInUndergroundLayer(const Train *part)
-{
-	return part->flags.Test(VehicleRailFlag::ShelteredInBuriedDepot) || IsTrainOnBuriedRail(part);
-}
-
-int GetUndergroundDisplayLevel(int pixel_height)
-{
-	return static_cast<int>(std::floor(double(pixel_height) / TILE_HEIGHT + 0.5));
-}
-
-TileIndex GetUndergroundApproach(TileIndex from, Trackdir direction)
-{
-	if (_unfinished_portals.empty()) return INVALID_TILE;
-	const auto into = TrackdirToExitdir(direction);
-	/* A depot is connected only at its door. A reservation ending at
-	 * the back wall cannot continue into an adjacent underground portal. */
-	if (IsValidTile(from) && IsRailDepotTile(from) && GetRailDepotDirection(from) != into) return INVALID_TILE;
-	const TileIndex mouth = AddTileIndexDiffCWrap(from, TileIndexDiffCByDiagDir(into));
-	return _unfinished_portals.contains(mouth) && GetInclinedSlopeDirection(GetTileSlope(mouth)) == into ? mouth : INVALID_TILE;
-}
-
-TileIndex GetReservedUndergroundExit(TileIndex from, Trackdir direction, const Train *owner, uint &length)
-{
-	if (_underground_reservations.Claims().empty()) return INVALID_TILE;
-	const auto mouth = GetUndergroundApproach(from, direction);
-	if (mouth == INVALID_TILE) return INVALID_TILE;
-	for (const auto &[id, claim] : _underground_reservations.Claims()) {
-		if (owner != nullptr && owner->Primary()->index != id) continue;
-		if (claim.joined_exit == INVALID_TILE) continue;
-		const auto &route = claim.route;
-		const auto end = route.begin() + claim.end;
-		auto entry = route.begin() + claim.first;
-		while (entry != end) {
-			entry = std::find_if(entry, end, [](const auto &step) {
-				return IsBuriedPortal(step) && !IsBuriedPortalExit(step);
-			});
-			if (entry == end) break;
-			const auto exit = std::find_if(std::next(entry), end, IsBuriedPortalExit);
-			if (exit == end) break;
-			if (claim.HasJoinedExit(exit->tile) && entry->tile == mouth && TrackdirToExitdir(entry->direction) == TrackdirToExitdir(direction)) {
-				length = static_cast<uint>(exit - entry + 1);
-				return exit->tile;
-			}
-			if (owner == nullptr && claim.HasJoinedExit(exit->tile) && exit->tile == mouth && ReverseTrackdir(exit->direction) == direction) {
-				length = static_cast<uint>(exit - entry + 1);
-				return entry->tile;
-			}
-			entry = std::next(exit);
-		}
-	}
-	return INVALID_TILE;
-}
-
-static const Depot *FindShelteredBuriedRailDepot(const Train &part, const BuriedTrack **result_rail = nullptr)
-{
-	if (!part.flags.Test(VehicleRailFlag::ShelteredInBuriedDepot) || part.track != TRACK_BIT_DEPOT ||
-			!part.vehstatus.Test(VehState::Hidden) || part.z_pos % int(TILE_HEIGHT) != 0) return nullptr;
-	const int level = part.z_pos / int(TILE_HEIGHT);
-	if (level <= INT16_MIN || level > INT16_MAX || TileVirtXY(part.x_pos, part.y_pos) != part.tile ||
-			(part.x_pos & TILE_UNIT_MASK) != TILE_SIZE / 2 || (part.y_pos & TILE_UNIT_MASK) != TILE_SIZE / 2) return nullptr;
-	const auto level16 = static_cast<int16_t>(level);
-	const auto it = _buried_tracks.find({level16, part.tile});
-	if (it == _buried_tracks.end()) return nullptr;
-	const auto &rail = it->second;
-	if (!rail.IsDepot() || rail.depot_facing >= DiagDirection::End || rail.portal_mouth || rail.uphill != DiagDirection::Invalid ||
-			rail.bits != TrackToTrackBits(DiagDirToDiagTrack(rail.depot_facing))) return nullptr;
-	const auto *depot = Depot::GetIfValid(DepotID{rail.depot});
-	if (depot == nullptr || !depot->IsBuried() || depot->xy != part.tile || depot->buried_level != level16) return nullptr;
-	if (result_rail != nullptr) *result_rail = &rail;
-	return depot;
-}
-
-/** Check the saved topology of a sheltered buried rail vehicle, ignoring infrastructure usage policy. */
-bool IsShelteredBuriedRailDepotStateValid(const Train &part)
-{
-	return FindShelteredBuriedRailDepot(part) != nullptr;
-}
-
-const Depot *GetShelteredBuriedRailDepot(const Train &part)
-{
-	const BuriedTrack *rail = nullptr;
-	const auto *depot = FindShelteredBuriedRailDepot(part, &rail);
-	if (depot == nullptr || !IsInfraUsageAllowed(VehicleType::Train, part.owner, Owner{rail->owner})) return nullptr;
-	return depot;
-}
-
-DiagDirection Train::GetDepotFacing() const
-{
-	if (this->flags.Test(VehicleRailFlag::ShelteredInBuriedDepot)) {
-		const auto *depot = GetShelteredBuriedRailDepot(*this);
-		if (depot == nullptr) return DiagDirection::Invalid;
-		return _buried_tracks.at({depot->buried_level, this->tile}).depot_facing;
-	}
-	return GetRailDepotDirection(this->tile);
-}
-
-RailType Train::GetUndergroundRunningRailType() const
-{
-	if (this->flags.Test(VehicleRailFlag::ShelteredInBuriedDepot)) {
-		const auto *depot = GetShelteredBuriedRailDepot(*this);
-		if (depot == nullptr) return INVALID_RAILTYPE;
-		return GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(_buried_tracks.at({depot->buried_level, this->tile}).label));
-	}
-	if (IsTrainOnBuriedRail(this)) {
-		const auto segment = FindBuriedTile(GetUndergroundDisplayLevel(this->z_pos), TileVirtXY(this->x_pos, this->y_pos));
-		if (segment != _buried_tracks.end()) return GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(segment->second.label));
-		const auto portal = _unfinished_portals.find(this->tile);
-		if (portal != _unfinished_portals.end()) return GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(portal->second));
-	}
-	return GetRailTypeByTrackBit(this->tile, this->track);
-}
-
-bool CanUseUndergroundEntrance(const Train *train, TileIndex entrance)
-{
-	const auto found = _unfinished_portals.find(entrance);
-	if (found == _unfinished_portals.end() || !IsInfraTileUsageAllowed(VehicleType::Train, train->owner, entrance)) return false;
-	const auto rt = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(found->second));
-	return rt != INVALID_RAILTYPE && train->GetIndirectCompatibleRailTypes().Test(rt);
-}
-
-void AddUndergroundPortalSteps(std::vector<UndergroundRouteStep> &route, TileIndex entrance, TileIndex exit)
-{
-	const auto in = static_cast<int16_t>(GetTileZ(entrance));
-	const auto out = static_cast<int16_t>(GetTileZ(exit));
-	const auto inward = GetInclinedSlopeDirection(GetTileSlope(entrance));
-	const auto outward = ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)));
-	route.insert(route.begin(), {entrance, DiagDirToDiagTrackdir(inward), in, in});
-	route.push_back({exit, DiagDirToDiagTrackdir(outward), out, out});
-}
-
-bool UndergroundRouteVisits(TileIndex entrance, TileIndex exit, uint16_t id, const Train *train)
-{
-	std::vector<UndergroundRouteStep> route;
-	FindUndergroundConnections(entrance, exit, &route, train);
-	return std::ranges::any_of(route, [id](const UndergroundRouteStep &step) {
-		const auto rail = _buried_tracks.find({step.entry_level, step.tile});
-		return rail != _buried_tracks.end() && rail->second.facility == id;
-	});
-}
-
-bool BuriedRailRouteVisitsDepot(TileIndex entrance, TileIndex exit, DepotID depot, const Train *train)
-{
-	std::vector<UndergroundRouteStep> route;
-	FindUndergroundConnections(entrance, exit, &route, train);
-	return std::ranges::any_of(route, [depot](const UndergroundRouteStep &step) {
-		const auto rail = _buried_tracks.find({step.entry_level, step.tile});
-		return rail != _buried_tracks.end() && rail->second.depot == depot.base();
-	});
-}
-
-/** A via point before a turnout must not commit the consist to a branch
- * which misses its next underground stop. Keep all alternatives when the
- * next order requires leaving and re-entering the underground network. */
-std::vector<TileIndex> PreferredUndergroundExits(const Train *train, TileIndex entrance, const UndergroundConnections &network)
-{
-	std::vector<TileIndex> preferred;
-	if (!train->current_order.IsBaseStationOrder() || train->GetNumOrders() < 2 || network.exits.size() < 2) return preferred;
-	const auto first = train->current_order.GetDestination().ToStationID();
-	const auto *st = BaseStation::GetIfValid(first);
-	if (st == nullptr || st->buried_level == INT16_MIN) return preferred;
-	const Order *next = train->GetOrder((train->cur_real_order_index + 1) % train->GetNumOrders());
-	if (next == nullptr || !next->IsBaseStationOrder()) return preferred;
-	const auto second = next->GetDestination().ToStationID();
-	const auto *onward = BaseStation::GetIfValid(second);
-	if (onward == nullptr || onward->buried_level == INT16_MIN || first == second) return preferred;
-	for (const auto &[exit, distance] : network.exits) {
-		std::vector<UndergroundRouteStep> route;
-		FindUndergroundConnections(entrance, exit, &route, train);
-		bool passed = false;
-		for (const auto &step : route) {
-			const auto rail = _buried_tracks.find({step.entry_level, step.tile});
-			if (rail == _buried_tracks.end()) continue;
-			if (rail->second.facility == first.base()) passed = true;
-			if (passed && rail->second.facility == second.base()) { preferred.push_back(exit); break; }
-		}
-	}
-	return preferred;
-}
-
-/** Compare the actual onward station routes from the reachable portals. This is a read-only search. */
-static TileIndex PlanUndergroundExitFrom(const Train *train, TileIndex entrance, std::vector<UndergroundRouteStep> &route,
-		const UndergroundRouteStep *from, int64_t *total_cost, const std::function<bool(const UndergroundRouteStep &)> *allow_step,
-		bool force_route, bool surface_orders, StationID station_override)
-{
-	route.clear();
-	const auto portal = from == nullptr ? _unfinished_portals.find(entrance) :
-			IsBuriedPortal(*from) ? _unfinished_portals.find(from->tile) : _unfinished_portals.end();
-	const bool depot = train->current_order.IsType(OT_GOTO_DEPOT) && GetOrderedBuriedRailDepot(train->current_order) == nullptr;
-	const bool unordered = train->current_order.IsType(OT_NOTHING) && train->GetNumOrders() == 0 &&
-			from != nullptr && GetBuriedRailDepot(from->tile, from->entry_level) != nullptr;
-	const bool override_valid = station_override != StationID::Invalid();
-	/* A station or waypoint on the surface has no underground facility to aim at;
-	 * it only needs the outlet with the best onward route when asked for one. */
-	if (!unordered && !depot && !override_valid && !HasBuriedStationDestination(train) &&
-			!(surface_orders && train->current_order.IsBaseStationOrder())) return INVALID_TILE;
-	uint32_t label;
-	if (portal != _unfinished_portals.end()) {
-		if (!IsInfraTileUsageAllowed(VehicleType::Train, train->owner, portal->first)) return INVALID_TILE;
-		label = portal->second;
-	} else {
-		if (from == nullptr) return INVALID_TILE;
-		const auto rail = FindBuriedTile(std::min(from->entry_level, from->exit_level), from->tile);
-		if (rail == _buried_tracks.end() || !IsInfraUsageAllowed(VehicleType::Train, train->owner, Owner{rail->second.owner})) return INVALID_TILE;
-		label = rail->second.label;
-	}
-	const RailType rt = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(label));
-	const RailTypes compatible = train->GetIndirectCompatibleRailTypes();
-	if (rt == INVALID_RAILTYPE || !compatible.Test(rt)) return INVALID_TILE;
-	const auto network = SearchUnderground(entrance, INVALID_TILE, nullptr, train, StationID::Invalid(), from, false, 0,
-			false, nullptr, nullptr, {}, nullptr, allow_step);
-	TileIndex best = INVALID_TILE;
-	int64_t best_cost = INT64_MAX;
-	const auto preferred = from == nullptr && !override_valid ? PreferredUndergroundExits(train, entrance, network) : std::vector<TileIndex>{};
-	const auto target = depot ? BuriedRouteTarget{} : override_valid ? BuriedRouteTarget{station_override, DepotID::Invalid()} : GetBuriedRouteTarget(train);
-	for (const auto &[exit, distance] : network.exits) {
-		if (!preferred.empty() && std::ranges::find(preferred, exit) == preferred.end()) continue;
-		const auto outward = ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)));
-		const auto next = AddTileIndexDiffCWrap(exit, TileIndexDiffCByDiagDir(outward));
-		if (!IsValidTile(next) || !IsInfraTileUsageAllowed(VehicleType::Train, train->owner, next)) continue;
-		const auto tracks = GetTileTrackdirBits(next, TransportType::Rail, 0) & DiagdirReachesTrackdirs(outward);
-		if (!tracks) continue;
-		const auto surface_type = GetTileRailTypeByEntryDir(next, outward);
-		if (surface_type == INVALID_RAILTYPE || !compatible.Test(surface_type)) continue;
-		/* An empty order list has no onward YAPF target. Rank usable outlets
-		 * by underground cost and leave authorisation to the usual PBS checks. */
-		if (unordered) {
-			const int64_t cost = int64_t(distance) * YAPF_TILE_LENGTH + static_cast<int64_t>(network.exit_penalty.at(exit));
-			if (cost < best_cost || (cost == best_cost && exit < best)) {
-				best_cost = cost;
-				best = exit;
-			}
-			continue;
-		}
-		const auto *st = target.station != StationID::Invalid() ? BaseStation::GetIfValid(target.station) : nullptr;
-		if (!override_valid && from == nullptr && st != nullptr && st->buried_level != INT16_MIN &&
-				UndergroundRouteVisits(entrance, exit, target.station.base(), train)) {
-			const int64_t cost = int64_t(distance) * YAPF_TILE_LENGTH + static_cast<int64_t>(network.exit_penalty.at(exit));
-			if (cost < best_cost) { best = exit; best_cost = cost; }
-			continue;
-		}
-		for (auto direction : SetTrackdirBitIterator(static_cast<TrackdirBits>(tracks))) {
-			const auto onward = override_valid ?
-					YapfTrainPlanRoute(train, next, direction, std::max(1u, _settings_game.pf.yapf.max_search_nodes), {}, INVALID_TILE,
-							INVALID_TRACKDIR, 16384, std::nullopt, {}, station_override) :
-					YapfTrainPlanRoute(train, next, direction, std::max(1u, _settings_game.pf.yapf.max_search_nodes));
-			/* A legal turnaround beyond the outlet can reach the order without
-			 * having a single forward path to export. Only its native cost is
-			 * needed to choose this outlet. PBS still books the actual tracks. */
-			if ((!onward.complete && onward.reason != YapfRailRouteReason::UnsupportedReverse) || onward.destination_cost < 0) continue;
-			const int64_t cost = int64_t(distance) * YAPF_TILE_LENGTH + static_cast<int64_t>(network.exit_penalty.at(exit)) + onward.destination_cost;
-			if (cost < best_cost) {
-				best_cost = cost;
-				best = exit;
-			}
-		}
-	}
-	if (total_cost != nullptr) *total_cost = best_cost;
-	if (best != INVALID_TILE && (total_cost == nullptr || force_route)) {
-		SearchUnderground(entrance, best, &route, train, StationID::Invalid(), from, false, 0, false,
-				nullptr, nullptr, {}, nullptr, allow_step);
-	}
-	return best;
-}
-
-/** Only send an unassigned consist to a buffer when it fits outside the
- * depot and a legal return exists. A red signal is never a buffer. */
-static std::vector<UndergroundRouteStep> PlanBuriedBufferRun(const Train &train, const UndergroundRouteStep &start)
-{
-	std::optional<UndergroundRouteStep> goal;
-	const std::function<bool(const UndergroundRouteStep &)> visit = [&](const auto &step) {
-		if (!IsBuriedBufferEnd(step)) return true;
-		goal = step;
-		return false;
-	};
-	const std::function<bool(const UndergroundRouteStep &)> plain = [](const auto &step) {
-		const auto rail = FindBuriedTile(std::min(step.entry_level, step.exit_level), step.tile);
-		return rail != _buried_tracks.end() && !rail->second.HasFacility() && rail->second.one_way == 0;
-	};
-	SearchUnderground(start.tile, INVALID_TILE, nullptr, &train, StationID::Invalid(), &start, false, 0, false,
-			&visit, nullptr, {}, nullptr, &plain);
-	if (!goal) return {};
-	std::vector<UndergroundRouteStep> run;
-	SearchUnderground(start.tile, INVALID_TILE, &run, &train, StationID::Invalid(), &start, false, 0, false,
-			nullptr, &*goal, {}, nullptr, &plain);
-	uint length = 0;
-	for (const auto &step : run) length += IsDiagonalTrackdir(step.direction) ? TILE_SIZE : TILE_SIZE / 2;
-	if (length < train.gcache.cached_total_length + TILE_SIZE) return {};
-	const auto back = ReverseBuriedStep(*goal);
-	std::vector<UndergroundRouteStep> home;
-	FindUnassignedWorkshopRoute(&train, back.tile, &back, home);
-	if (home.empty() || home.back().tile != start.tile || home.back().entry_level != start.entry_level) return {};
-	return run;
-}
-
-/** Preview departure from the physical underground workshop, without reserving
- * track or dispatching the train. A surface continuation ends at its actual
- * mouth so the caller can book native PBS before authorising departure. */
-std::vector<UndergroundRouteStep> PlanBuriedRailDepotDeparture(const Train &train, TileIndex tile, int16_t level, uint64_t *cost)
-{
-	if (cost != nullptr) *cost = UINT64_MAX;
-	const Depot *depot = FindBuriedRailDepot(tile, level);
-	if (depot == nullptr) return {};
-
-	const auto &rail = _buried_tracks.at({level, tile});
-	const auto opening = rail.depot_facing;
-	if (opening >= DiagDirection::End || rail.uphill != DiagDirection::Invalid || rail.portal_mouth ||
-			rail.depot != depot->index.base() || !IsInfraUsageAllowed(VehicleType::Train, train.owner, Owner{rail.owner})) return {};
-
-	if (rail.bits != TrackToTrackBits(DiagDirToDiagTrack(opening))) return {};
-	const RailType type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(rail.label));
-	if (type == INVALID_RAILTYPE || !train.GetIndirectCompatibleRailTypes().Test(type)) return {};
-
-	const UndergroundRouteStep start{tile, DiagDirToDiagTrackdir(opening), level, level};
-	if (IsBuriedPortal(start) || !EvaluateUndergroundPathSignal(rail, start.direction, &train, {})) return {};
-	std::vector<UndergroundRouteStep> route;
-	uint64_t estimated_cost = 0;
-	const bool couple_target = train.current_order.IsType(OT_GOTO_COUPLE) &&
-			(IsCoupleTargetBuried(&train) || train.current_order.HasCoupleCheckPoint());
-	if (train.current_order.IsType(OT_NOTHING) && train.GetNumOrders() == 0) {
-		FindUnassignedWorkshopRoute(&train, tile, &start, route);
-		estimated_cost = uint64_t(route.size()) * YAPF_TILE_LENGTH;
-	} else if (train.current_order.IsBaseStationOrder() || GetOrderedBuriedRailDepot(train.current_order) != nullptr ||
-			couple_target) {
-		const auto target = GetBuriedRouteTarget(&train);
-		if (target.depot != DepotID::Invalid()) {
-			FindBuriedFacilityRoute(&train, tile, target, &start, route);
-			estimated_cost = uint64_t(route.size()) * YAPF_TILE_LENGTH;
-		} else {
-			const auto *station = BaseStation::GetIfValid(target.station);
-			if (station != nullptr && station->buried_level != INT16_MIN) {
-				FindBuriedFacilityRoute(&train, tile, target, &start, route);
-				estimated_cost = uint64_t(route.size()) * YAPF_TILE_LENGTH;
-			}
-		}
-	}
-	if (route.empty()) {
-		/* An outlet behind the back of another depot is not a through path. */
-		const std::function<bool(const UndergroundRouteStep &)> outside_depots = [](const UndergroundRouteStep &step) {
-			return FindBuriedRailDepot(step.tile, step.entry_level) == nullptr;
-		};
-		int64_t exit_cost = INT64_MAX;
-		const TileIndex mouth = PlanUndergroundExitFrom(&train, tile, route, &start, &exit_cost,
-				train.current_order.IsType(OT_NOTHING) ? &outside_depots : nullptr, true);
-		if (mouth == INVALID_TILE) {
-			if (!train.current_order.IsType(OT_NOTHING) || train.GetNumOrders() != 0) return {};
-			route = PlanBuriedBufferRun(train, start);
-			if (route.empty()) return {};
-			estimated_cost = uint64_t(route.size()) * YAPF_TILE_LENGTH;
-		} else {
-			const auto outward = ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(mouth)));
-			const auto mouth_level = static_cast<int16_t>(GetTileZ(mouth));
-			route.push_back({mouth, DiagDirToDiagTrackdir(outward), mouth_level, mouth_level});
-			estimated_cost = exit_cost >= 0 ? uint64_t(exit_cost) : uint64_t(route.size()) * YAPF_TILE_LENGTH;
-		}
-	}
-	route.insert(route.begin(), start);
-	if (std::adjacent_find(route.begin(), route.end(), [](const auto &a, const auto &b) { return !b.Continues(a); }) != route.end()) return {};
-	if (cost != nullptr) *cost = estimated_cost + YAPF_TILE_LENGTH;
-	return route;
-}
-
-/** Retry a denied signal or a held opposing route without replacing a booked piece. */
-bool ReplanBlockedUndergroundSignal(const Train *train)
-{
-	const auto &claim = _underground_reservations.Claims().at(train->index);
-	if (claim.end >= claim.route.size()) return false;
-	const auto pending = std::span(claim.route).subspan(claim.end);
-	const bool can_detour = train->cur_speed == 0 && (HasBuriedStationDestination(train) || train->current_order.IsType(OT_GOTO_DEPOT));
-	const bool opposing = can_detour && HasOpposingBuriedReservation(train, pending);
-	const bool wrong_way = can_detour && std::ranges::any_of(pending, IsWrongWayBuriedSignal);
-	/* A platform held by another train is not an opposing route, so it never
-	 * triggered a replan before. The station search now prices occupied
-	 * platforms, so running it again can pick a free one. */
-	const auto target = GetBuriedRouteTarget(train);
-	const bool occupied = can_detour && (target.depot != DepotID::Invalid() || BaseStation::GetIfValid(target.station) != nullptr) &&
-			std::ranges::any_of(pending, [train](const auto &step) {
-				return !_underground_reservations.IsFreeFor(train->index, step) &&
-						!_underground_reservations.IsCoupleContactGoal(train->index, step);
-			});
-	if (!opposing && !wrong_way && !occupied) {
-		const auto &blocked = claim.route[claim.end];
-		const auto rail = FindBuriedTile(std::min(blocked.entry_level, blocked.exit_level), blocked.tile);
-		if (rail == _buried_tracks.end() || !HasBit(rail->second.signals, blocked.direction)) return false;
-		const auto *program = GetBuriedSignalProgram(rail->second, TrackdirToTrack(blocked.direction));
-		if (program == nullptr) return false;
-		TraceRestrictProgramInput input(blocked.tile, blocked.direction, &VehiclePosTraceRestrictPreviousSignalCallback, nullptr);
-		input.buried_signal_owner = static_cast<Owner>(rail->second.owner);
-		input.buried_signal_level = rail->second.level;
-		TraceRestrictProgramResult result;
-		program->Execute(train, input, result);
-		/* A wait or a same-direction reservation still uses the normal PBS retry. */
-		if (!(result.flags & TRPRF_DENY)) return false;
-	}
-
-	const auto from = claim.route[claim.end - 1];
-	const auto route = opposing ? FindBuriedDetour(train, from) : FindBuriedContinuation(train, from);
-	if (route.empty() || !_underground_reservations.TryReplaceUnreservedSuffixAndExtend(train->index, route)) return false;
-	const auto *primary = train->Primary();
-	const char *reason = wrong_way ? "wrong-way-signal" : opposing ? "opposing-reservation" : occupied ? "occupied-platform" : "signal-denied";
-	Debug(buried, 2, "unit={} company={} veh={} buried-rail: detour reserved reason={} from={} level={} pieces={}",
-			primary->unitnumber, primary->owner, primary->index, reason, from.tile, from.exit_level, route.size());
-	return true;
-}
-
-TileIndex PlanUndergroundExit(const Train *train, TileIndex entrance, std::vector<UndergroundRouteStep> &route)
-{
-	return PlanUndergroundExitFrom(train, entrance, route, nullptr);
-}
-
-bool BuriedEntranceHasSurfaceExitRoute(const Train *train, TileIndex entrance)
-{
-	if (train == nullptr || !_unfinished_portals.contains(entrance)) return true;
-	const auto &portal = _unfinished_portals.at(entrance);
-	if (!IsInfraTileUsageAllowed(VehicleType::Train, train->owner, entrance)) return true;
-	const RailType rt = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(portal));
-	const RailTypes compatible = train->GetIndirectCompatibleRailTypes();
-	if (rt == INVALID_RAILTYPE || !compatible.Test(rt)) return true;
-	const auto network = SearchUnderground(entrance, INVALID_TILE, nullptr, train, StationID::Invalid());
-	/* An empty or signal-restricted network is not proof of a missing route. */
-	if (network.exits.empty()) return true;
-	bool unknown = false;
-	for (const auto &[exit, distance] : network.exits) {
-		(void)distance;
-		const auto outward = ReverseDiagDir(GetInclinedSlopeDirection(GetTileSlope(exit)));
-		const auto next = AddTileIndexDiffCWrap(exit, TileIndexDiffCByDiagDir(outward));
-		if (!IsValidTile(next) || !IsInfraTileUsageAllowed(VehicleType::Train, train->owner, next)) {
-			unknown = true;
-			continue;
-		}
-		const auto tracks = GetTileTrackdirBits(next, TransportType::Rail, 0) & DiagdirReachesTrackdirs(outward);
-		if (!tracks) continue;
-		const auto surface_type = GetTileRailTypeByEntryDir(next, outward);
-		if (surface_type == INVALID_RAILTYPE || !compatible.Test(surface_type)) {
-			unknown = true;
-			continue;
-		}
-		for (Trackdir next_td : SetTrackdirBitIterator(tracks)) {
-			const auto onward = YapfTrainPlanRouteForReachability(train, next, next_td, std::max(1u, _settings_game.pf.yapf.max_search_nodes));
-			if (onward.destination_cost >= 0 && (onward.complete || onward.reason == YapfRailRouteReason::UnsupportedReverse)) return true;
-			if (onward.reason != YapfRailRouteReason::NoPath) unknown = true;
-		}
-	}
-	return unknown;
 }
 
 /** Resolve the visible surface for conversion just as the cut viewport does. INT16_MIN is ground view. */
@@ -4322,7 +2807,7 @@ static void GetBridgeRoadCatenary(const RoadTypeInfo *rti, TileIndex head_tile, 
 static void DrawBridgeRoadStop(const TileInfo *ti, int z)
 {
 	const BridgeRoadStopEntry entry = GetBridgeRoadStop(ti->tile);
-	const Axis axis = GetBridgeAxis(ti->tile);
+	const Axis axis = ToView(GetBridgeAxis(ti->tile));
 	const StationType type = entry.type == RoadStopType::Truck ? StationType::Truck : StationType::Bus;
 	const int view = GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET + static_cast<StationGfx>(to_underlying(axis));
 
@@ -4456,7 +2941,7 @@ static void DrawBridgeRoadBits(TileIndex head_tile, int x, int y, int z, int off
 		draw_back_sprite(seq_back[i], trans_back[i]);
 	}
 	if (head && road_rti != nullptr) {
-		DisallowedRoadDirections drd = GetBridgeDisallowedRoadDirections(head_tile);
+		const DisallowedRoadDirections drd = ToViewDisallowedRoadDirections(GetBridgeDisallowedRoadDirections(head_tile), DiagDirToAxis(GetTunnelBridgeDirection(head_tile)));
 		if (drd != DRD_NONE) {
 			SpriteID oneway = GetCustomRoadSprite(road_rti, head_tile, RoadSpriteType::Oneway);
 			if (oneway == 0) oneway = SPR_ONEWAY_BASE;
@@ -4509,7 +2994,7 @@ static void DrawBridgeRoadBits(TileIndex head_tile, int x, int y, int z, int off
 static void DrawTunnelBridgeRampSingleSignal(const TileInfo *ti, bool is_green, uint position, SignalType type, bool show_exit)
 {
 	bool side = IsTrainSignalSideRight();
-	DiagDirection dir = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	uint8_t style = GetTunnelBridgeSignalStyle(ti->tile);
 	side ^= HasBit(_signal_style_masks.signal_opposite_side, style);
@@ -4522,8 +3007,8 @@ static void DrawTunnelBridgeRampSingleSignal(const TileInfo *ti, bool is_green, 
 		}
 	};
 
-	uint x = TileX(ti->tile) * TILE_SIZE + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].x;
-	uint y = TileY(ti->tile) * TILE_SIZE + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].y;
+	uint x = ti->x + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].x;
+	uint y = ti->y + SignalPositions[side != show_exit][position ^ (show_exit ? 1 : 0)].y;
 	uint z = ti->z;
 
 	if (ti->tileh == SLOPE_FLAT && side == show_exit && dir == DiagDirection::SE) z += 2;
@@ -4595,7 +3080,7 @@ SignalType GetTunnelBridgeDisplaySignalType(TileIndex tile)
 /* Draws a signal on tunnel / bridge entrance tile. */
 static void DrawTunnelBridgeRampSignal(const TileInfo *ti)
 {
-	DiagDirection dir = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	uint position;
 	switch (dir) {
@@ -4622,6 +3107,7 @@ static void DrawTunnelBridgeRampSignal(const TileInfo *ti)
 	}
 }
 
+/** Get the view coordinates and the sprite of a signal on a bridge deck. */
 static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bool opposite_side, uint &position, uint &x, uint &y)
 {
 	bool side = IsTrainSignalSideRight() ^ opposite_side;
@@ -4634,7 +3120,7 @@ static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bo
 		}
 	};
 
-	switch (bridge_direction) {
+	switch (ToView(bridge_direction)) {
 		default: NOT_REACHED();
 		case DiagDirection::NE: position = 0; break;
 		case DiagDirection::SE: position = 2; break;
@@ -4642,8 +3128,9 @@ static void GetBridgeSignalXY(TileIndex tile, DiagDirection bridge_direction, bo
 		case DiagDirection::NW: position = 3; break;
 	}
 
-	x = TileX(tile) * TILE_SIZE + SignalPositions[side][position].x;
-	y = TileY(tile) * TILE_SIZE + SignalPositions[side][position].y;
+	const Point origin = GetTileViewOrigin(tile);
+	x = origin.x + SignalPositions[side][position].x;
+	y = origin.y + SignalPositions[side][position].y;
 }
 
 /* Draws a signal on tunnel / bridge entrance tile. */
@@ -4742,7 +3229,7 @@ void MarkSingleBridgeSignalDirty(TileIndex tile, TileIndex bridge_start_tile)
 
 	uint position, x, y;
 	GetBridgeSignalXY(tile, GetTunnelBridgeDirection(bridge_start_tile), opposite_side, position, x, y);
-	Point pt = RemapCoords(x, y, GetBridgePixelHeight(bridge_start_tile) + 5 - BRIDGE_Z_START);
+	Point pt = RemapViewCoords(x, y, GetBridgePixelHeight(bridge_start_tile) + 5 - BRIDGE_Z_START);
 	MarkAllViewportsDirty(
 			pt.x - SIGNAL_DIRTY_LEFT,
 			pt.y - SIGNAL_DIRTY_TOP,
@@ -4806,7 +3293,7 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 	}
 
 	bool side = IsTrainSignalSideRight() ^ opposite_side;
-	DiagDirection dir = GetTunnelBridgeDirection(tile);
+	DiagDirection dir = ToView(GetTunnelBridgeDirection(tile));
 
 	uint position;
 	switch (dir) {
@@ -4825,12 +3312,13 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 		}
 	};
 
-	uint x = TileX(tile) * TILE_SIZE + SignalPositions[side != exit][position].x;
-	uint y = TileY(tile) * TILE_SIZE + SignalPositions[side != exit][position].y;
+	const Point origin = GetTileViewOrigin(tile);
+	uint x = origin.x + SignalPositions[side != exit][position].x;
+	uint y = origin.y + SignalPositions[side != exit][position].y;
 
 	int z = GetTunnelBridgeSignalZNonRailCustom(tile, side, exit, dir);
 
-	Point pt = RemapCoords(x, y, z);
+	Point pt = RemapViewCoords(x, y, z);
 	MarkAllViewportsDirty(
 			pt.x - SIGNAL_DIRTY_LEFT,
 			pt.y - SIGNAL_DIRTY_TOP,
@@ -4839,6 +3327,8 @@ void MarkTunnelBridgeSignalDirty(TileIndex tile, bool exit)
 			VMDF_NOT_MAP_MODE
 	);
 }
+
+static void DrawRaisedBridgeHeadPier(const TileInfo *ti);
 
 /**
  * @copydoc DrawTileProc
@@ -4873,7 +3363,7 @@ static void DrawRailPortalMouth(TileInfo *ti, RailType rt, DiagDirection dir)
 		if (surface != 0) DrawGroundSprite(surface + to_underlying(dir), PAL_NONE);
 	}
 	if (_game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation &&
-			HasBit(_underground_reservations.GetReservedTracks(ti->tile, GetTileZ(ti->tile)), DiagDirToDiagTrack(dir))) {
+			HasBit(_underground_reservations.GetReservedTracks(ti->tile, GetTileZ(ti->tile)), DiagDirToDiagTrack(ToWorld(dir)))) {
 		const Axis axis = DiagDirToAxis(dir);
 		const SpriteID track = rti->UsesOverlay() ?
 				GetCustomRailSprite(rti, ti->tile, RailSpriteType::Overlay) + RTO_X + to_underlying(axis) :
@@ -4893,7 +3383,7 @@ void DrawUnfinishedPortal(TileInfo *ti, uint32_t label)
 static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 {
 	TransportType transport_type = GetTunnelBridgeTransportType(ti->tile);
-	DiagDirection tunnelbridge_direction = GetTunnelBridgeDirection(ti->tile);
+	DiagDirection tunnelbridge_direction = ToView(GetTunnelBridgeDirection(ti->tile));
 
 	if (IsTunnel(ti->tile)) {
 		/* Front view of tunnel bounding boxes:
@@ -5121,8 +3611,11 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		/* as the lower 3 bits are used for other stuff, make sure they are clear */
 		assert( (base_offset & 0x07) == 0x00);
 
-		DrawFoundation(ti, GetBridgeFoundation(ti->tileh, DiagDirToAxis(tunnelbridge_direction)));
+		DrawFoundation(ti, GetBridgeFoundation(ToWorld(ti->tileh), DiagDirToAxis(GetTunnelBridgeDirection(ti->tile))));
 		bool is_custom_layout = false; // Set if rail/road bridge uses a custom layout.
+
+		/* The head is level on a slope, and on flat ground where an elevated road reaches it. */
+		const bool flat_head = ti->tileh != SLOPE_FLAT || IsRaisedBridgeHead(ti->tile);
 
 		/* HACK Wizardry to convert the bridge ramp direction into a sprite offset */
 		base_offset += (6 - to_underlying(tunnelbridge_direction)) % 4;
@@ -5130,7 +3623,7 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		/* Table number BRIDGE_PIECE_HEAD always refers to the bridge heads for any bridge type */
 		if (transport_type != TransportType::Water) {
 			BridgeType bridge_type = GetBridgeType(ti->tile);
-			if (ti->tileh == SLOPE_FLAT) base_offset += 4; // sloped bridge head
+			if (!flat_head) base_offset += 4; // sloped bridge head
 			psid = &GetBridgeSpriteTable(bridge_type, BRIDGE_PIECE_HEAD)[base_offset];
 			is_custom_layout = BridgeHasCustomSpriteTable(bridge_type, BRIDGE_PIECE_HEAD);
 		} else {
@@ -5138,7 +3631,7 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		}
 
 		if (!ice) {
-			TileIndex next = ti->tile + TileOffsByDiagDir(tunnelbridge_direction);
+			TileIndex next = ti->tile + TileOffsByDiagDir(GetTunnelBridgeDirection(ti->tile));
 			if (ti->tileh != SLOPE_FLAT && ti->z == 0 && HasTileWaterClass(next) && GetWaterClass(next) == WaterClass::Sea) {
 				DrawShoreTile(ti->tileh);
 			} else {
@@ -5157,12 +3650,18 @@ static void DrawTile_TunnelBridge(TileInfo *ti, DrawTileProcParams params)
 		 * it doesn't disappear behind it
 		 */
 		/* Bridge heads are drawn solid no matter how invisibility/transparency is set */
-		AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(ti->tileh == SLOPE_FLAT ? 0 : TILE_HEIGHT)}, {}});
+		if (flat_head && ti->tileh == SLOPE_FLAT) {
+			/* A head raised above flat ground stands on a pillar like the elevated road next to it. */
+			DrawRaisedBridgeHeadPier(ti);
+			AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{0, 0, TILE_HEIGHT}, {TILE_SIZE, TILE_SIZE, 0}, {0, 0, -static_cast<int8_t>(TILE_HEIGHT)}});
+		} else {
+			AddSortableSpriteToDraw(psid->sprite, psid->pal, *ti, {{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(ti->tileh == SLOPE_FLAT ? 0 : TILE_HEIGHT)}, {}});
+		}
 
 		if (transport_type == TransportType::Road) {
 			uint offset = to_underlying(tunnelbridge_direction);
 			int z = ti->z;
-			if (ti->tileh != SLOPE_FLAT) {
+			if (flat_head) {
 				offset = (offset + 1) & 1;
 				z += TILE_HEIGHT;
 			} else {
@@ -5325,10 +3824,12 @@ void DrawBridgeMiddle(const TileInfo *ti)
 	TransportType transport_type = GetTunnelBridgeTransportType(rampsouth);
 	bool is_custom_layout; // Set if rail/road bridge uses a custom layout.
 
-	Axis axis = GetBridgeAxis(ti->tile);
+	const Axis world_axis = GetBridgeAxis(ti->tile);
+	const Axis axis = ToView(world_axis);
+	const bool reversed = IsViewAxisReversed(world_axis);
 	BridgePieces piece = CalcBridgePiece(
-		GetTunnelBridgeLength(ti->tile, rampnorth) + 1,
-		GetTunnelBridgeLength(ti->tile, rampsouth) + 1
+		GetTunnelBridgeLength(ti->tile, reversed ? rampsouth : rampnorth) + 1,
+		GetTunnelBridgeLength(ti->tile, reversed ? rampnorth : rampsouth) + 1
 	);
 
 	const PalSpriteID *psid;
@@ -5362,8 +3863,8 @@ void DrawBridgeMiddle(const TileInfo *ti)
 
 	/* Add a bounding box that separates the bridge from things below it. */
 	ViewportSortableSpriteSpecialFlags special_flags = VSSF_NONE;
-	const TrackBits tracks_below = IsDiagonalRailStationTile(ti->tile) ? GetRailStationTrackBits(ti->tile) :
-			IsPlainRailTile(ti->tile) ? GetTrackBits(ti->tile) : TRACK_BIT_NONE;
+	const TrackBits tracks_below = ToView(IsDiagonalRailStationTile(ti->tile) ? GetRailStationTrackBits(ti->tile) :
+			IsPlainRailTile(ti->tile) ? GetTrackBits(ti->tile) : TRACK_BIT_NONE);
 	if ((tracks_below & (TRACK_BIT_LEFT | TRACK_BIT_RIGHT | TRACK_BIT_LOWER)) != TRACK_BIT_NONE) {
 		/* Problematic diagonal rail track is underneath this bridge */
 		special_flags = VSSSF_SORT_SPECIAL | VSSSF_SORT_SORT_BRIDGE_BB;
@@ -5415,7 +3916,7 @@ void DrawBridgeMiddle(const TileInfo *ti)
 				TileInfo deck = *ti;
 				deck.z = bridge_z;
 				deck.tileh = SLOPE_FLAT;
-				DrawBuriedPlatform(deck, GetRailType(rampsouth), axis, *wp, wp->GetBridgeWaypointStyle(ti->tile));
+				DrawBuriedPlatform(deck, GetRailType(rampsouth), world_axis, *wp, wp->GetBridgeWaypointStyle(ti->tile));
 				DrawBridgeWaypointSelection(deck, wp);
 			} else if (const Station *platform = GetBridgePlatform(ti->tile); platform != nullptr) {
 				const bool transparent = IsTransparencySet(TransparencyOption::Buildings) || IsTransparencySet(TransparencyOption::Bridges);
@@ -5423,7 +3924,7 @@ void DrawBridgeMiddle(const TileInfo *ti)
 				TileInfo deck = *ti;
 				deck.z = bridge_z;
 				deck.tileh = SLOPE_FLAT;
-				if (DrawBridgePlatformStyle(deck, GetRailType(rampsouth), axis, *platform)) {
+				if (DrawBridgePlatformStyle(deck, GetRailType(rampsouth), world_axis, *platform)) {
 					/* Drawn at rail height using the selected station layout. */
 				} else if (axis == Axis::X) {
 					AddSortableSpriteToDraw(SPR_RAIL_PLATFORM_X_REAR, palette, x, y, bridge_z, {{}, {16, 5, 2}, {}}, transparent);
@@ -5466,6 +3967,436 @@ void DrawBridgeMiddle(const TileInfo *ti)
 }
 
 
+/** Bridge design which supplies the deck, ramp and pillar sprites of elevated railways. */
+
+/** Part of a tile covered by an elevated deck, in the order of the sprites. */
+enum class ElevatedDeckShape : uint8_t { Whole, North, South, West, East };
+
+/** A track around a corner only needs half of the tile. */
+static ElevatedDeckShape GetElevatedDeckShape(TrackBits tracks, bool facility)
+{
+	if (facility) return ElevatedDeckShape::Whole;
+	switch (tracks) {
+		case TRACK_BIT_UPPER: return ElevatedDeckShape::North;
+		case TRACK_BIT_LOWER: return ElevatedDeckShape::South;
+		case TRACK_BIT_LEFT: return ElevatedDeckShape::West;
+		case TRACK_BIT_RIGHT: return ElevatedDeckShape::East;
+		default: return ElevatedDeckShape::Whole;
+	}
+}
+
+/** Whether a deck reaches the given side of its tile. */
+static bool DoesElevatedDeckReach(ElevatedDeckShape shape, DiagDirection side)
+{
+	switch (shape) {
+		case ElevatedDeckShape::North: return side == DiagDirection::NE || side == DiagDirection::NW;
+		case ElevatedDeckShape::South: return side == DiagDirection::SE || side == DiagDirection::SW;
+		case ElevatedDeckShape::West: return side == DiagDirection::SW || side == DiagDirection::NW;
+		case ElevatedDeckShape::East: return side == DiagDirection::NE || side == DiagDirection::SE;
+		default: return true;
+	}
+}
+
+/**
+ * Whether an elevated deck continues beyond a side of its tile, so that there is no parapet.
+ * Neighbouring tracks share one wide deck, but roads are only open where they are connected.
+ */
+static bool IsElevatedDeckOpen(TileIndex tile, int level, DiagDirection side, const BuriedRoad *road)
+{
+	if (road != nullptr && !static_cast<RoadBits>(road->bits).Any(DiagDirToRoadBits(side))) return false;
+	const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
+	if (!IsValidTile(next)) return false;
+	const DiagDirection back = ReverseDiagDir(side);
+
+	const auto reaches = [&](int16_t at_level, const ExtraplanarInfraCell &cell) {
+		if (cell.kind == ExtraplanarInfraKind::BridgeHeadRamp) return at_level == level && cell.portal_inward == back && (road != nullptr) == (FindElevatedRoadRamp(next) != nullptr);
+		const auto other = _buried_roads.find({at_level, next});
+		if ((road != nullptr) != (other != _buried_roads.end())) return false;
+		if (cell.kind == ExtraplanarInfraKind::ViaductRamp) return cell.portal_inward == (at_level == level ? side : back);
+		if (at_level != level) return false;
+		if (road != nullptr) return static_cast<RoadBits>(other->second.bits).Any(DiagDirToRoadBits(back));
+		const auto *rail = GetExtraplanarRailPieceExact(level, next);
+		return rail != nullptr && DoesElevatedDeckReach(GetElevatedDeckShape(static_cast<TrackBits>(rail->bits), rail->HasFacility()), back);
+	};
+	for (const int16_t at_level : {static_cast<int16_t>(level), static_cast<int16_t>(level - 1)}) {
+		if (const auto *cell = FindElevatedRailCell(at_level, next); cell != nullptr && reaches(at_level, *cell)) return true;
+	}
+	/* A flat bridge head carries the road on. */
+	if (road != nullptr && IsRaisedBridgeHead(next) && int(GetTileZ(next)) + 1 == level && GetTunnelBridgeDirection(next) == side) return true;
+	return int(GetTileMaxZ(next)) >= level;
+}
+
+/** Draw a sprite of the elevated decks, whose origin is the northern corner of the deck, with the given box for sorting. */
+static void AddElevatedSprite(SpriteID sprite, const TileInfo *ti, int z, const Coord3D<int8_t> &origin, const Coord3D<uint8_t> &extent)
+{
+	AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x, ti->y, z, {origin, extent, {static_cast<int8_t>(-origin.x), static_cast<int8_t>(-origin.y), static_cast<int8_t>(-origin.z)}},
+			IsTransparencySet(TransparencyOption::Bridges));
+}
+
+/** Height of the parapets above the deck. */
+static constexpr uint8_t ELEVATED_PARAPET_HEIGHT = 3;
+
+/** Draw the parapet on one side of a tile. */
+static void DrawElevatedParapet(const TileInfo *ti, int z, DiagDirection side, SpriteID sprite, uint8_t height)
+{
+	switch (side) {
+		case DiagDirection::NE: AddElevatedSprite(sprite, ti, z, {0, 0, 0}, {1, TILE_SIZE, height}); break;
+		case DiagDirection::SE: AddElevatedSprite(sprite, ti, z, {0, TILE_SIZE - 1, 0}, {TILE_SIZE, 1, height}); break;
+		case DiagDirection::SW: AddElevatedSprite(sprite, ti, z, {TILE_SIZE - 1, 0, 0}, {1, TILE_SIZE, height}); break;
+		case DiagDirection::NW: AddElevatedSprite(sprite, ti, z, {0, 0, 0}, {TILE_SIZE, 1, height}); break;
+		default: NOT_REACHED();
+	}
+}
+
+/** Draw the parapets and edges around a level deck. */
+static void DrawElevatedDeckEdges(const TileInfo *ti, int level, ElevatedDeckShape shape, const BuriedRoad *road, bool facility)
+{
+	const int z = level * int(TILE_HEIGHT);
+	for (DiagDirection side : EnumRange(DiagDirection::End)) {
+		if (!DoesElevatedDeckReach(shape, side) || IsElevatedDeckOpen(ti->tile, level, ToWorld(side), road)) continue;
+		if (!facility) {
+			DrawElevatedParapet(ti, z, side, SPR_ELEVATED_PARAPET + to_underlying(side), ELEVATED_PARAPET_HEIGHT);
+		} else if (side == DiagDirection::SE || side == DiagDirection::SW) {
+			/* Platforms and buildings have their own walls. */
+			DrawElevatedParapet(ti, z, side, SPR_ELEVATED_EDGE + (side == DiagDirection::SW ? 1 : 0), 0);
+		}
+	}
+	if (shape == ElevatedDeckShape::Whole) return;
+	/* The box is a small one next to the centre of the tile, on the far side as seen from the track. */
+	static constexpr std::array<Coord3D<int8_t>, 4> origins{{{9, 9, 0}, {6, 6, 0}, {6, 9, 0}, {9, 6, 0}}};
+	const uint half = to_underlying(shape) - 1;
+	AddElevatedSprite(SPR_ELEVATED_PARAPET_CUT + half, ti, z, origins[half], {1, 1, ELEVATED_PARAPET_HEIGHT});
+}
+
+/** Whether a pier can stand on the ground of a tile. */
+static bool CanElevatedPierStandOn(TileIndex tile)
+{
+	return IsValidTile(tile) && !IsBridgeAbove(tile) &&
+			(IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees) || IsTileType(tile, TileType::Water));
+}
+
+/**
+ * Draw the shadow of the lowest deck of a tile and the pier below it.
+ * There is a pier on every second tile, and next to those tiles where none can stand.
+ */
+static void DrawElevatedPier(const TileInfo *ti, int level, ElevatedDeckShape shape, Axis axis, int z)
+{
+	if (level != *_elevated_rail_levels.at(ti->tile).begin()) return;
+	if (ti->tileh == SLOPE_FLAT && !IsTransparencySet(TransparencyOption::Bridges)) DrawGroundSprite(SPR_ELEVATED_SHADOW + to_underlying(shape), PAL_NONE);
+	if (!CanElevatedPierStandOn(ti->tile)) return;
+
+	int8_t dx = 0, dy = 0;
+	if (shape == ElevatedDeckShape::Whole) {
+		if ((TileX(ti->tile) + TileY(ti->tile)) % 2 != 0) {
+			const auto needs = [&](DiagDirection dir) {
+				return !CanElevatedPierStandOn(AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(ToWorld(dir))));
+			};
+			if (!needs(AxisToDiagDir(axis)) && !needs(ReverseDiagDir(AxisToDiagDir(axis)))) return;
+		}
+	} else {
+		if ((TileX(ti->tile) + TileY(ti->tile)) % 2 != 0) return;
+		dx = shape == ElevatedDeckShape::North || shape == ElevatedDeckShape::East ? -4 : 4;
+		dy = shape == ElevatedDeckShape::North || shape == ElevatedDeckShape::West ? -4 : 4;
+	}
+
+	const int ground = ti->z + GetPartialPixelZ(TILE_SIZE / 2 + dx, TILE_SIZE / 2 + dy, ti->tileh);
+	const bool transparent = IsTransparencySet(TransparencyOption::Bridges);
+	const auto draw = [&](SpriteID sprite, int at_z, uint8_t height) {
+		AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x + dx, ti->y + dy, at_z, {{6, 6, 0}, {4, 4, height}, {-6, -6, 0}}, transparent);
+	};
+	StartSpriteCombine();
+	draw(SPR_ELEVATED_PIER_FOOT, ground, static_cast<uint8_t>(std::clamp(z - ground - int(TILE_HEIGHT) / 2, 1, UINT8_MAX)));
+	/* The deck hides the end of the uppermost piece. */
+	for (int at_z = ground; at_z < z - int(TILE_HEIGHT); at_z += TILE_HEIGHT) draw(SPR_ELEVATED_PIER_SHAFT, at_z, 1);
+	draw(SPR_ELEVATED_PIER_SHAFT_TOP, std::max(ground, z - int(TILE_HEIGHT)), 1);
+	if (shape == ElevatedDeckShape::Whole) draw(SPR_ELEVATED_PIER_HEAD + to_underlying(axis), z, 1);
+	EndSpriteCombine();
+}
+
+/** Separate a deck from whatever stands below it. */
+static void SeparateElevatedDeck(const TileInfo *ti, int z)
+{
+	AddSortableSpriteToDraw(SPR_EMPTY_BOUNDING_BOX, PAL_NONE, ti->x, ti->y, z - TILE_HEIGHT + BB_Z_SEPARATOR, {{}, {TILE_SIZE, TILE_SIZE, 1}, {}});
+}
+
+/** Draw what carries a flat bridge head standing one level above flat ground. */
+static void DrawRaisedBridgeHeadPier(const TileInfo *ti)
+{
+	if (!IsTransparencySet(TransparencyOption::Bridges)) DrawGroundSprite(SPR_ELEVATED_SHADOW + to_underlying(ElevatedDeckShape::Whole), PAL_NONE);
+	const auto draw = [&](SpriteID sprite, uint8_t height) {
+		AddSortableSpriteToDraw(sprite, PAL_NONE, ti->x, ti->y, ti->z, {{6, 6, 0}, {4, 4, height}, {-6, -6, 0}});
+	};
+	StartSpriteCombine();
+	draw(SPR_ELEVATED_PIER_FOOT, TILE_HEIGHT / 2);
+	draw(SPR_ELEVATED_PIER_SHAFT_TOP, 1);
+	EndSpriteCombine();
+}
+
+/** Draw the tracks, and those reserved for a train, on a level elevated tile. */
+static void DrawElevatedRailDeck(const TileInfo *ti, const RailTypeInfo *rti, TrackBits tracks, TrackBits reserved, int level, bool facility)
+{
+	const int z = level * int(TILE_HEIGHT);
+	const bool transparent = IsTransparencySet(TransparencyOption::Bridges);
+	const Axis axis = (tracks & TRACK_BIT_X) != 0 || !(tracks & TRACK_BIT_Y) ? Axis::X : Axis::Y;
+	const ElevatedDeckShape shape = GetElevatedDeckShape(tracks, facility);
+	const SpriteBounds deck_bounds{{}, {TILE_SIZE, TILE_SIZE, 0}, {}};
+	const SpriteID single[] = {rti->base_sprites.single_x, rti->base_sprites.single_y, rti->base_sprites.single_n,
+			rti->base_sprites.single_s, rti->base_sprites.single_w, rti->base_sprites.single_e};
+	static constexpr uint overlay_offsets[] = {RTO_X, RTO_Y, RTO_N, RTO_S, RTO_W, RTO_E};
+	const auto draw = [&](SpriteID sprite, PaletteID pal) { AddSortableSpriteToDraw(sprite, pal, ti->x, ti->y, z, deck_bounds, transparent); };
+
+	DrawElevatedPier(ti, level, shape, axis, z);
+	SeparateElevatedDeck(ti, z);
+
+	StartSpriteCombine();
+	draw(SPR_ELEVATED_DECK + to_underlying(shape), PAL_NONE);
+	for (Track track : SetTrackBitIterator(tracks)) {
+		draw(rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Ground) + overlay_offsets[track] : single[track], PAL_NONE);
+	}
+	if (rti->UsesOverlay()) {
+		for (Track track : SetTrackBitIterator(tracks)) draw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track], PAL_NONE);
+	}
+	for (Track track : SetTrackBitIterator(reserved)) {
+		draw(rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + overlay_offsets[track] : single[track], PALETTE_CRASH);
+	}
+	EndSpriteCombine();
+	DrawElevatedDeckEdges(ti, level, shape, nullptr, facility);
+}
+
+/**
+ * Draw the parapets of a ramp and what carries it.
+ * @param ti Surface tile.
+ * @param z Height of the lower end.
+ * @param uphill Direction in which the ramp rises.
+ * @param on_ground Whether the ramp stands on the ground instead of leading from one deck to another.
+ */
+static void DrawElevatedRampEdges(const TileInfo *ti, int z, DiagDirection uphill, bool on_ground)
+{
+	const uint dir = to_underlying(uphill);
+	const bool along_x = DiagDirToAxis(uphill) == Axis::X;
+	const uint8_t height = TILE_HEIGHT + ELEVATED_PARAPET_HEIGHT;
+	DrawElevatedParapet(ti, z, along_x ? DiagDirection::NW : DiagDirection::NE, SPR_ELEVATED_RAMP_BACK + dir, height);
+	DrawElevatedParapet(ti, z, along_x ? DiagDirection::SE : DiagDirection::SW, (on_ground ? SPR_ELEVATED_RAMP_WALL : SPR_ELEVATED_RAMP_FRONT) + dir, height);
+}
+
+/** Draw a ramp whose lower end lies at the height of the given tile info. */
+static void DrawElevatedRailRamp(const TileInfo *ti, const TileInfo &ramp, const RailTypeInfo *rti, DiagDirection uphill, bool on_ground, bool reserved)
+{
+	const bool on_slope = on_ground && ti->tileh != SLOPE_FLAT;
+	const SpriteBounds bounds{{}, {TILE_SIZE, TILE_SIZE, static_cast<uint8_t>(on_slope ? TILE_HEIGHT : 0)}, {}};
+	const uint dir = to_underlying(uphill);
+	StartSpriteCombine();
+	/* On a slope the terrain itself carries the track. */
+	if (!on_slope) AddSortableSpriteToDraw(SPR_ELEVATED_RAMP + dir, PAL_NONE, ramp, bounds, IsTransparencySet(TransparencyOption::Bridges));
+	if (rti->UsesOverlay()) {
+		AddSortableSpriteToDraw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Ground) + RTO_SLOPE_NE + dir, PAL_NONE, ramp, bounds);
+		AddSortableSpriteToDraw(GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + RTO_SLOPE_NE + dir, PAL_NONE, ramp, bounds);
+	} else {
+		AddSortableSpriteToDraw(rti->base_sprites.single_sloped + dir, PAL_NONE, ramp, bounds);
+	}
+	if (reserved) {
+		const SpriteID sprite = rti->UsesOverlay() ? GetCustomRailSprite(rti, INVALID_TILE, RailSpriteType::Overlay) + RTO_SLOPE_NE + dir : rti->base_sprites.single_sloped + dir;
+		AddSortableSpriteToDraw(sprite, PALETTE_CRASH, ramp, bounds);
+	}
+	EndSpriteCombine();
+	if (!on_slope) DrawElevatedRampEdges(ti, ramp.z, uphill, on_ground);
+}
+
+/** Draw one piece of elevated road, with its shape and height in the given tile info. */
+static void DrawElevatedRoad(const TileInfo *ti, TileInfo &deck, const ExtraplanarInfraCell &cell)
+{
+	if (IsInvisibilitySet(TransparencyOption::Bridges)) return;
+	const bool ground_ramp = cell.kind == ExtraplanarInfraKind::BridgeHeadRamp;
+	BuriedRoad road{};
+	if (ground_ramp) {
+		/* The foot is a mouth on the surface without a road record of its own. */
+		const auto mouth = _unfinished_road_portals.find(cell.tile);
+		if (mouth == _unfinished_road_portals.end()) return;
+		road = {cell.tile, cell.level, AxisToRoadBits(DiagDirToAxis(cell.portal_inward)).base(), cell.owner.base(), mouth->second, cell.portal_inward};
+	} else {
+		const auto it = _buried_roads.find({cell.level, cell.tile});
+		if (it == _buried_roads.end()) return;
+		road = it->second;
+	}
+
+	const bool ramp = road.uphill != DiagDirection::Invalid;
+	const Axis axis = ToView(static_cast<RoadBits>(road.bits).Any(ROAD_X) ? Axis::X : Axis::Y);
+	if (!ground_ramp) DrawElevatedPier(ti, cell.level, ElevatedDeckShape::Whole, axis, deck.z);
+	if (!ramp) SeparateElevatedDeck(ti, deck.z);
+	if (ramp) deck.tileh = InclinedSlope(ToView(road.uphill));
+	DrawBuriedRoad(&deck, road, true);
+	if (!ramp) {
+		DrawElevatedDeckEdges(ti, cell.level, ElevatedDeckShape::Whole, &road, road.HasFacility());
+	} else if (!ground_ramp || ti->tileh == SLOPE_FLAT) {
+		DrawElevatedRampEdges(ti, deck.z, ToView(road.uphill), ground_ramp);
+	}
+}
+
+/**
+ * Draw the entrance on a flat tile which leads down to the level below: a ramp between vertical walls, with a roof over its lower end.
+ * @param ti Surface tile.
+ */
+void DrawWalledEntrance(TileInfo *ti)
+{
+	const DiagDirection dir = ToView(GetWalledEntranceDirection(ti->tile));
+	if (dir == DiagDirection::Invalid) return;
+	const uint index = to_underlying(dir);
+	const auto [slope, z] = std::pair{ti->tileh, ti->z};
+
+	/* No roof where the ramp runs out into a dug tile. */
+	const TileIndex below = AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(GetWalledEntranceDirection(ti->tile)));
+	const bool into_cut = below != INVALID_TILE && IsOpenCut(below) && GetTileZ(below) == GetTileZ(ti->tile);
+	const bool open_end = into_cut && (dir == DiagDirection::NE || dir == DiagDirection::NW);
+	DrawGroundSprite(open_end ? SPR_WALLED_ENTRANCE_OPEN_PIT + (dir == DiagDirection::NW ? 1 : 0) : SPR_WALLED_ENTRANCE_PIT + index, PAL_NONE);
+	/* The neighbouring ground in front covers what the ramp shows beyond the edge of the hole. */
+	const int low = z / int(TILE_HEIGHT) - 1;
+	ti->z = z - int(TILE_HEIGHT);
+	ti->tileh = InclinedSlope(ReverseDiagDir(dir));
+	if (const auto rail = _buried_tracks.find({low, ti->tile}); rail != _buried_tracks.end()) {
+		DrawBuriedTrack(ti, rail->second, static_cast<TrackBits>(rail->second.bits));
+	} else if (const auto road = _buried_roads.find({low, ti->tile}); road != _buried_roads.end()) {
+		DrawBuriedRoad(ti, road->second);
+	}
+	ti->z = z;
+	ti->tileh = slope;
+	if (!into_cut && (dir == DiagDirection::NE || dir == DiagDirection::NW)) DrawGroundSprite(SPR_WALLED_ENTRANCE_MOUTH + (dir == DiagDirection::NW ? 1 : 0), PAL_NONE);
+
+	static constexpr uint8_t ROOF = 4, HEIGHT = 2;
+	static constexpr int8_t FAR = TILE_SIZE - 1, FAR_ROOF = TILE_SIZE - ROOF;
+	static constexpr std::array<SpriteBounds, 4> walls{{
+		{{0, 0, 0}, {1, TILE_SIZE, HEIGHT}, {}}, // NE
+		{{0, FAR, 0}, {TILE_SIZE, 1, HEIGHT}, {0, -FAR, 0}}, // SE
+		{{FAR, 0, 0}, {1, TILE_SIZE, HEIGHT}, {-FAR, 0, 0}}, // SW
+		{{0, 0, 0}, {TILE_SIZE, 1, HEIGHT}, {}}, // NW
+	}};
+	static constexpr std::array<SpriteBounds, 4> roofs{{
+		{{0, 0, 0}, {ROOF, TILE_SIZE, HEIGHT}, {}}, // NE
+		{{0, FAR_ROOF, 0}, {TILE_SIZE, ROOF, HEIGHT}, {0, -FAR_ROOF, 0}}, // SE
+		{{FAR_ROOF, 0, 0}, {ROOF, TILE_SIZE, HEIGHT}, {-FAR_ROOF, 0, 0}}, // SW
+		{{0, 0, 0}, {TILE_SIZE, ROOF, HEIGHT}, {}}, // NW
+	}};
+	const bool along_x = DiagDirToAxis(dir) == Axis::X;
+	for (const DiagDirection side : {along_x ? DiagDirection::NW : DiagDirection::NE, along_x ? DiagDirection::SE : DiagDirection::SW}) {
+		AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_WALL + to_underlying(side), PAL_NONE, *ti, walls[to_underlying(side)]);
+	}
+	if (!into_cut) AddSortableSpriteToDraw(SPR_WALLED_ENTRANCE_COVER + index, PAL_NONE, *ti, roofs[index]);
+}
+
+/**
+ * Draw the edges of a dug tile, or of the dug area it is part of, on the ground plane being drawn.
+ * @param tile Dug tile.
+ */
+void DrawOpenCutOutline(TileIndex tile)
+{
+	for (DiagDirection side = DiagDirection::NE; side < DiagDirection::End; side++) {
+		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
+		if (IsOpenCutJoined(tile, side)) continue;
+		DrawGroundSprite(SPR_OPEN_CUT_RIM + to_underlying(ToView(side)), PAL_NONE);
+	}
+}
+
+/**
+ * Draw a flat tile dug one level down: its floor, the walls towards higher neighbours and what was laid on the floor.
+ * @param ti Surface tile.
+ */
+void DrawOpenCut(TileInfo *ti)
+{
+	const int z = ti->z;
+	const int low = z / int(TILE_HEIGHT) - 1;
+	const auto rail = _buried_tracks.find({low, ti->tile});
+	const auto road = _buried_roads.find({low, ti->tile});
+
+	/* Whether something laid on this level of a tile reaches the given side. */
+	const auto reaches = [low](TileIndex tile, DiagDirection side) {
+		if (const auto it = _buried_tracks.find({low, tile}); it != _buried_tracks.end()) {
+			return (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(ReverseDiagDir(side))) != TRACK_BIT_NONE;
+		}
+		const auto it = _buried_roads.find({low, tile});
+		return it != _buried_roads.end() && static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side));
+	};
+
+	DrawGroundSprite(SPR_OPEN_CUT_FLOOR, PAL_NONE);
+	std::array<bool, 4> open{}; // By the side as seen: whether the neighbour is dug as well.
+	for (const DiagDirection side : EnumRange(DiagDirection::End)) {
+		const TileIndex next = AddTileIndexDiffCWrap(ti->tile, TileIndexDiffCByDiagDir(side));
+		const DiagDirection seen = ToView(side);
+		open[to_underlying(seen)] = IsOpenCutJoined(ti->tile, side);
+		if (open[to_underlying(seen)] || (seen != DiagDirection::NE && seen != DiagDirection::NW)) continue;
+		const uint index = seen == DiagDirection::NW ? 1 : 0;
+		DrawGroundSprite(SPR_OPEN_CUT_WALL + index, PAL_NONE);
+		if (next != INVALID_TILE && reaches(ti->tile, side) && reaches(next, ReverseDiagDir(side))) DrawGroundSprite(SPR_OPEN_CUT_MOUTH + index, PAL_NONE);
+	}
+
+	const Slope slope = ti->tileh;
+	ti->z = z - int(TILE_HEIGHT);
+	if (rail != _buried_tracks.end()) {
+		DrawBuriedTrack(ti, rail->second, static_cast<TrackBits>(rail->second.bits));
+	} else if (road != _buried_roads.end()) {
+		DrawBuriedRoad(ti, road->second);
+	}
+	ti->z = z;
+	ti->tileh = slope;
+
+	for (uint side = 0; side < 4; ++side) {
+		if (!open[side]) DrawGroundSprite(SPR_OPEN_CUT_RIM + side, PAL_NONE);
+	}
+}
+
+/**
+ * Draw every elevated railway and road above a tile, from the lowest deck upwards.
+ * @param ti Surface tile, with its real slope and height.
+ */
+void DrawElevatedRail(const TileInfo *ti)
+{
+	const auto levels = _elevated_rail_levels.find(ti->tile);
+	if (levels == _elevated_rail_levels.end()) return;
+	for (const int16_t level : levels->second) {
+		const auto &cell = *FindExtraplanarInfraCell(level, ti->tile);
+		const bool ground_ramp = cell.kind == ExtraplanarInfraKind::BridgeHeadRamp;
+		const bool ramp = ground_ramp || cell.kind == ExtraplanarInfraKind::ViaductRamp;
+		const int low = ground_ramp ? level - 1 : level;
+		/* While building decks, a ramp shows on both of its levels, so it stays in sight after following it down. */
+		if (_underground_rail_view && low + (ramp && !_elevated_rail_mode) > _rail_slice_level) continue;
+		const auto *rail = GetExtraplanarRailPieceExact(level, ti->tile);
+		TileInfo deck = *ti;
+		deck.z = low * int(TILE_HEIGHT);
+		deck.tileh = SLOPE_FLAT;
+		if (rail == nullptr) {
+			DrawElevatedRoad(ti, deck, cell);
+			continue;
+		}
+		const RailType rt = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(rail->label));
+		if (rt == INVALID_RAILTYPE) continue;
+		const RailTypeInfo *rti = GetRailTypeInfo(rt);
+		const TrackBits tracks = static_cast<TrackBits>(rail->bits);
+		const TrackBits reserved = _game_mode != GameMode::Menu && _settings_client.gui.show_track_reservation ?
+				_underground_reservations.GetReservedTracks(ti->tile, level) & tracks : TRACK_BIT_NONE;
+
+		if (!IsInvisibilitySet(TransparencyOption::Bridges)) {
+			if (ramp) {
+				if (!ground_ramp) DrawElevatedPier(ti, level, ElevatedDeckShape::Whole, ToView(DiagDirToAxis(cell.portal_inward)), deck.z);
+				DrawElevatedRailRamp(ti, deck, rti, ToView(cell.portal_inward), ground_ramp, reserved != TRACK_BIT_NONE);
+			} else {
+				DrawElevatedRailDeck(ti, rti, ToView(tracks), ToView(reserved), level, rail->HasFacility());
+			}
+			if (rail->IsDepot()) DrawBuriedRailDepot(&deck, *rail, rti);
+		}
+		if (rail->IsDepot()) continue;
+		if (ramp) deck.tileh = InclinedSlope(ToView(cell.portal_inward));
+		if (rail->facility != UINT16_MAX && !IsInvisibilitySet(TransparencyOption::Bridges) && !IsInvisibilitySet(TransparencyOption::Buildings)) {
+			if (auto *st = BaseStation::GetIfValid(StationID{rail->facility}); st == nullptr) {
+				/* Nothing to draw. */
+			} else if (rail->platform_bits != 0) {
+				for (Track track : SetTrackBitIterator(static_cast<TrackBits>(rail->platform_bits))) DrawBuriedDiagonalPlatform(deck, track, level, *st);
+			} else {
+				DrawBuriedPlatform(deck, rt, tracks == TRACK_BIT_X ? Axis::X : Axis::Y, *st, rail->style);
+			}
+		}
+		if (rail->signals != 0) DrawBuriedSignals(&deck, *rail, tracks, rti);
+		DrawBuriedRailCatenary(&deck, *rail, tracks, rt);
+	}
+}
+
 /** @copydoc GetSlopePixelZProc */
 static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool ground_vehicle)
 {
@@ -5486,6 +4417,7 @@ static int GetSlopePixelZ_TunnelBridge(TileIndex tile, uint x, uint y, bool grou
 		z += ApplyPixelFoundationToSlope(GetBridgeFoundation(tileh, DiagDirToAxis(dir)), tileh);
 
 		/* On the bridge ramp? */
+		if (IsRaisedBridgeHead(tile)) return z + TILE_HEIGHT;
 		if (ground_vehicle) {
 			if (tileh != SLOPE_FLAT) return z + TILE_HEIGHT;
 
@@ -6323,44 +5255,3 @@ extern const TileTypeProcs _tile_type_tunnelbridge_procs = {
 	.get_foundation_proc = GetFoundation_TunnelBridge,
 	.terraform_tile_proc = TerraformTile_TunnelBridge,
 };
-
-bool IsBuriedPortal(const UndergroundRouteStep &step)
-{
-	return step.entry_level == step.exit_level && _unfinished_portals.contains(step.tile) && step.entry_level == GetTileZ(step.tile);
-}
-
-bool IsBuriedPortalExit(const UndergroundRouteStep &step)
-{
-	return IsBuriedPortal(step) &&
-			GetInclinedSlopeDirection(GetTileSlope(step.tile)) == ReverseDiagDir(TrackdirToExitdir(step.direction));
-}
-
-std::optional<UndergroundRouteStep> GetBuriedRailPortal(TileIndex tile)
-{
-	if (!_unfinished_portals.contains(tile)) return std::nullopt;
-	const auto inward = GetInclinedSlopeDirection(GetTileSlope(tile));
-	if (inward == DiagDirection::Invalid) return std::nullopt;
-	const auto level = static_cast<int16_t>(GetTileZ(tile));
-	return UndergroundRouteStep{tile, DiagDirToDiagTrackdir(inward), level, level};
-}
-
-std::optional<UndergroundRouteStep> GetBuriedRailStep(const BuriedTrack &rail, int level, Trackdir direction)
-{
-	if (!HasBit(rail.bits, TrackdirToTrack(direction))) return std::nullopt;
-	const auto travel = TrackdirToExitdir(direction);
-	int next_level = level;
-	if (rail.uphill != DiagDirection::Invalid) {
-		if (travel != rail.uphill && travel != ReverseDiagDir(rail.uphill)) return std::nullopt;
-		next_level = rail.level + (travel == rail.uphill);
-		if (next_level == level && level != rail.level) return std::nullopt;
-		if (next_level != level) {
-			const TileIndex next = AddTileIndexDiffCWrap(rail.tile, TileIndexDiffCByDiagDir(travel));
-			const auto mouth = GetBuriedRailPortal(next);
-			/* Preserve a level passage at the low end of older grades, but
-			 * keep the high end when it leads to a real surface outlet. */
-			if ((!IsValidTile(next) || FindBuriedTile(next_level, next) == _buried_tracks.end()) &&
-					(!mouth || mouth->entry_level != next_level || mouth->direction != ReverseTrackdir(direction))) next_level = level;
-		}
-	}
-	return UndergroundRouteStep{rail.tile, direction, static_cast<int16_t>(level), static_cast<int16_t>(next_level)};
-}

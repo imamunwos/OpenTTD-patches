@@ -74,6 +74,8 @@ public:
 	SpriteType GetType() const { return this->type; }
 	void SetType(SpriteType type) { this->type = type; }
 	bool GetWarned() const { return HasBit(this->flags, SCCF_WARNED); }
+	bool GetMirrored() const { return HasBit(this->flags, SCCF_MIRRORED); }
+	void SetMirrored(bool mirrored) { AssignBit(this->flags, SCCF_MIRRORED, mirrored); }
 	void SetWarned(bool warned) { AssignBit(this->flags, SCCF_WARNED, warned); }
 	bool GetHasPalette() const { return GB(this->flags, SCC_PAL_ZOOM_START, 6) != 0; }
 	bool GetHasNonPalette() const { return GB(this->flags, SCC_32BPP_ZOOM_START, 6) != 0; }

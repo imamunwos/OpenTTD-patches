@@ -23,6 +23,7 @@ enum TerraformToolbarWidgets : WidgetID {
 	WID_TT_MEASUREMENT_TOOL,                  ///< Ruler tool button
 	WID_TT_PLACE_SIGN,                        ///< Place sign button.
 	WID_TT_PLACE_OBJECT,                      ///< Place object button.
+	WID_TT_DIG,                               ///< Dig tiles down between vertical walls.
 };
 
 /** Widgets of the #ScenarioEditorLandscapeGenerationWindow class. */

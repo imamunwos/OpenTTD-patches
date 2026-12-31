@@ -127,7 +127,7 @@ static constexpr DirectionIndexArray<SpriteID> _disaster_images[] = {
 void DisasterVehicle::UpdateImage()
 {
 	SpriteID img = this->image_override;
-	if (img == 0) img = _disaster_images[this->subtype][this->direction];
+	if (img == 0) img = _disaster_images[this->subtype][ToView(this->direction)];
 	this->sprite_seq.Set(img);
 	this->UpdateSpriteSeqBound();
 }

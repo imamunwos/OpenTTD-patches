@@ -17,6 +17,7 @@
 #include "tilearea_type.h"
 #include "newgrf_station_id.h"
 
+#include <set>
 #include <span>
 #include <vector>
 
@@ -27,6 +28,7 @@ enum RoadType : uint8_t;
 
 CommandCost CheckDiagonalPlatformBridgeAbove(TileIndex tile, TrackBits tracks, TrackBits platforms);
 struct TileInfo;
+std::set<int> GetLayersNearSurface(TileIndex tile);
 void DrawBuriedDiagonalPlatform(TileInfo &ti, Track track, int16_t level, const BaseStation &st);
 
 /** Station naming classes. */

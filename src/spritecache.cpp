@@ -25,6 +25,7 @@
 #include "scope_info.h"
 #include "spritecache.h"
 #include "spritecache_internal.h"
+#include "sprite_smoothing.h"
 #include "blitter/32bpp_base.hpp"
 
 #include "table/sprites.h"
@@ -217,7 +218,7 @@ uint GetMaxSpriteID()
 	return (uint)_spritecache.size();
 }
 
-static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src, ZoomLevel tgt, bool dry_run)
+static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src, ZoomLevel tgt, bool dry_run, bool smooth)
 {
 	uint8_t scaled_1 = ScaleByZoom(1, (ZoomLevel)(src - tgt));
 	const auto &src_sprite = sprite[src];
@@ -231,6 +232,7 @@ static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src
 	dest_sprite.x_offs = src_sprite.x_offs * scaled_1;
 	dest_sprite.y_offs = src_sprite.y_offs * scaled_1;
 	dest_sprite.colours = src_sprite.colours;
+	if (smooth) dest_sprite.colours.Set({SpriteComponent::RGB, SpriteComponent::Alpha});
 
 	if (dry_run) {
 		dest_sprite.data = nullptr;
@@ -238,6 +240,11 @@ static bool ResizeSpriteIn(SpriteLoader::SpriteCollection &sprite, ZoomLevel src
 	}
 
 	dest_sprite.AllocateData(tgt, static_cast<size_t>(dest_sprite.width) * dest_sprite.height);
+
+	if (smooth) {
+		SmoothEnlargeSprite(src_sprite, dest_sprite, src - tgt);
+		return true;
+	}
 
 	SpriteLoader::CommonPixel *dst = dest_sprite.data;
 	for (int y = 0; y < dest_sprite.height; y++) {
@@ -386,7 +393,7 @@ static bool PadSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels spr
 	return true;
 }
 
-static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels sprite_avail, SpriteEncoder *encoder, LowZoomLevels zoom_levels)
+static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels sprite_avail, SpriteEncoder *encoder, LowZoomLevels zoom_levels, bool smooth)
 {
 	ZoomLevel first_avail = sprite_avail.FindFirstBit();
 	ZoomLevel first_needed = zoom_levels.FindFirstBit();
@@ -399,7 +406,7 @@ static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels 
 			if (_settings_client.gui.sprite_zoom_min == ZoomLevel::Normal) {
 				if (first_avail != ZoomLevel::Min) {
 					/* Ensure dimensions of ZoomLevel::Min are set if the first available sprite level was ZoomLevel::In2x */
-					if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, true)) return false;
+					if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, true, smooth)) return false;
 				}
 				ResizeSpriteOut(sprite, ZoomLevel::Normal, false);
 			}
@@ -424,13 +431,13 @@ static bool ResizeSprites(SpriteLoader::SpriteCollection &sprite, LowZoomLevels 
 
 	/* Create a fully zoomed image if it does not exist */
 	if (first_avail != ZoomLevel::Min) {
-		if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, !zoom_levels.Test(ZoomLevel::Min))) return false;
+		if (!ResizeSpriteIn(sprite, first_avail, ZoomLevel::Min, !zoom_levels.Test(ZoomLevel::Min), smooth)) return false;
 		sprite_avail.Set(ZoomLevel::Min);
 	}
 
 	/* Create a zoomed image of the first required zoom if there any no sources which are equally or more zoomed in */
 	if (zoom_levels.Any() && start > ZoomLevel::Min && start < first_avail && zoom_levels.Test(start)) {
-		if (!ResizeSpriteIn(sprite, first_avail, start, false)) return false;
+		if (!ResizeSpriteIn(sprite, first_avail, start, false, smooth)) return false;
 		sprite_avail.Set(start);
 	}
 
@@ -518,6 +525,8 @@ static const char *GetSpriteTypeName(SpriteType type)
  * @param encoder     Sprite encoder to use.
  * @return Read sprite data.
  */
+static void MirrorSprite(SpriteLoader::SpriteCollection &sprite);
+
 static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_type, SpriteAllocator &allocator, SpriteEncoder *encoder, LowZoomLevels zoom_levels)
 {
 	/* Use current blitter if no other sprite encoder is given. */
@@ -594,7 +603,10 @@ static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_ty
 		return s;
 	}
 
-	if (!ResizeSprites(sprite, load_result.loaded_sprites, encoder, zoom_levels)) {
+	/* Blending needs colours outside the palette. */
+	const bool smooth = _settings_client.gui.smooth_enlarged_sprites && sprite_type == SpriteType::Normal &&
+			BlitterFactory::GetCurrentBlitter()->GetScreenDepth() == 32;
+	if (!ResizeSprites(sprite, load_result.loaded_sprites, encoder, zoom_levels, smooth)) {
 		if (id == SPR_IMG_QUERY) UserError("Okay... something went horribly wrong. I couldn't resize the fallback sprite. What should I do?");
 		return (void*)GetRawSprite(SPR_IMG_QUERY, SpriteType::Normal, LOW_ZOOM_ALL_BITS, &allocator, encoder);
 	}
@@ -609,6 +621,7 @@ static void *ReadSprite(const SpriteCache *sc, SpriteID id, SpriteType sprite_ty
 		for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::SpriteEnd; zoom++) {
 			if (!zoom_levels.Test(zoom)) sprite[zoom].data = nullptr;
 		}
+		if (sc->GetMirrored()) MirrorSprite(sprite);
 	}
 
 	return encoder->Encode(sprite_type, sprite, allocator);
@@ -796,6 +809,50 @@ void DupSprite(SpriteID old_spr, SpriteID new_spr)
 	scnew->SetWarned(false);
 	if (scold->GetType() == SpriteType::Recolour) {
 		scnew->AssignRecolourSpriteData(scold->GetPtr());
+	}
+}
+
+static robin_hood::unordered_flat_map<SpriteID, SpriteID> _mirrored_sprites; ///< Sprites with the mirrored images of other sprites.
+
+/**
+ * Get a sprite with the horizontally mirrored image of another sprite.
+ * A ground tile covers the same pixels after mirroring, so the axes of the map are exchanged for sprites placed at the northern corner.
+ * @param sprite The sprite, possibly with modifier bits, which are kept.
+ * @return The mirrored sprite.
+ * @note This may only be called from the main thread.
+ */
+SpriteID GetMirroredSprite(SpriteID sprite)
+{
+	const SpriteID id = sprite & SPRITE_MASK;
+	if (id == SPR_EMPTY_BOUNDING_BOX) return sprite;
+	if (!SpriteExists(id) || GetSpriteType(id) != SpriteType::Normal) return sprite;
+
+	auto it = _mirrored_sprites.find(id);
+	if (it == _mirrored_sprites.end()) {
+		const SpriteID mirrored = static_cast<SpriteID>(_spritecache.size());
+		if (mirrored >= MAX_SPRITES) return sprite;
+		DupSprite(id, mirrored);
+		SpriteCache *sc = GetSpriteCache(mirrored);
+		sc->SetMirrored(!sc->GetMirrored());
+		it = _mirrored_sprites.emplace(id, mirrored).first;
+	}
+	return (sprite & ~SPRITE_MASK) | it->second;
+}
+
+/**
+ * Mirror the image of a loaded sprite.
+ * @param sprite The sprite in all zoom levels.
+ */
+static void MirrorSprite(SpriteLoader::SpriteCollection &sprite)
+{
+	/* The columns of a ground tile are not symmetric around the northern corner, but shifted by two pixels at normal zoom. */
+	const int x_offs = 2 * ZOOM_BASE - sprite.Root().x_offs - sprite.Root().width;
+	for (ZoomLevel zoom = ZoomLevel::Begin; zoom != ZoomLevel::SpriteEnd; zoom++) {
+		SpriteLoader::Sprite &s = sprite[zoom];
+		if (s.data != nullptr) {
+			for (uint y = 0; y < s.height; y++) std::reverse(s.data + y * s.width, s.data + (y + 1) * s.width);
+		}
+		s.x_offs = UnScaleByZoom(x_offs, zoom);
 	}
 }
 
@@ -1161,6 +1218,7 @@ void GfxInitSpriteMem()
 {
 	/* Reset the spritecache 'pool' */
 	_spritecache.clear();
+	_mirrored_sprites.clear();
 	_sprite_files.clear();
 	_recolour_cache.Clear();
 	assert(_spritecache_bytes_used == 0);

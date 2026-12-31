@@ -60,6 +60,7 @@ uint8_t CalcPercentVehicleFilledOfCargo(const Vehicle *v, CargoType cargo);
 void VehicleLengthChanged(const Vehicle *u);
 
 void ResetVehicleHash();
+void RefreshVehiclesAfterViewRotation();
 void ResetVehicleColourMap();
 uint64_t ComputeVehicleTileHashOrderDigest();
 

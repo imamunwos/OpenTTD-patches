@@ -237,6 +237,8 @@ enum GlobalHotKeys : int32_t {
 	GHK_SWITCH_VIEWPORT_ROUTE_OVERLAY_MODE,
 	GHK_SWITCH_VIEWPORT_MAP_SLOPE_MODE,
 	GHK_SWITCH_VIEWPORT_MAP_HEIGHT_MODE,
+	GHK_ROTATE_VIEW_CLOCKWISE,
+	GHK_ROTATE_VIEW_COUNTER_CLOCKWISE,
 };
 
 struct MainWindow : Window
@@ -473,6 +475,8 @@ struct MainWindow : Window
 					this->SetDirty();
 				}
 				break;
+			case GHK_ROTATE_VIEW_CLOCKWISE: RotateView(true); break;
+			case GHK_ROTATE_VIEW_COUNTER_CLOCKWISE: RotateView(false); break;
 			case GHK_SWITCH_VIEWPORT_ROUTE_OVERLAY_MODE:
 				if (_settings_client.gui.show_vehicle_route_mode != 0) {
 					_settings_client.gui.show_vehicle_route_mode ^= 3;
@@ -614,6 +618,8 @@ struct MainWindow : Window
 		Hotkey(WKC_SLASH | WKC_CTRL,  "switch_viewport_route_overlay_mode", GHK_SWITCH_VIEWPORT_ROUTE_OVERLAY_MODE),
 		Hotkey(0,  "switch_viewport_map_slope_mode", GHK_SWITCH_VIEWPORT_MAP_SLOPE_MODE),
 		Hotkey(0,  "switch_viewport_map_height_mode", GHK_SWITCH_VIEWPORT_MAP_HEIGHT_MODE),
+		Hotkey('V' | WKC_SHIFT, "rotate_view_clockwise", GHK_ROTATE_VIEW_CLOCKWISE),
+		Hotkey('V' | WKC_CTRL | WKC_SHIFT, "rotate_view_counter_clockwise", GHK_ROTATE_VIEW_COUNTER_CLOCKWISE),
 	}};
 };
 

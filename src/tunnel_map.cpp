@@ -14,6 +14,7 @@
 #include "3rdparty/robin_hood/robin_hood.h"
 #include "3rdparty/cpp-btree/btree_map.h"
 
+#include "extraplanar_infra.h"
 #include "underground_reservation.h"
 #include "underground_road.h"
 #include "legacy_tunnel_migration.h"
@@ -21,6 +22,8 @@
 #include "viewport_func.h"
 #include "signal_func.h"
 #include "settings_type.h"
+#include "elevated_rail.h"
+
 #include "safeguards.h"
 
 /** All tunnel portals tucked away in a pool. */
@@ -161,7 +164,9 @@ void Tunnel::PreCleanPool()
 	_underground_reservations = {};
 	_underground_detector_approaches.clear();
 	_unfinished_portals.clear();
+	_open_cuts.clear();
 	_buried_tracks.clear();
+	ClearExtraplanarInfra();
 	ResetBuriedSignalBlocks();
 	_unfinished_road_portals.clear();
 	_buried_roads.clear();

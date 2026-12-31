@@ -91,6 +91,9 @@ STR_SETTINGS_MENU_MONEY_TEXT_EFFECTS                            :Income/cost tex
 STR_SETTINGS_MENU_SHOW_HIDDEN_SIGNS                             :Hidden signs and names displayed
 
 STR_MAP_MENU_PLAN_LIST                                          :Plan list
+STR_MAP_MENU_ROTATE_CLOCKWISE                                   :Rotate view clockwise
+STR_MAP_MENU_ROTATE_COUNTER_CLOCKWISE                           :Rotate view counter-clockwise
+STR_TOOLBAR_TOOLTIP_ROTATE_VIEW                                 :{BLACK}Rotate the view of the map by 90° clockwise. Ctrl+Click rotates counter-clockwise
 STR_MAP_MENU_ORDER_LIST_MANAGER                                 :Order list manager
 
 STR_VEHICLE_TYPE_TRAINS                                         :Trains
@@ -3294,7 +3297,7 @@ STR_PASSENGER_DESTINATION_KNOWN :{YELLOW}{CARGO_SHORT} · destination assigned
 STR_RAIL_SLICE_SURFACE                                          :Surface
 STR_RAIL_SLICE_PICK_TOOLTIP :{BLACK}Click ground or a portal to open the underground view at that elevation.
 STR_RAIL_SLICE_ELEVATION :{BLACK}{NUM} m
-STR_RAIL_SLICE_HELP :{BLACK}Use the arrows to change elevation by 50 m, or click the height to enter it. Close the underground toolbar to return to the surface.
+STR_RAIL_SLICE_HELP :{BLACK}Use the arrows or Shift+Page Up and Shift+Page Down to change elevation by 50 m, or click the height to enter it. The construction tool in use stays selected. To lead track or road to the next level, use the slope down and slope up buttons of the construction toolbar. Close the underground toolbar to return to the surface.
 STR_ERROR_UNDERGROUND_PORTALS :Build the portal on an inclined, clear surface tile.
 STR_ERROR_UNDERGROUND_COVER :The tunnel would break through the surface
 STR_ERROR_UNDERGROUND_NO_CROSSING :Rail and road cannot cross each other underground
@@ -3309,7 +3312,7 @@ STR_UNDERGROUND_CLEAR_MIXED :Select exposed ground and underground railway separ
 STR_UNDERGROUND_MIXED_ROAD :Lay surface and buried road separately, with a portal at the transition.
 STR_UNDERGROUND_MIXED_TRACK :Lay surface and buried track separately, with a portal at the transition.
 STR_UNDERGROUND_BRIDGE_HEIGHT :Place both ends of the bridge on exposed ground at or below the selected level.
-STR_UNDERGROUND_GRADE_PREVIEW :{BLACK}Underground slope: {NUM} m -> {NUM} m
+STR_UNDERGROUND_GRADE_PREVIEW :{BLACK}Slope: {NUM} m -> {NUM} m
 STR_UNDERGROUND_MODE :Underground construction
 STR_UNDERGROUND_TRACK_TYPE :Track type
 STR_UNDERGROUND_REVERSE_STRADDLING_PORTAL :Wait until the whole train has cleared the portal before reversing
@@ -3322,3 +3325,82 @@ STR_UNDERGROUND_ROUTE_INCOMPLETE :Connect a continuous unbranched track of the s
 ##override on
 STR_CONFIG_SETTING_DISTRIBUTION_PAX_HELPTEXT                    :"Symmetric" means that roughly the same number of passengers will go from a station A to a station B as from B to A. "Asymmetric" means that arbitrary numbers of passengers can go in either direction. "Manual" means that no automatic distribution will take place for passengers. In fixed final destination mode, groups retain their final station across transfers.
 ##override off
+STR_ERROR_ELEVATED_RAIL_OBSTRUCTED :Nothing can be built on pillars above this
+STR_ERROR_ELEVATED_RAIL_TOO_LOW :The elevated structure is too low here
+STR_ERROR_ELEVATED_RAIL_IN_THE_WAY :Elevated structure in the way
+STR_ERROR_ELEVATED_RAIL_CAN_T_BUILD_RAMP :{WHITE}Can't build ramp here...
+STR_ELEVATED_RAIL_MIXED_TRACK :Every tile of an elevated track or road must be below the selected height
+STR_UNDERGROUND_GRADE_PREVIEW_JOINED :{BLACK}Slope: {NUM} m -> {NUM} m{}Connects at both ends
+STR_UNDERGROUND_GRADE_PREVIEW_LOOSE :{BLACK}Slope: {NUM} m -> {NUM} m{}Nothing to connect to next to it
+STR_UNDERGROUND_LEVEL_LABEL :{NUM} m
+STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}Show or hide track and road above and below the selected height. Orange is above, light blue is below. The arrow on the right chooses how they are shown. Hotkey: Shift+U
+STR_UNDERGROUND_OTHER_LEVELS_BUTTON :Above and below
+STR_UNDERGROUND_OTHER_LEVELS_FLOOR :Other heights on the floor (each on its own tile)
+STR_UNDERGROUND_OTHER_LEVELS_DEPTH :All heights at their real depth
+STR_UNDERGROUND_LEVEL_LABEL_ABOVE :{NUM} m (+{NUM} m)
+STR_UNDERGROUND_LEVEL_LABEL_BELOW :{NUM} m (-{NUM} m)
+STR_UNDERGROUND_JOINT_LABEL :Joins with one slope
+STR_LEVEL_LIST_CAPTION :Heights at this place
+STR_LEVEL_LIST_BUTTON :List
+STR_LEVEL_LIST_TOOLTIP :{BLACK}Show or hide the list of everything above and below the tile at the cursor. The list appears while a height is selected. Hotkey: Shift+I
+STR_LEVEL_LIST_HEIGHT :{NUM} m
+STR_LEVEL_LIST_ABOVE :+{NUM} m
+STR_LEVEL_LIST_BELOW :-{NUM} m
+STR_LEVEL_LIST_CURRENT :Selected
+STR_LEVEL_LIST_EMPTY :Empty
+STR_LEVEL_LIST_GROUND :Ground
+STR_LEVEL_LIST_GROUND_RAIL :Ground (track)
+STR_LEVEL_LIST_GROUND_ROAD :Ground (road)
+STR_LEVEL_LIST_GROUND_BUILDING :Ground (building)
+STR_LEVEL_LIST_GROUND_STATION :Ground (station)
+STR_LEVEL_LIST_GROUND_WATER :Ground (water)
+STR_LEVEL_LIST_GROUND_BRIDGE :Ground (bridge head)
+STR_LEVEL_LIST_PORTAL :Portal
+STR_LEVEL_LIST_TUNNEL :Tunnel
+STR_LEVEL_LIST_BRIDGE :Bridge
+STR_LEVEL_LIST_RAIL :Track
+STR_LEVEL_LIST_RAIL_END :End of track
+STR_LEVEL_LIST_RAIL_SLOPE :Track slope
+STR_LEVEL_LIST_RAIL_DEPOT :Train depot
+STR_LEVEL_LIST_STATION :Station
+STR_LEVEL_LIST_WAYPOINT :Waypoint
+STR_LEVEL_LIST_ROAD :Road
+STR_LEVEL_LIST_ROAD_END :End of road
+STR_LEVEL_LIST_ROAD_SLOPE :Road slope
+STR_LEVEL_LIST_ROAD_DEPOT :Road depot
+STR_LEVEL_LIST_ROAD_STOP :Road stop
+STR_LEVEL_LIST_TRAM :Tramway
+STR_LEVEL_LIST_TRAM_END :End of tramway
+STR_LEVEL_LIST_TRAM_SLOPE :Tramway slope
+STR_LAYER_RAMP_DOWN_TOOLTIP :{BLACK}Slope down: build a slope from the selected height to the next height down. On flat ground it becomes an entrance to the underground on a single tile, enclosed by vertical walls. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. In the surface view, beyond the end of a deck it leads down from that deck; a slope to the underground moves the view to the height at its other end. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Down
+STR_LAYER_RAMP_UP_TOOLTIP :{BLACK}Slope up: build a slope from the selected height to the next height up. It continues the track or road next to it; without one it leads towards the edge nearest to the cursor. The view then moves to the height at the other end. In the surface view, beyond the end of a deck it starts at the height of that deck, and elsewhere it starts an elevated slope from the ground. Also press Shift to show cost estimate only. Hotkey: Ctrl+Page Up
+STR_ERROR_RAMP_TOOL_BELOW_GROUND :A slope needs a flat floor below the ground, or flat ground at the selected height. To enter from an inclined tile, use the tunnel button
+STR_ERROR_TUNNEL_USE_RAMP_TOOL :A tunnel entrance needs an inclined surface tile. To go underground from flat ground or to lead to the next height, use the slope down or slope up button
+STR_ELEVATED_RAIL_TOOLTIP :{BLACK}Toggle elevated construction. Track and road are laid on pillars at the selected height. The slope down and slope up buttons lead to the next height, or to the ground.
+
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
+STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter
+
+STR_ORDER_IMPORT_ERRORS_GLOBAL                                  :[Global Errors]
+STR_ORDER_IMPORT_ERRORS_DISPATCH                                :[Dispatch Errors]
+STR_ORDER_IMPORT_ERRORS_ORDER                                   :[Order Errors]
+STR_ORDER_IMPORT_ERRORS_SCHEDULE                                :Schedule {NUM} :
+STR_ORDER_IMPORT_ERROR_VALUE                                    :Value of '{RAW_STRING}' is invalid
+STR_ORDER_IMPORT_ERROR_TYPE                                     :Data type of '{RAW_STRING}' is invalid
+STR_ORDER_IMPORT_ERROR_MISSING                                  :Required '{RAW_STRING}' is missing
+STR_ORDER_IMPORT_ERROR_ONE_OF                                   :Either '{RAW_STRING}', '{RAW_STRING}' or '{RAW_STRING}' must be defined
+STR_ORDER_IMPORT_ERROR_CARGO                                    :In '{RAW_STRING}', '{RAW_STRING}' is not a valid cargo_id
+STR_ORDER_IMPORT_ERROR_LOADING                                  :Loading options in '{RAW_STRING}'[{RAW_STRING}] are not valid
+STR_ORDER_IMPORT_ERROR_OBJECT                                   :'{RAW_STRING}' must be an object
+STR_ORDER_IMPORT_ERROR_ARRAY                                    :'{RAW_STRING}' must be an array
+STR_ORDER_IMPORT_ERROR_TAG                                      :'{RAW_STRING}' is not a valid tag index
+STR_ORDER_IMPORT_ERROR_ROUTE                                    :'{RAW_STRING}' is not a valid route ID
+STR_ORDER_IMPORT_ERROR_INCOMPATIBLE                             :'{RAW_STRING}' and '{RAW_STRING}' are incompatible
+STR_ORDER_IMPORT_ERROR_JUMP                                     :Unknown jump label '{RAW_STRING}'
+STR_ORDER_IMPORT_ERROR_SLOT_KEY                                 :Dispatch schedule slot key not in ticks
+STR_ABOUT_WEBSITE                                               :Website: {RAW_STRING}
+STR_ABOUT_PATCHPACK_THREAD                                      :Patchpack thread: {RAW_STRING}
+STR_ABOUT_PATCHPACK_GITHUB                                      :Patchpack Github: {RAW_STRING}
+STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}Can't dig here...
+STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}Dig one level down: only the dragged tiles go down, between vertical walls, and the land around them keeps its shape. Drag track or road over dug tiles to lay it on the floor, and join the ground with the slope down button. Laid past a wall in the view of the level below, it becomes a tunnel. Remove with the bulldozer
+STR_ERROR_OPEN_CUT_NEEDS_RAMP                   :{WHITE}Track and road on dug tiles cannot join the ground directly. Leave one tile which is not dug between them and use the slope down button on it
