@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "window_gui.h"
+#include "widget_style.h"
 #include "window_func.h"
 #include "strings_func.h"
 #include "slider_func.h"
@@ -17,6 +18,49 @@
 #include "safeguards.h"
 
 static const int SLIDER_WIDTH = 3;
+
+/**
+ * Draw a slider widget in the dark theme.
+ * @param r Rectangle to draw the slider in, without the labels.
+ * @param text_colour Colour of text.
+ * @param min_value Minimum value of slider.
+ * @param range Difference between the maximum and the minimum value of slider.
+ * @param nmarks Number of marks to display (when mark_func is provided.)
+ * @param value Value to put the slider at.
+ * @param mark_func Callback function to get the StringID to draw on a mark.
+ */
+static void DrawThemeSlider(const Rect &r, TextColour text_colour, int min_value, int range, int nmarks, int value, SliderMarkFunc *mark_func)
+{
+	const bool rtl = _current_text_dir == TD_RTL;
+	const int knob_width = ScaleGUITrad(SLIDER_WIDTH);
+	const auto get_x = [&](int v) { return r.left + ((rtl ? range - v : v) * (r.right - r.left - knob_width) / range) + knob_width / 2; };
+
+	const int x = get_x(value - min_value);
+	const Rect track = r.Shrink(knob_width / 2, 0).CentreToHeight(ScaleGUITrad(4));
+	DrawThemeRoundedRect(track, track.Height() / 2, ThemeColour::CardLine, ThemeColour::CardLine);
+	const Rect filled = rtl ? track.WithX(x, track.right) : track.WithX(track.left, x);
+	DrawThemeRoundedRect(filled, track.Height() / 2, ThemeColour::GoldLine, ThemeColour::GoldLine);
+
+	if (mark_func != nullptr) {
+		for (int mark = 0; mark < nmarks; ++mark) {
+			const int mark_value = (range * mark) / (nmarks - 1);
+			auto str = mark_func(nmarks, mark, mark_value + min_value);
+			if (!str.has_value()) continue;
+
+			const int mark_x = get_x(mark_value);
+			GfxFillRect(mark_x, track.bottom + WidgetDimensions::scaled.vsep_normal, mark_x, r.bottom, GetThemeColour(ThemeColour::ButtonLine));
+			if (str->empty()) continue;
+
+			const Dimension d = GetStringBoundingBox(*str, FontSize::Small);
+			const int text_x = Clamp(mark_x - d.width / 2, r.left, r.right - d.width);
+			DrawString(text_x, text_x + d.width, r.bottom + 1 + WidgetDimensions::scaled.hsep_normal, *str, text_colour, {AlignmentH::Centre, AlignmentV::Middle}, false, FontSize::Small);
+		}
+	}
+
+	const int knob = std::min(r.Height(), ScaleGUITrad(12));
+	const Rect knob_rect = Rect{x - knob / 2, r.top, x - knob / 2 + knob - 1, r.bottom}.CentreToHeight(knob);
+	DrawThemeRoundedRect(knob_rect, knob / 2, ThemeColour::GoldText, ThemeColour::GoldText);
+}
 
 /**
  * Draw a slider widget with knob at given value
@@ -36,6 +80,11 @@ void DrawSliderWidget(Rect r, Colours wedge_colour, Colours handle_colour, TextC
 	if (mark_func != nullptr) r.bottom -= GetCharacterHeight(FontSize::Small) + WidgetDimensions::scaled.hsep_normal;
 
 	max_value -= min_value;
+
+	if (IsDrawingDarkTheme()) {
+		DrawThemeSlider(r, text_colour, min_value, max_value, nmarks, value, mark_func);
+		return;
+	}
 
 	/* Draw a wedge indicating low to high value. */
 	const int ha = (r.bottom - r.top) / 5;

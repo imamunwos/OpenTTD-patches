@@ -43,6 +43,7 @@ public:
 	void SetRectNoD7(void *video, int x, int y, const uint8_t *colours, uint lines, uint width, uint pitch) override;
 	void DrawRect(void *video, int width, int height, PixelColour colour) override;
 	void DrawRectAt(void *video, int x, int y, int width, int height, PixelColour colour) override;
+	void BlendRect(void *dst, int width, int height, Colour colour, uint alpha) override;
 	void CopyFromBuffer(void *video, const void *src, int width, int height) override;
 	void CopyToBuffer(const void *video, void *dst, int width, int height) override;
 	void ScrollBuffer(void *video, int left, int top, int width, int height, int scroll_x, int scroll_y) override;

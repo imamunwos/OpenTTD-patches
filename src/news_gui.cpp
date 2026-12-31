@@ -38,6 +38,7 @@
 #include "news_func.h"
 
 #include "widgets/news_widget.h"
+#include "widget_style.h"
 
 #include "table/strings.h"
 
@@ -367,6 +368,7 @@ struct NewsWindow : Window {
 
 	NewsWindow(WindowDesc &desc, const NewsItem *ni) : Window(desc), ni(ni)
 	{
+		this->dark_theme = &desc == &_small_news_desc; // The others look like a newspaper.
 		NewsWindow::duration = 16650;
 		const Window *w = FindWindowByClass(WindowClass::NetworkChat);
 		this->chat_height = (w != nullptr) ? w->height : 0;
@@ -1240,7 +1242,7 @@ struct MessageHistoryWindow : Window {
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
 	{
 		if (widget == WID_MH_BACKGROUND) {
-			this->line_height = GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.vsep_normal;
+			this->line_height = GetListRowHeight(GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.vsep_normal);
 			fill.height = resize.height = this->line_height;
 
 			/* Months are off-by-one, so it's actually 8. Not using
@@ -1260,7 +1262,7 @@ struct MessageHistoryWindow : Window {
 		bool rtl = _current_text_dir == TD_RTL;
 		Rect news = r.Shrink(WidgetDimensions::scaled.framerect).Indent(this->date_width + WidgetDimensions::scaled.hsep_wide, rtl);
 		Rect date = r.Shrink(WidgetDimensions::scaled.framerect).WithWidth(this->date_width, rtl);
-		int y = news.top;
+		int y = news.top + (this->line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		auto [first, last] = this->vscroll->GetVisibleRangeIterators(_news);
 		for (auto ni = first; ni != last; ++ni) {

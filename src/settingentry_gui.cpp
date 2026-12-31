@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "company_base.h"
+#include "widget_style.h"
 #include "company_func.h"
 #include "debug.h"
 #include "settingentry_gui.h"
@@ -100,8 +101,9 @@ uint BaseSettingEntry::Draw(GameSettings *settings_ptr, int left, int right, int
 
 	int x = rtl ? right : left;
 	if (cur_row >= first_row) {
-		PixelColour colour = GetColourGradient(Colours::Orange, Shade::Normal);
+		PixelColour colour = IsDrawingDarkTheme() ? GetThemeColour(ThemeColour::ButtonLine) : GetColourGradient(Colours::Orange, Shade::Normal);
 		y += (cur_row - first_row) * BaseSettingEntry::line_height; // Compute correct y start position
+		if (IsDrawingDarkTheme() && this == selected) GfxFillRect(left, y, right, y + BaseSettingEntry::line_height - 1, GetThemeColour(ThemeColour::CardLine));
 
 		/* Draw vertical for parent nesting levels */
 		for (uint lvl = 0; lvl < this->level; lvl++) {
@@ -641,7 +643,7 @@ void SettingsPage::DrawSetting(GameSettings *, int left, int right, int y, bool)
 {
 	bool rtl = _current_text_dir == TD_RTL;
 	DrawSprite((this->folded ? SPR_CIRCLE_FOLDED : SPR_CIRCLE_UNFOLDED), PAL_NONE, rtl ? right - BaseSettingEntry::circle_size.width : left, y + (BaseSettingEntry::line_height - BaseSettingEntry::circle_size.height) / 2);
-	DrawString(rtl ? left : left + BaseSettingEntry::circle_size.width + WidgetDimensions::scaled.hsep_normal, rtl ? right - BaseSettingEntry::circle_size.width - WidgetDimensions::scaled.hsep_normal : right, y + (BaseSettingEntry::line_height - GetCharacterHeight(FontSize::Normal)) / 2, this->title, TextColour::Orange);
+	DrawString(rtl ? left : left + BaseSettingEntry::circle_size.width + WidgetDimensions::scaled.hsep_normal, rtl ? right - BaseSettingEntry::circle_size.width - WidgetDimensions::scaled.hsep_normal : right, y + (BaseSettingEntry::line_height - GetCharacterHeight(FontSize::Normal)) / 2, this->title, IsDrawingDarkTheme() ? TextColour::White : TextColour::Orange);
 }
 
 /**
@@ -674,6 +676,9 @@ SettingsContainer &GetSettingsTree()
 			graphics->Add(new SettingEntry("gui.zoom_min"));
 			graphics->Add(new SettingEntry("gui.zoom_max"));
 			graphics->Add(new SettingEntry("gui.sprite_zoom_min"));
+			graphics->Add(new SettingEntry("gui.flat_widgets"));
+			graphics->Add(new SettingEntry("gui.large_text"));
+			graphics->Add(new SettingEntry("gui.window_transparency"));
 			graphics->Add(new SettingEntry("gui.smooth_enlarged_sprites"));
 			graphics->Add(new SettingEntry("gui.shade_trees_on_slopes"));
 			graphics->Add(new SettingEntry("gui.smallmap_land_colour"));

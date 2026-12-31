@@ -264,9 +264,16 @@ enum DrawOverlappedWindowFlags {
 	DOWF_NONE         =      0,
 	DOWF_MARK_DIRTY   = 1 << 0,
 	DOWF_SHOW_DEBUG   = 1 << 1,
+	DOWF_STACK        = 1 << 2, ///< All windows in the rectangle are being drawn, from back to front.
 };
 DECLARE_ENUM_AS_BIT_SET(DrawOverlappedWindowFlags)
-void DrawOverlappedWindowForAll(int left, int top, int right, int bottom);
+/** Which windows to draw. */
+enum class WindowLayers : uint8_t {
+	All, ///< All windows.
+	Main, ///< Only the main window, with the map.
+	Others, ///< All windows except for the main window.
+};
+void DrawOverlappedWindowForAll(int left, int top, int right, int bottom, WindowLayers layers = WindowLayers::All);
 
 void SetMouseCursorBusy(bool busy);
 void SetMouseCursor(CursorID cursor, PaletteID pal);

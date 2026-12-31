@@ -31,6 +31,7 @@
 #include "tracerestrict_cmd.h"
 #include "settings_type.h"
 #include "core/string_consumer.hpp"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -221,7 +222,7 @@ static void DrawInstructionString(const SignalInstruction *instruction, int y, b
 	}
 
 	bool rtl = _current_text_dir == TD_RTL;
-	DrawString(left + (rtl ? 0 : ScaleGUITrad(indent * 16)), right - (rtl ? ScaleGUITrad(indent * 16) : 0), y, instruction_string, selected ? TextColour::White : TextColour::Black);
+	DrawString(left + (rtl ? 0 : ScaleGUITrad(indent * 16)), right - (rtl ? ScaleGUITrad(indent * 16) : 0), y, instruction_string, GetEntryTextColour(selected));
 }
 
 struct GuiInstruction {
@@ -629,7 +630,7 @@ public:
 	{
 		switch (widget) {
 			case PROGRAM_WIDGET_INSTRUCTION_LIST:
-				resize.height = GetCharacterHeight(FontSize::Normal);
+				resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = 6 * resize.height + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 		}
@@ -653,6 +654,7 @@ public:
 		Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
 		int y = ir.top;
 		int line_height = this->GetWidget<NWidgetBase>(PROGRAM_WIDGET_INSTRUCTION_LIST)->resize_y;
+		y += (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		for (int no = this->vscroll->GetPosition(); no < (int) instructions.size(); no++) {
 			const GuiInstruction &i = instructions[no];

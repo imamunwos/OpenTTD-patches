@@ -8,6 +8,7 @@
 /** @file palette.cpp Handling of palettes. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "blitter/base.hpp"
 #include "blitter/factory.hpp"
 #include "fileio_func.h"
@@ -361,14 +362,17 @@ void DoPaletteAnimations()
  * @param threshold Background colour brightness threshold below which the background is considered dark and TextColour::White is returned, range: 0 - 255, default 128.
  * @return TextColour::Black or TextColour::White depending on what gives a better contrast.
  */
-TextColour GetContrastColour(PixelColour background, uint8_t threshold)
+ExtendedTextColour GetContrastColour(PixelColour background, uint8_t threshold)
 {
 	Colour c = _cur_palette.palette[background.p];
 	/* Compute brightness according to http://www.w3.org/TR/AERT#color-contrast.
 	 * The following formula computes 1000 * brightness^2, with brightness being in range 0 to 255. */
 	uint sq1000_brightness = c.r * c.r * 299 + c.g * c.g * 587 + c.b * c.b * 114;
 	/* Compare with threshold brightness which defaults to 128 (50%) */
-	return sq1000_brightness < ((uint) threshold) * ((uint) threshold) * 1000 ? TextColour::White : TextColour::Black;
+	const bool dark_background = sq1000_brightness < ((uint) threshold) * ((uint) threshold) * 1000;
+	/* Black would become a light colour in the dark theme, so use the exact colours there. */
+	if (IsDrawingDarkTheme()) return ExtendedTextColour{GetThemeColour(dark_background ? ThemeColour::Text : ThemeColour::OnGold), ExtendedTextColourFlag::NoShade};
+	return dark_background ? TextColour::White : TextColour::Black;
 }
 
 /**

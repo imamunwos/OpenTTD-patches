@@ -8,6 +8,7 @@
 /** @file network_content_gui.cpp Implementation of the Network Content related GUIs. */
 
 #include "../stdafx.h"
+#include "../widget_style.h"
 #include "../strings_func.h"
 #include "../gfx_func.h"
 #include "../window_func.h"
@@ -699,7 +700,7 @@ public:
 		for (auto iter = first; iter != last; iter++) {
 			const ContentInfo *ci = *iter;
 
-			if (ci == this->selected) GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), PC_GREY);
+			if (ci == this->selected) GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_GREY, ThemeColour::WindowLine));
 
 			SpriteID sprite;
 			SpriteID pal = PAL_NONE;
@@ -738,7 +739,7 @@ public:
 		tr.top += HEADER_HEIGHT;
 
 		/* Create the nice darker rectangle at the details top */
-		GfxFillRect(r.WithHeight(HEADER_HEIGHT).Shrink(WidgetDimensions::scaled.bevel.left, WidgetDimensions::scaled.bevel.top, WidgetDimensions::scaled.bevel.right, 0), GetColourGradient(Colours::LightBlue, Shade::Normal));
+		GfxFillRect(r.WithHeight(HEADER_HEIGHT).Shrink(WidgetDimensions::scaled.bevel.left, WidgetDimensions::scaled.bevel.top, WidgetDimensions::scaled.bevel.right, 0), GetThemedColour(GetColourGradient(Colours::LightBlue, Shade::Normal), ThemeColour::Button));
 		DrawString(hr.left, hr.right, hr.top, STR_CONTENT_DETAIL_TITLE, TextColour::FromString, AlignmentH::Centre);
 
 		/* Draw the total download size */

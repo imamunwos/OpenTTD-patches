@@ -121,6 +121,17 @@ public:
 	virtual void DarkenRect(void *dst, int width, int height, uint8_t nom) {}
 
 	/**
+	 * Blend a colour over a rectangle of the screen.
+	 * The default implementation does nothing; 32 bpp blitters override this.
+	 * @param dst the destination pointer (video-buffer), top-left of the rectangle.
+	 * @param width the width of the rectangle.
+	 * @param height the height of the rectangle.
+	 * @param colour the colour to blend.
+	 * @param alpha the weight of the colour, out of 256.
+	 */
+	virtual void BlendRect([[maybe_unused]] void *dst, [[maybe_unused]] int width, [[maybe_unused]] int height, [[maybe_unused]] Colour colour, [[maybe_unused]] uint alpha) {}
+
+	/**
 	 * Move the destination pointer the requested amount x and y, keeping in mind
 	 *  any pitch and bpp of the renderer.
 	 * @param video The destination pointer (video-buffer) to scroll.

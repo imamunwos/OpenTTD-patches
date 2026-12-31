@@ -57,6 +57,7 @@
 #include "core/y_combinator.hpp"
 #include "3rdparty/cpp-btree/btree_map.h"
 #include "3rdparty/cpp-ring-buffer/ring_buffer.hpp"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -2321,7 +2322,7 @@ static void DrawInstructionString(const TraceRestrictProgram *prog, TraceRestric
 	FillInstructionString(instruction_string, prog, instruction_record, index, owner, flags);
 
 	bool rtl = _current_text_dir == TD_RTL;
-	ExtendedTextColour colour = selected ? TextColour::White : TextColour::Black;
+	ExtendedTextColour colour = GetEntryTextColour(selected);
 	if (selected && instruction_record.instruction.GetType() == TRIT_GUI_LABEL) colour.flags.Set(ExtendedTextColourFlag::Forced);
 	DrawString(left + (rtl ? 0 : ScaleGUITrad(indent * 16)), right - (rtl ? ScaleGUITrad(indent * 16) : 0), y, instruction_string, colour);
 }
@@ -2960,7 +2961,7 @@ public:
 					}
 					this->UpdateBackupSection();
 
-					int height_delta = BACKUP_INSTRUCTION_LINES * GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.framerect.Vertical();
+					int height_delta = BACKUP_INSTRUCTION_LINES * GetListRowHeight(GetCharacterHeight(FontSize::Normal)) + WidgetDimensions::scaled.framerect.Vertical();
 					height_delta += btn->current_y;
 					height_delta += std::max(btn->current_y, NWidgetLeaf::GetResizeBoxDimension().height);
 					this->ReInit(0, height_delta);
@@ -3509,7 +3510,7 @@ public:
 	{
 		switch (widget) {
 			case TR_WIDGET_INSTRUCTION_LIST:
-				resize.height = GetCharacterHeight(FontSize::Normal);
+				resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = 6 * resize.height + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 
@@ -3527,7 +3528,7 @@ public:
 			}
 
 			case TR_WIDGET_BACKUP_INSTRUCTION_LIST:
-				size.height = BACKUP_INSTRUCTION_LINES * GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.framerect.Vertical();
+				size.height = BACKUP_INSTRUCTION_LINES * GetListRowHeight(GetCharacterHeight(FontSize::Normal)) + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 		}
 	}
@@ -3548,7 +3549,8 @@ public:
 		if (widget != TR_WIDGET_INSTRUCTION_LIST && widget != TR_WIDGET_BACKUP_INSTRUCTION_LIST) return;
 
 		int y = r.top + WidgetDimensions::scaled.framerect.top;
-		int line_height = GetCharacterHeight(FontSize::Normal);
+		int line_height = this->GetWidget<NWidgetBase>(TR_WIDGET_INSTRUCTION_LIST)->resize_y;
+		const int text_offset_y = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		const TraceRestrictProgram *prog = nullptr; // prog may remain nullptr
 		int selected;
@@ -3601,7 +3603,7 @@ public:
 			}
 
 			if (i >= scroll_position && scroll->IsVisible(i)) {
-				DrawInstructionString(prog, item, i, y, i == selected, this_indent,
+				DrawInstructionString(prog, item, i, y + text_offset_y, i == selected, this_indent,
 						r.left + WidgetDimensions::scaled.framerect.left, r.right - WidgetDimensions::scaled.framerect.right, this->GetOwner(), flags);
 				y += line_height;
 			}
@@ -5053,14 +5055,14 @@ private:
 	{
 		/* Highlight the slot if a vehicle is dragged over it */
 		if (item.item == this->slot_over) {
-			GfxFillRect(draw_area, GetColourGradient(Colours::Grey, Shade::Lightest));
+			GfxFillRect(draw_area, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::CardLine));
 		}
 
 		const bool rtl = _current_text_dir == TD_RTL;
 		Rect info_area = draw_area.Indent(WidgetDimensions::scaled.hsep_normal + this->column_size[VGC_FOLD].width, rtl).Indent(WidgetDimensions::scaled.hsep_normal, !rtl);
 
 		/* draw the selected slot in white, else we draw it in black */
-		TextColour colour = item.item == this->slot_sel ? TextColour::White : TextColour::Black;
+		ExtendedTextColour colour = GetEntryTextColour(item.item == this->slot_sel);
 
 		Rect r = info_area.Indent(WidgetDimensions::scaled.vsep_wide + this->column_size[VGC_NUMBER].width, !rtl);
 
@@ -5920,7 +5922,7 @@ private:
 		bool rtl = _current_text_dir == TD_RTL;
 
 		/* draw the selected counter in white, else we draw it in black */
-		TextColour colour = ctr_id == this->selected ? TextColour::White : TextColour::Black;
+		ExtendedTextColour colour = GetEntryTextColour(ctr_id == this->selected);
 
 		Rect r = info_area.Indent(this->value_col_width + WidgetDimensions::scaled.vsep_wide + this->public_col_width, !rtl);
 		DrawString(r.left, r.right, r.top + (this->tiny_step_height - GetCharacterHeight(FontSize::Normal)) / 2, GetString(STR_TRACE_RESTRICT_COUNTER_NAME, ctr_id), colour);

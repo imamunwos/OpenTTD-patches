@@ -64,7 +64,7 @@ inline bool IsValidColours(Colours colours)
 	return colours < Colours::End;
 }
 
-TextColour GetContrastColour(PixelColour background, uint8_t threshold = 128);
+ExtendedTextColour GetContrastColour(PixelColour background, uint8_t threshold = 128);
 
 extern const EnumIndexArray<PixelColour, Colours, Colours::End> _colour_value;
 

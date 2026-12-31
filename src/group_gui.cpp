@@ -8,6 +8,7 @@
 /** @file group_gui.cpp GUI for the group window. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "textbuf_gui.h"
 #include "command_func.h"
 #include "vehicle_gui.h"
@@ -378,14 +379,15 @@ private:
 	void DrawGroupInfo(Rect r, GroupID g_id, uint16_t level_mask = 0, uint8_t indent = 0, bool protection = false, bool has_children = false) const
 	{
 		/* Highlight the group if a vehicle is dragged over it */
+		if (g_id == this->vli.ToGroupID()) DrawThemeSelectedRow(r.Shrink(WidgetDimensions::scaled.bevel));
 		if (g_id == this->group_over) {
-			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Grey, Shade::Lightest));
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::CardLine));
 		}
 
 		if (g_id == NEW_GROUP) return;
 
-		/* draw the selected group in white, else we draw it in black */
-		TextColour colour = g_id == this->vli.ToGroupID() ? TextColour::White : TextColour::Black;
+		/* The selected group stands out. */
+		ExtendedTextColour colour = GetEntryTextColour(g_id == this->vli.ToGroupID());
 		const GroupStatistics &stats = GroupStatistics::Get(this->vli.company, g_id, this->vli.vtype);
 		bool rtl = _current_text_dir == TD_RTL;
 
@@ -779,7 +781,7 @@ public:
 					for (auto it = first; it != last; ++it) {
 						const Vehicle *v = it->GetSingleVehicle();
 						if (v->group_id != this->vli.ToGroupID()) {
-							GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Grey, Shade::Dark), FillRectMode::Checker);
+							GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Dark), ThemeColour::Window), FillRectMode::Checker);
 						}
 						mr = mr.Translate(0, this->resize.step_height);
 					}

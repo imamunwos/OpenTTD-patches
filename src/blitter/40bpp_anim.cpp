@@ -521,6 +521,25 @@ Sprite *Blitter_40bppAnim::Encode(SpriteType sprite_type, const SpriteLoader::Sp
 }
 
 
+void Blitter_40bppAnim::BlendRect(void *dst, int width, int height, Colour colour, uint alpha)
+{
+	if (!_screen_disable_anim) {
+		/* Replace the colours of the palette by real ones first. The result cannot be animated. */
+		Colour *line = static_cast<Colour *>(dst);
+		uint8_t *anim = VideoDriverBase::GetInstance()->GetAnimBuffer() + (static_cast<uint32_t *>(dst) - static_cast<uint32_t *>(_screen.dst_ptr));
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (anim[x] == 0) continue;
+				line[x] = AdjustBrightness(LookupColourInPalette(anim[x]), GetColourBrightness(line[x]));
+				anim[x] = 0;
+			}
+			line += _screen.pitch;
+			anim += _screen.pitch;
+		}
+	}
+	this->Blitter_32bppOptimized::BlendRect(dst, width, height, colour, alpha);
+}
+
 void Blitter_40bppAnim::CopyFromBuffer(void *video, const void *src, int width, int height)
 {
 	assert(!_screen_disable_anim);

@@ -8,6 +8,7 @@
 /** @file order_serialisation_gui.h GUI for order serialisation and deserialisation to/from JSON. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "order_func.h"
 #include "order_serialisation.h"
 #include "strings_func.h"
@@ -147,7 +148,7 @@ struct OrderListImportErrorsWindow : GeneralVehicleWindow
 		};
 
 		auto DrawHighlight = [&](Colours c, Shade shade) -> void {
-			GfxFillRect(highlight_ir.left, y, highlight_ir.right, y + line_height, GetColourGradient(c, shade));
+			GfxFillRect(highlight_ir.left, y, highlight_ir.right, y + line_height, GetColourGradient(c, IsDrawingDarkTheme() ? Shade::Darkest : shade));
 		};
 
 		auto DrawSectionTitle = [&](std::string_view str, TextColour color = TextColour::Black) -> void {
@@ -156,8 +157,8 @@ struct OrderListImportErrorsWindow : GeneralVehicleWindow
 
 			int offset = ir.right - DrawString(ir.left, ir.right, y, str, color, {AlignmentH::Centre, AlignmentV::Middle});
 
-			GfxFillRect(ir.left, middle_height - 1, ir.left + offset, middle_height + 1, GetColourGradient(Colours::Blue, Shade::Dark));
-			GfxFillRect(ir.right - offset, middle_height - 1, ir.right, middle_height + 1, GetColourGradient(Colours::Blue, Shade::Dark));
+			GfxFillRect(ir.left, middle_height - 1, ir.left + offset, middle_height + 1, GetThemedColour(GetColourGradient(Colours::Blue, Shade::Dark), ThemeColour::ButtonLine));
+			GfxFillRect(ir.right - offset, middle_height - 1, ir.right, middle_height + 1, GetThemedColour(GetColourGradient(Colours::Blue, Shade::Dark), ThemeColour::ButtonLine));
 
 			DrawString(ir.left, ir.right, y, str, color, {AlignmentH::Centre, AlignmentV::Middle});
 

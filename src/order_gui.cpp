@@ -73,6 +73,7 @@
 #include "window_func.h"
 #include "querystring_gui.h"
 #include "stringfilter_type.h"
+#include "widget_style.h"
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -5287,12 +5288,12 @@ public:
 				/* FALL THROUGH */
 
 			case WID_O_SEL_OCCUPANCY:
-				resize.height = GetCharacterHeight(FontSize::Normal);
+				resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = 6 * resize.height + padding.height;
 				break;
 
 			case WID_O_ORDER_LIST:
-				resize.height = GetCharacterHeight(FontSize::Normal);
+				resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = 6 * resize.height + padding.height;
 				break;
 
@@ -6040,6 +6041,7 @@ public:
 
 		int y = ir.top;
 		int line_height = this->GetWidget<NWidgetBase>(WID_O_ORDER_LIST)->resize_y;
+		const int text_offset_y = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		int i = this->vscroll->GetPosition();
 		const Order *order = OrderAt(i);
@@ -6054,7 +6056,7 @@ public:
 					int top = (this->order_over < this->selected_order ? y : y + line_height) - WidgetDimensions::scaled.framerect.top;
 					int bottom = std::min(top + 2, ir.bottom);
 					top = std::max(top - 3, ir.top);
-					GfxFillRect(ir.left, top, ir.right, bottom, GetColourGradient(Colours::Grey, Shade::Lightest));
+					GfxFillRect(ir.left, top, ir.right, bottom, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::GoldLine));
 					break;
 				}
 				y += line_height;
@@ -6074,7 +6076,7 @@ public:
 			/* Don't draw anything if it extends past the end of the window. */
 			if (!this->vscroll->IsVisible(i)) break;
 
-			DrawOrderString(this->vehicle, order, i, y, i == this->selected_order, false, ir.left, middle, ir.right,
+			DrawOrderString(this->vehicle, order, i, y + text_offset_y, i == this->selected_order, false, ir.left, middle, ir.right,
 					this->IsDispatchEnabled(), this->Target());
 			y += line_height;
 
@@ -6092,7 +6094,7 @@ public:
 			} else {
 				str = GetString(this->primary_shared_orders ? STR_ORDERS_END_OF_SHARED_ORDERS : STR_ORDERS_END_OF_ORDERS);
 			}
-			DrawString(rtl ? ir.left : middle, rtl ? middle : ir.right, y, str, (i == this->selected_order) ? TextColour::White : TextColour::Black);
+			DrawString(rtl ? ir.left : middle, rtl ? middle : ir.right, y + text_offset_y, str, GetEntryTextColour(i == this->selected_order));
 		}
 	}
 
@@ -6101,6 +6103,7 @@ public:
 		Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
 		int y = ir.top;
 		int line_height = this->GetWidget<NWidgetBase>(WID_O_ORDER_LIST)->resize_y;
+		const int text_offset_y = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		int i = this->vscroll->GetPosition();
 
@@ -6115,11 +6118,11 @@ public:
 			if (occupancy > 0) {
 				ExtendedTextColour colour;
 				if (order->UseOccupancyValueForAverage()) {
-					colour = (i == this->selected_order) ? TextColour::White : TextColour::Black;
+					colour = GetEntryTextColour(i == this->selected_order);
 				} else {
 					colour = ExtendedTextColour{(i == this->selected_order) ? TextColour::Silver : TextColour::Grey, ExtendedTextColourFlag::NoShade};
 				}
-				DrawString(ir.left, ir.right, y, GetString(STR_ORDERS_OCCUPANCY_PERCENT, occupancy - 1), colour);
+				DrawString(ir.left, ir.right, y + text_offset_y, GetString(STR_ORDERS_OCCUPANCY_PERCENT, occupancy - 1), colour);
 			}
 			y += line_height;
 

@@ -132,6 +132,15 @@ void Blitter_32bppBase::CopyImageToBuffer(const void *video, void *dst, int widt
 	}
 }
 
+void Blitter_32bppBase::BlendRect(void *dst, int width, int height, Colour colour, uint alpha)
+{
+	uint32_t *line = static_cast<uint32_t *>(dst);
+	for (; height > 0; height--) {
+		BlendRow(line, width, colour, alpha);
+		line += _screen.pitch;
+	}
+}
+
 void Blitter_32bppBase::ScrollBuffer(void *video, int left, int top, int width, int height, int scroll_x, int scroll_y)
 {
 	const uint32_t *src;

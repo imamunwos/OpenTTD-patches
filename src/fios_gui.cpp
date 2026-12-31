@@ -38,6 +38,7 @@
 #include "core/backup_type.hpp"
 
 #include "widgets/fios_widget.h"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -770,7 +771,7 @@ public:
 
 			case WID_SL_DRIVES_DIRECTORIES_LIST: {
 				const Rect br = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(br, PC_BLACK);
+				GfxFillRect(br, GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.inset).WithHeight(this->resize.step_height);
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->display_list);
@@ -779,11 +780,11 @@ public:
 					const FiosItem *item = *it;
 
 					if (item == this->selected) {
-						GfxFillRect(br.WithY(tr), PC_DARK_BLUE);
+						GfxFillRect(br.WithY(tr), GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 					} else if (item == this->highlighted) {
-						GfxFillRect(br.WithY(tr), PC_VERY_DARK_BLUE);
+						GfxFillRect(br.WithY(tr), GetThemedColour(PC_VERY_DARK_BLUE, ThemeColour::Button));
 					}
-					DrawString(tr, item->title.GetDecodedStringView(buffer), _fios_colours[item->type.detailed]);
+					DrawString(tr.CentreToHeight(GetCharacterHeight(FontSize::Normal)), item->title.GetDecodedStringView(buffer), _fios_colours[item->type.detailed]);
 					tr = tr.Translate(0, this->resize.step_height);
 				}
 				break;
@@ -805,7 +806,7 @@ public:
 		tr.top += HEADER_HEIGHT;
 
 		/* Create the nice lighter rectangle at the details top */
-		GfxFillRect(r.WithHeight(HEADER_HEIGHT).Shrink(WidgetDimensions::scaled.bevel.left, WidgetDimensions::scaled.bevel.top, WidgetDimensions::scaled.bevel.right, 0), GetColourGradient(Colours::Grey, Shade::Lightest));
+		GfxFillRect(r.WithHeight(HEADER_HEIGHT).Shrink(WidgetDimensions::scaled.bevel.left, WidgetDimensions::scaled.bevel.top, WidgetDimensions::scaled.bevel.right, 0), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::Button));
 		DrawString(hr.left, hr.right, hr.top, STR_SAVELOAD_DETAIL_CAPTION, TextColour::FromString, AlignmentH::Centre);
 
 		if (this->selected == nullptr) return;
@@ -907,7 +908,7 @@ public:
 				break;
 
 			case WID_SL_DRIVES_DIRECTORIES_LIST:
-				fill.height = resize.height = GetCharacterHeight(FontSize::Normal);
+				fill.height = resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = resize.height * 10 + padding.height;
 				break;
 			case WID_SL_SORT_BYNAME:

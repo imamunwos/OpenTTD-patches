@@ -8,6 +8,7 @@
 /** @file rail_gui.cpp %File for dealing with rail construction user interface. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "elevated_rail.h"
 #include "level_links.h"
 #include "external_city.h"
@@ -2105,11 +2106,12 @@ struct LevelListWindow : Window {
 		const bool rtl = _current_text_dir == TD_RTL;
 		const int mark = this->GetMarkSize(), gap = GetGap();
 		const int height_width = GetStringBoundingBox(GetString(STR_LEVEL_LIST_HEIGHT, -12750)).width;
-		GfxFillRect(r, PC_BLACK);
+		GfxFillRect(r, GetThemedColour(PC_BLACK, ThemeColour::Window));
 		Rect row = r.WithHeight(this->GetRowHeight());
 		for (const LevelListRow &item : this->rows) {
 			const bool current = item.level == this->level, empty = item.content == STR_LEVEL_LIST_EMPTY, above = item.level > this->level;
-			if (current) GfxFillRect(row, PC_LIGHT_YELLOW);
+			if (current) GfxFillRect(row, GetThemedColour(PC_LIGHT_YELLOW, ThemeColour::GoldFill));
+			ThemeTextScope theme_text(current ? ThemeColour::OnGold : ThemeColour::Text);
 			const TextColour colour = current ? TextColour::Black : empty ? TextColour::Grey : above ? TextColour::Orange : TextColour::LightBlue;
 			Rect text = row.Shrink(WidgetDimensions::scaled.framerect).Shrink(gap / 2, 0);
 			DrawString(text.WithWidth(height_width, rtl), GetString(STR_LEVEL_LIST_HEIGHT, item.level * TILE_HEIGHT_STEP), colour, AlignmentH::End);

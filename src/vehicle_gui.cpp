@@ -8,6 +8,7 @@
 /** @file vehicle_gui.cpp The base GUI for all vehicles. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "debug.h"
 #include "company_func.h"
 #include "gui.h"
@@ -849,7 +850,7 @@ static void DrawVehicleRefitWindow(const RefitOptions &refits, const RefitOption
 				}
 			}
 
-			TextColour colour = (sel != nullptr && sel->cargo == refit.cargo && sel->subtype == refit.subtype) ? TextColour::White : TextColour::Black;
+			ExtendedTextColour colour = GetEntryTextColour(sel != nullptr && sel->cargo == refit.cargo && sel->subtype == refit.subtype);
 			/* Get the cargo name. */
 			DrawString(tr, GetString(STR_JUST_STRING_STRING, CargoSpec::Get(refit.cargo)->name, refit.string), colour);
 
@@ -1593,7 +1594,7 @@ static void DrawVehicleCargoTypeWindow(CargoType sel, uint pos, uint rows, uint 
 			continue;
 		}
 		if (i >= pos + rows) break;
-		DrawString(ir.left, ir.right, y, GetString(STR_JUST_STRING, cs->name), cs->Index() == sel ? TextColour::White : TextColour::Black);
+		DrawString(ir.left, ir.right, y, GetString(STR_JUST_STRING, cs->name), GetEntryTextColour(cs->Index() == sel));
 		y += delta;
 		i++;
 	}

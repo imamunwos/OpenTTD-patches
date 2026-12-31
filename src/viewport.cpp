@@ -99,6 +99,7 @@
 #include "track_func.h"
 #include "waypoint_func.h"
 #include "window_func.h"
+#include "widget_style.h"
 #include "tilehighlight_func.h"
 #include "zoning.h"
 #include "window_gui.h"
@@ -942,7 +943,7 @@ static void DoSetViewportPositionFillRegion(int left, int top, int width, int he
 	DrawOverlappedWindowForAll(left, top, left + width, top + height);
 };
 
-static void DoSetViewportPosition(Window *w, const Point move_offset, const int vp_left, const int vp_top, const int vp_width, const int vp_height)
+static void DoSetViewportPosition(Window *w, const bool main, const Point move_offset, const int vp_left, const int vp_top, const int vp_width, const int vp_height)
 {
 	const int xo = move_offset.x;
 	const int yo = move_offset.y;
@@ -951,6 +952,11 @@ static void DoSetViewportPosition(Window *w, const Point move_offset, const int 
 
 	_vp_redraw_regions.clear();
 	DoViewportRedrawRegions(w, vp_left, vp_top, vp_width, vp_height);
+
+	/* The area of windows is not scrolled, so redraw what can be seen through them. */
+	for (Window *v : Window::IterateFromBack(w)) {
+		if (main && IsSeeThroughWindow(v) && v->left < vp_left + vp_width && v->left + v->width > vp_left && v->top < vp_top + vp_height && v->top + v->height > vp_top) v->SetDirtyAsBlocks();
+	}
 
 	if (abs(xo) >= vp_width || abs(yo) >= vp_height) {
 		/* fully outside */
@@ -1101,7 +1107,7 @@ static void SetViewportPosition(Window *w, int x, int y, bool force_update_overl
 			ScrollPlanPixelCache(vp, move_offset.x, move_offset.y);
 			if (have_overlay) ScrollOrInvalidateOverlayPixelCache(vp, move_offset.x, move_offset.y);
 			w->viewport->update_vehicles = true;
-			DoSetViewportPosition((Window *) w->z_front, move_offset, left, top, width, height);
+			DoSetViewportPosition((Window *) w->z_front, w->window_class == WindowClass::MainWindow, move_offset, left, top, width, height);
 			ClearViewportCache(w->viewport);
 			FillViewportCoverageRect();
 		}
@@ -3306,7 +3312,7 @@ static void ViewportDrawStrings(ViewportDrawerDynamic *vdd, ZoomLevel zoom, cons
 
 		ExtendedTextColour colour{TextColour::White};
 		if (ss.flags.Test(ViewportStringFlag::ColourRect)) {
-			if (ss.colour != Colours::Invalid) DrawFrameRect(x, y, x + w - 1, y + h - 1, ss.colour, {});
+			if (ss.colour != Colours::Invalid) DrawFrameRect(x, y, x + w - 1, y + h - 1, ss.colour, FrameFlag::Panel);
 			colour = TextColour::Black;
 		} else if (ss.flags.Test(ViewportStringFlag::TransparentRect)) {
 			DrawFrameRect(x, y, x + w - 1, y + h - 1, ss.colour, FrameFlag::Transparent);
@@ -4953,6 +4959,8 @@ static void ViewportDoDrawRenderJob(Viewport *vp, ViewportDrawerDynamic *vdd);
 /* This is run in the main thread */
 void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWidgetDisplayFlags display_flags)
 {
+	const WindowThemeScope no_theme(nullptr); // The text on the map is not part of the window.
+
 	if (_spare_viewport_drawers.empty()) {
 		_vdd.reset(new ViewportDrawerDynamic());
 	} else {
@@ -5143,6 +5151,7 @@ void ViewportDoDrawProcessAllPending()
 {
 	if (_viewport_drawer_jobs == 0) return;
 
+	const WindowThemeScope no_theme(nullptr);
 	PerformanceAccumulator framerate(PerformanceElement::ViewportDrawing);
 
 	std::unique_lock<std::mutex> lk(_viewport_drawer_return_lock);

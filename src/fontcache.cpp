@@ -13,6 +13,7 @@
 #include "gfx_layout.h"
 #include "openttd.h"
 #include "settings_func.h"
+#include "settings_type.h"
 #include "strings_func.h"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -144,7 +145,19 @@ static bool IsDefaultFont(const FontCacheSubSetting &setting)
 uint GetFontCacheFontSize(FontSize fs)
 {
 	const FontCacheSubSetting &setting = *GetFontCacheSubSetting(fs);
-	return IsDefaultFont(setting) && setting.size == 0 ? FontCache::GetDefaultFontHeight(fs) : setting.size;
+	return IsDefaultFont(setting) && setting.size == 0 ? GetAutomaticFontHeight(fs) : setting.size;
+}
+
+/**
+ * Get the height of scalable fonts for which no size is configured.
+ * @param fs FontSize to get the height for.
+ * @return The height, before scaling.
+ */
+int GetAutomaticFontHeight(FontSize fs)
+{
+	const int height = FontCache::GetDefaultFontHeight(fs);
+	if (!_settings_client.gui.flat_widgets || !_settings_client.gui.large_text) return height;
+	return fs == FontSize::Normal || fs == FontSize::Small ? height * 7 / 5 : height;
 }
 
 #if defined(WITH_FREETYPE) || defined(_WIN32) || defined(WITH_COCOA)

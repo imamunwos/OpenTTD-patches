@@ -478,6 +478,7 @@ struct GenerateLandscapeWindow : public Window {
 	GenerateLandscapeWindow(WindowDesc &desc, WindowNumber number = 0) : Window(desc)
 	{
 		this->InitNested(number);
+		this->GetWidget<NWidgetCore>(WID_GL_GENERATE_BUTTON)->disp_flags.Set(NWidgetDisplayFlag::Primary);
 
 		this->LowerWidget(to_underlying(_settings_newgame.game_creation.landscape) + WID_GL_TEMPERATE);
 

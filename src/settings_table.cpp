@@ -760,6 +760,16 @@ static void ZoomMinMaxChanged(int32_t new_value)
 	}
 }
 
+/**
+ * The look of the windows has changed, which includes the size of the text.
+ */
+static void FlatWidgetsChanged(int32_t)
+{
+	FontCache::LoadFontCaches(FONTSIZES_ALL);
+	FontCache::ClearFontCaches(FONTSIZES_ALL);
+	FontChanged();
+}
+
 static void SpriteZoomMinChanged(int32_t new_value)
 {
 	GfxClearSpriteCache();

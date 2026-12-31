@@ -406,6 +406,8 @@ enum class NWidgetDisplayFlag : uint8_t {
 
 	/* Generic. */
 	Highlight, ///< Highlight of widget is on.
+	Primary, ///< Most important button of the window, shown in gold in the dark theme.
+	Tab, ///< The button selects one of the pages of the window.
 };
 
 /** Bitset of \c NWidgetDisplayFlag elements. */
@@ -1714,5 +1716,6 @@ std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> 
 std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, WidgetID widget_last, Colours button_colour, int max_length, StringID button_tooltip, bool resizable = true);
 
 void SetupWidgetDimensions();
+void UpdateHoveredWidget(const Window *w, const NWidgetCore *nwid);
 
 #endif /* WIDGET_TYPE_H */

@@ -8,6 +8,7 @@
 /** @file network_gui.cpp Implementation of the Network related GUIs. */
 
 #include "../stdafx.h"
+#include "../widget_style.h"
 #include "../strings_func.h"
 #include "../date_func.h"
 #include "../fios.h"
@@ -546,7 +547,7 @@ protected:
 		/* show highlighted item with a different colour */
 		if (highlight) {
 			Rect r = {std::min(name.left, info.left), y, std::max(name.right, info.right), y + (int)this->resize.step_height - 1};
-			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), PC_GREY);
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_GREY, ThemeColour::WindowLine));
 		}
 
 		/* Offset to vertically position text. */
@@ -826,7 +827,7 @@ public:
 
 		/* Draw the right menu */
 		/* Create the nice darker rectangle at the details top */
-		GfxFillRect(r.WithHeight(header_height).Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::LightBlue, Shade::Normal));
+		GfxFillRect(r.WithHeight(header_height).Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::LightBlue, Shade::Normal), ThemeColour::Button));
 		hr.top = DrawStringMultiLine(hr, header_msg, TextColour::FromString, AlignmentH::Centre);
 		if (sel == nullptr) return;
 
@@ -1684,7 +1685,7 @@ protected:
 			DrawFrameRect(br, button->colour, {});
 			DrawSpriteIgnorePadding(button->sprite, PAL_NONE, br, {AlignmentH::Centre, AlignmentV::Middle});
 			if (button->disabled) {
-				GfxFillRect(br.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(button->colour, Shade::Darker), FillRectMode::Checker);
+				DrawDisabledOverlay(br, button->colour);
 			}
 			r = r.Indent(button->width + WidgetDimensions::scaled.hsep_normal, !rtl);
 		}
@@ -2214,7 +2215,7 @@ public:
 
 				if (this->hover_index >= 0) {
 					Rect br = r.WithHeight(this->line_height).Translate(0, this->hover_index * this->line_height);
-					GfxFillRect(br.Shrink(WidgetDimensions::scaled.bevel), GREY_SCALE(9));
+					GfxFillRect(br.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GREY_SCALE(9), ThemeColour::CardLine));
 				}
 
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->buttons);

@@ -32,6 +32,7 @@ enum class FrameFlag : uint8_t {
 	BorderOnly, ///< Draw border only, no background
 	Lowered, ///< If set the frame is lowered and the background colour brighter (ie. buttons when pressed)
 	Darkened, ///< If set the background is darker, allows for lowered frames with normal background colour when used with FrameFlag::Lowered (ie. dropdown boxes)
+	Panel, ///< The frame is the background of other parts, not a button. Only makes a difference for the flat look
 };
 
 /** Bitset of \c FrameFlag elements. */
@@ -71,6 +72,7 @@ public:
 	int hsep_indent;          ///< Width of indentation for tree layouts.
 
 	static const WidgetDimensions unscaled; ///< Unscaled widget dimensions.
+	static const WidgetDimensions unscaled_roomy; ///< Unscaled widget dimensions of the flat look, with larger buttons and more space.
 	static WidgetDimensions scaled;         ///< Widget dimensions scaled for current zoom level.
 
 	static constexpr float ASPECT_LOCATION = 12.f / 14.f;
@@ -355,6 +357,8 @@ public:
 	WindowNumber window_number = 0; ///< Window number within the window class
 
 	int scale = 0; ///< Scale of this window -- used to determine how to resize.
+
+	bool dark_theme = true; ///< Whether the window is black and gold in the flat look.
 
 	uint8_t timeout_timer = 0; ///< Timer value of the WindowFlag::Timeout for flags.
 	uint8_t white_border_timer = 0; ///< Timer value of the WindowFlag::WhiteBorder for flags.

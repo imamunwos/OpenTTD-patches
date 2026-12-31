@@ -27,6 +27,7 @@
 #include "string_func.h"
 
 #include "widgets/goal_widget.h"
+#include "widget_style.h"
 
 #include "table/strings.h"
 
@@ -174,7 +175,7 @@ struct GoalListWindow : public Window {
 		Dimension d = GetStringBoundingBox(STR_GOALS_NONE);
 
 		resize.width = 1;
-		fill.height = resize.height = d.height;
+		fill.height = resize.height = d.height = GetListRowHeight(d.height);
 
 		d.height *= 5;
 		d.width += WidgetDimensions::scaled.framerect.Horizontal();
@@ -192,6 +193,7 @@ struct GoalListWindow : public Window {
 	{
 		/* Get column draw area. */
 		Rect r = wid->GetCurrentRect().Shrink(WidgetDimensions::scaled.framerect);
+		r.top += (static_cast<int>(wid->resize_y) - GetCharacterHeight(FontSize::Normal)) / 2;
 		bool rtl = _current_text_dir == TD_RTL;
 
 		int pos = -this->vscroll->GetPosition();
@@ -216,7 +218,7 @@ struct GoalListWindow : public Window {
 							}
 							break;
 					}
-					r.top += GetCharacterHeight(FontSize::Normal);
+					r.top += wid->resize_y;
 				}
 				pos++;
 				num++;

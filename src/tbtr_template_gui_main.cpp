@@ -8,6 +8,7 @@
 /** @file tbtr_template_gui_main.cpp Template-based train replacement: main GUI. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "autoreplace_func.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -739,7 +740,7 @@ public:
 			}
 
 			const int text_y = y + (this->top_matrix_step_height - GetCharacterHeight(FontSize::Normal)) / 2;
-			auto draw_text_str = [&](int left, int right, std::string_view str, TextColour colour, Alignment align) {
+			auto draw_text_str = [&](int left, int right, std::string_view str, ExtendedTextColour colour, Alignment align) {
 				if (rtl) {
 					DrawString(r.left + (r.right - right), r.right - (left - r.left), text_y, str, colour, align);
 				} else {
@@ -754,7 +755,7 @@ public:
 			const int col2 = left + (left + 2 * right) / 3;
 
 			draw_text_str(left + WidgetDimensions::scaled.hsep_normal + this->fold_sprite_dim.width + (it->indent * WidgetDimensions::scaled.hsep_indent),
-					col1 - WidgetDimensions::scaled.hsep_normal, GetString(STR_GROUP_NAME, g_id), g_id == this->selected_group ? TextColour::White : TextColour::Black, AlignmentH::Start);
+					col1 - WidgetDimensions::scaled.hsep_normal, GetString(STR_GROUP_NAME, g_id), GetEntryTextColour(g_id == this->selected_group), AlignmentH::Start);
 
 			const TemplateID tid = GetTemplateIDByGroupIDRecursive(g_id);
 			const TemplateID tid_self = GetTemplateIDByGroupID(g_id);
@@ -808,22 +809,22 @@ public:
 
 			/* Fill the background of the current cell in a darker tone for the currently selected template */
 			if (this->selected_template_index == (int32_t) i) {
-				GfxFillRect(r.left + 1, y, r.right, y + this->bottom_matrix_item_size, GetColourGradient(Colours::Grey, Shade::Dark));
+				GfxFillRect(r.left + 1, y, r.right, y + this->bottom_matrix_item_size, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Dark), ThemeColour::WindowLine));
 			}
 
 			/* Draw the template */
 			DrawTemplate(v, r.left + ScaleGUITrad(rtl ? TRW_RIGHT_OFFSET : TRW_LEFT_OFFSET), r.right - ScaleGUITrad(rtl ? TRW_LEFT_OFFSET : TRW_RIGHT_OFFSET), y, ScaleGUITrad(15));
 
-			auto draw_text_across = [&](int left_offset, int right_offset, int y_offset, std::string_view str, TextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
+			auto draw_text_across = [&](int left_offset, int right_offset, int y_offset, std::string_view str, ExtendedTextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
 				DrawString(r.left + (rtl ? right_offset : left_offset), r.right - (rtl ? left_offset : right_offset), y + y_offset, str, colour, align, false, fontsize);
 			};
 
-			auto draw_text_left = [&](int left_offset, int left_offset_end, int y_offset, std::string_view str, TextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
+			auto draw_text_left = [&](int left_offset, int left_offset_end, int y_offset, std::string_view str, ExtendedTextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
 				int left = (rtl ? (r.right - left_offset_end) : (r.left + left_offset));
 				DrawString(left, left + (left_offset_end - left_offset), y + y_offset, str, colour, align, false, fontsize);
 			};
 
-			auto draw_text_right = [&](int right_offset, int right_offset_end, int y_offset, std::string_view str, TextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
+			auto draw_text_right = [&](int right_offset, int right_offset_end, int y_offset, std::string_view str, ExtendedTextColour colour, Alignment align, FontSize fontsize = FontSize::Normal) {
 				int left = (rtl ? (r.left + right_offset_end) : (r.right - right_offset));
 				DrawString(left, left + (right_offset - right_offset_end), y + y_offset, str, colour, align, false, fontsize);
 			};

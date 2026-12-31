@@ -8,6 +8,7 @@
 /** @file depot_gui.cpp The GUI for depots. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "train.h"
 #include "roadveh.h"
 #include "ship.h"
@@ -504,7 +505,7 @@ struct DepotWindow : Window {
 		 */
 		if (this->type == VehicleType::Train && _consistent_train_width != 0) {
 			int w = ScaleSpriteTrad(2 * _consistent_train_width);
-			PixelColour col = GetColourGradient(wid->colour, Shade::Normal);
+			PixelColour col = GetThemedColour(GetColourGradient(wid->colour, Shade::Normal), ThemeColour::CardLine);
 			Rect image = ir.Indent(this->header_width, rtl).Indent(this->count_width, !rtl);
 			int first_line = w + (-this->hscroll->GetPosition()) % w;
 			if (rtl) {

@@ -8,6 +8,7 @@
 /** @file picker_gui.cpp %File for dealing with picker windows. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "core/backup_type.hpp"
 #include "company_func.h"
 #include "dropdown_func.h"
@@ -437,7 +438,8 @@ void PickerWindow::DrawWidget(const Rect &r, WidgetID widget) const
 			const int y_step = this->GetWidget<NWidgetResizeBase>(widget)->resize_y;
 			auto [first, last] = vscroll->GetVisibleRangeIterators(this->classes);
 			for (auto it = first; it != last; ++it) {
-				DrawString(ir, this->callbacks.GetClassNameString(*it), *it == selected ? TextColour::White : TextColour::Black);
+				if (*it == selected) DrawThemeSelectedRow(r.WithY(ir.top - WidgetDimensions::scaled.matrix.top, ir.top - WidgetDimensions::scaled.matrix.top + y_step - 1).Shrink(WidgetDimensions::scaled.bevel.left, 0));
+				DrawString(ir, this->callbacks.GetClassNameString(*it), GetEntryTextColour(*it == selected));
 				ir.top += y_step;
 			}
 			break;
@@ -474,7 +476,7 @@ void PickerWindow::DrawWidget(const Rect &r, WidgetID widget) const
 			}
 
 			if (!this->callbacks.IsTypeAvailable(item.class_index, item.index)) {
-				GfxFillRect(ir, GetColourGradient(Colours::Grey, Shade::Darker), FillRectMode::Checker);
+				GfxFillRect(ir, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Darker), ThemeColour::Window), FillRectMode::Checker);
 			}
 			break;
 		}

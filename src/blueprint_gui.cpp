@@ -8,6 +8,7 @@
 /** @file blueprint_gui.cpp GUI for the blueprint (copy and paste) feature. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "blueprint.h"
 #include "blueprint_cmd.h"
 #include <set>
@@ -2715,9 +2716,9 @@ struct BlueprintUndoListWindow : Window {
 		for (size_t row = first; row < last; row++) {
 			size_t index = this->RowToIndex(row);
 			bool chosen = this->selected.contains(index);
-			if (chosen) GfxFillRect(ir.left - 2, ir.top - 1, ir.right + 2, ir.bottom + 1, PC_DARK_BLUE);
+			if (chosen) GfxFillRect(ir.left - 2, ir.top - 1, ir.right + 2, ir.bottom + 1, GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 			std::string text = DescribeBlueprintUndoRecord(stack[index].built, filters, stack[index].portals);
-			TextColour colour = chosen ? TextColour::White : TextColour::Black;
+			ExtendedTextColour colour = GetEntryTextColour(chosen);
 			if (text.empty()) {
 				/* The filters exclude everything this entry holds, so undoing it would do
 				 * nothing. Say what it holds rather than leaving a blank row, greyed to

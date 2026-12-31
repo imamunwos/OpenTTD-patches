@@ -54,6 +54,7 @@
 #include "core/string_consumer.hpp"
 
 #include "widgets/industry_widget.h"
+#include "widget_style.h"
 
 #include "table/strings.h"
 
@@ -554,7 +555,7 @@ public:
 
 					/* Draw the name of the industry in white is selected, otherwise, in orange */
 					DrawString(tr, indsp->name, selected ? TextColour::White : TextColour::Orange);
-					GfxFillRect(icon, selected ? PC_WHITE : PC_BLACK);
+					GfxFillRect(icon, selected ? PC_WHITE : GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
 					GfxFillRect(icon.Shrink(WidgetDimensions::scaled.bevel), indsp->map_colour);
 					DrawString(tr, GetString(STR_JUST_COMMA, Industry::GetIndustryTypeCount(type)), TextColour::Black, AlignmentH::End, false, FontSize::Small);
 
@@ -2051,6 +2052,7 @@ public:
 				AutoRestoreBackup dpi_backup(_cur_dpi, &tmp_dpi);
 
 				ir = ScrollRect(ir, *this->hscroll, 1);
+				ir.top += (static_cast<int>(this->resize.step_height) - GetCharacterHeight(FontSize::Normal)) / 2;
 
 				if (this->industries.empty()) {
 					DrawString(ir, STR_INDUSTRY_DIRECTORY_NONE);
@@ -2096,7 +2098,7 @@ public:
 
 			case WID_ID_INDUSTRY_LIST: {
 				Dimension d = GetStringBoundingBox(STR_INDUSTRY_DIRECTORY_NONE);
-				fill.height = resize.height = d.height;
+				fill.height = resize.height = d.height = GetListRowHeight(d.height);
 				d.height *= 5;
 				d.width += padding.width;
 				d.height += padding.height;
