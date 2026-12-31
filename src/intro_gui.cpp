@@ -245,7 +245,9 @@ struct SelectGameWindow : public Window {
 
 	SelectGameWindow(WindowDesc &desc, std::unique_ptr<IntroViewportCommandsHandler> intro_command_handler) : Window(desc), intro_command_handler(std::move(intro_command_handler))
 	{
+		this->dark_theme = true;
 		this->CreateNestedTree();
+		this->GetWidget<NWidgetCore>(WID_SGI_GENERATE_GAME)->disp_flags.Set(NWidgetDisplayFlag::Primary);
 		this->FinishInitNested(0);
 		this->OnInvalidateData();
 
@@ -422,7 +424,9 @@ struct TraditionalSelectGameWindow : public Window {
 
 	TraditionalSelectGameWindow(WindowDesc &desc, std::unique_ptr<IntroViewportCommandsHandler> intro_command_handler) : Window(desc), intro_command_handler(std::move(intro_command_handler))
 	{
+		this->dark_theme = true;
 		this->CreateNestedTree();
+		this->GetWidget<NWidgetCore>(WID_SGI_GENERATE_GAME)->disp_flags.Set(NWidgetDisplayFlag::Primary);
 		this->FinishInitNested(0);
 		this->OnInvalidateData();
 

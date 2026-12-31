@@ -577,6 +577,19 @@ void Blitter_32bppAnim::DrawRectAt(void *video, int x, int y, int width, int hei
 	this->Blitter_32bppAnim::DrawRect((Colour *)video + x + y * _screen.pitch, width, height, colour);
 }
 
+void Blitter_32bppAnim::BlendRect(void *dst, int width, int height, Colour colour, uint alpha)
+{
+	this->Blitter_32bppOptimized::BlendRect(dst, width, height, colour, alpha);
+	if (_screen_disable_anim) return;
+
+	/* The result is not a colour of the palette, so it cannot be animated. */
+	uint16_t *anim = this->ScreenToAnimOffset(static_cast<uint32_t *>(dst)) + this->anim_buf;
+	for (; height > 0; height--) {
+		std::fill_n(anim, width, 0);
+		anim += this->anim_buf_pitch;
+	}
+}
+
 void Blitter_32bppAnim::CopyFromBuffer(void *video, const void *src, int width, int height)
 {
 	assert(!_screen_disable_anim);

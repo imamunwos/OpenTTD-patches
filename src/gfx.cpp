@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "gfx_func.h"
+#include "widget_style.h"
 #include "gfx_layout.h"
 #include "progress.h"
 #include "zoom_func.h"
@@ -506,6 +507,7 @@ void DrawRectOutline(const Rect &r, PixelColour colour, int width, int dash)
 void GfxBlitterCtx::SetColourRemap(ExtendedTextColour colour)
 {
 	if (colour == TextColour::Invalid) return;
+	colour = GetThemeTextColour(colour);
 
 	/* Black strings have no shading ever; the shading is black, so it
 	 * would be invisible at best, but it actually makes it illegible. */
@@ -633,6 +635,7 @@ static int DrawLayoutLine(const ParagraphLayouter::Line &line, int y, int left, 
 			FontCache *fc = f->fc;
 			ExtendedTextColour colour{f->colour};
 			if (colour == TextColour::Invalid || initial_colour.flags.Test(ExtendedTextColourFlag::Forced)) colour = initial_colour;
+			colour = GetThemeTextColour(colour);
 			bool colour_has_shadow = true;
 			if (colour.flags.Test(ExtendedTextColourFlag::NoShade)) {
 				colour_has_shadow = false;
@@ -1581,14 +1584,18 @@ void RedrawScreenRect(int left, int top, int right, int bottom)
 	VideoDriverBase::GetInstance()->MakeDirty(left, top, right - left, bottom - top);
 }
 
-static std::vector<Rect> _dirty_viewport_occlusions;
+/** Something which hides a part of the viewport being drawn. */
+struct ViewportOcclusion : Rect {
+	bool see_through; ///< Whether the viewport can still be seen, so all windows here are to be redrawn.
+};
+static std::vector<ViewportOcclusion> _dirty_viewport_occlusions;
 static Viewport *_dirty_viewport;
 static NWidgetDisplayFlags _dirty_viewport_disp_flags{};
 
 static void DrawDirtyViewport(uint occlusion, int left, int top, int right, int bottom)
 {
 	for(; occlusion < _dirty_viewport_occlusions.size(); occlusion++) {
-		const Rect &occ = _dirty_viewport_occlusions[occlusion];
+		const ViewportOcclusion &occ = _dirty_viewport_occlusions[occlusion];
 		if (right > occ.left &&
 				bottom > occ.top &&
 				left < occ.right &&
@@ -1620,6 +1627,7 @@ static void DrawDirtyViewport(uint occlusion, int left, int top, int right, int 
 				return;
 			}
 
+			if (occ.see_through) SetDirtyBlocks(left, top, right, bottom);
 			return;
 		}
 	}
@@ -1746,15 +1754,17 @@ void DrawDirtyBlocks()
 									bottom > v->top &&
 									left < v->left + v->width &&
 									top < v->top + v->height) {
-								_dirty_viewport_occlusions.push_back({ v->left, v->top, v->left + v->width, v->top + v->height });
+								_dirty_viewport_occlusions.push_back({{ v->left, v->top, v->left + v->width, v->top + v->height }, w->window_class == WindowClass::MainWindow && IsSeeThroughWindow(v)});
 							}
 						}
+						/* The map can be seen through these windows, also where another window is behind them. */
+						std::ranges::stable_partition(_dirty_viewport_occlusions, &ViewportOcclusion::see_through);
 						for (const Rect &r : _dirty_blocks) {
 							if (right > r.left &&
 									bottom > r.top &&
 									left < r.right &&
 									top < r.bottom) {
-								_dirty_viewport_occlusions.push_back({ r.left, r.top, r.right, r.bottom });
+								_dirty_viewport_occlusions.push_back({{ r.left, r.top, r.right, r.bottom }, false});
 							}
 						}
 					}

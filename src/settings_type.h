@@ -345,6 +345,8 @@ struct GUISettings : public TimeSettings {
 	ZoomLevel   zoom_min;                                        ///< minimum zoom out level
 	ZoomLevel   zoom_max;                                        ///< maximum zoom out level
 	bool        flat_widgets;                                    ///< draw the parts of windows flat with rounded corners instead of with the original bevels
+	bool        large_text;                                      ///< use larger text in the flat look, unless a font size is configured
+	uint8_t     window_transparency;                             ///< how much of the map is visible through the background of windows with the dark theme, in percent
 	bool        smooth_enlarged_sprites;                         ///< draw sprites without artwork for the closer zoom levels with smooth outlines instead of square blocks
 	ZoomLevel   sprite_zoom_min;                                 ///< maximum zoom level at which higher-resolution alternative sprites will be used (if available) instead of scaling a lower resolution sprite
 	uint32_t    autosave_interval;                               ///< how often should we do autosaves?

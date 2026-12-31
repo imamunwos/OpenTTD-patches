@@ -993,6 +993,8 @@ static void DispatchMouseWheelEvent(Window *w, NWidgetCore *nwid, int wheel)
 	}
 }
 
+static void DrawOverlappedWindow(Window *w, Window *from, int left, int top, int right, int bottom, DrawOverlappedWindowFlags flags);
+
 /**
  * Generate repaint events for the visible part of window w within the rectangle.
  *
@@ -1008,39 +1010,88 @@ static void DispatchMouseWheelEvent(Window *w, NWidgetCore *nwid, int wheel)
  */
 void DrawOverlappedWindow(Window *w, int left, int top, int right, int bottom, DrawOverlappedWindowFlags flags)
 {
-	for (const Window *v : Window::IterateFromBack(w->z_front)) {
+	if ((flags & DOWF_STACK) == 0 && IsSeeThroughWindow(w)) {
+		/* What is behind the window has to be drawn first. */
+		SetDirtyBlocks(left, top, right, bottom);
+		return;
+	}
+
+	DrawOverlappedWindow(w, w->z_front, left, top, right, bottom, flags);
+}
+
+/**
+ * Generate repaint events for the visible part of window w within the rectangle.
+ *
+ * Only the main window, which shows the map, can be seen through other windows. The text of a window
+ * which shines through another window would make both of them hard to read.
+ *
+ * @param w Window that needs to be repainted
+ * @param from First window from the back which may be in front of \a w
+ * @param left Left edge of the rectangle that should be repainted
+ * @param top Top edge of the rectangle that should be repainted
+ * @param right Right edge of the rectangle that should be repainted
+ * @param bottom Bottom edge of the rectangle that should be repainted
+ * @param flags Whether to mark gfx dirty, etc.
+ */
+static void DrawOverlappedWindow(Window *w, Window *from, int left, int top, int right, int bottom, DrawOverlappedWindowFlags flags)
+{
+	const bool stack = (flags & DOWF_STACK) != 0;
+	const bool main = w->window_class == WindowClass::MainWindow;
+
+	for (Window *v : Window::IterateFromBack(from)) {
 		if (MayBeShown(v) &&
 				right > v->left &&
 				bottom > v->top &&
 				left < v->left + v->width &&
 				top < v->top + v->height) {
+			if (stack && main && IsSeeThroughWindow(v)) continue;
+
 			/* v and rectangle intersect with each other */
 			int x;
 
 			if (left < (x = v->left)) {
-				DrawOverlappedWindow(w, left, top, x, bottom, flags);
-				DrawOverlappedWindow(w, x, top, right, bottom, flags);
+				DrawOverlappedWindow(w, v, left, top, x, bottom, flags);
+				DrawOverlappedWindow(w, v, x, top, right, bottom, flags);
 				return;
 			}
 
 			if (right > (x = v->left + v->width)) {
-				DrawOverlappedWindow(w, left, top, x, bottom, flags);
-				DrawOverlappedWindow(w, x, top, right, bottom, flags);
+				DrawOverlappedWindow(w, v, left, top, x, bottom, flags);
+				DrawOverlappedWindow(w, v, x, top, right, bottom, flags);
 				return;
 			}
 
 			if (top < (x = v->top)) {
-				DrawOverlappedWindow(w, left, top, right, x, flags);
-				DrawOverlappedWindow(w, left, x, right, bottom, flags);
+				DrawOverlappedWindow(w, v, left, top, right, x, flags);
+				DrawOverlappedWindow(w, v, left, x, right, bottom, flags);
 				return;
 			}
 
 			if (bottom > (x = v->top + v->height)) {
-				DrawOverlappedWindow(w, left, top, right, x, flags);
-				DrawOverlappedWindow(w, left, x, right, bottom, flags);
+				DrawOverlappedWindow(w, v, left, top, right, x, flags);
+				DrawOverlappedWindow(w, v, left, x, right, bottom, flags);
 				return;
 			}
 
+			if (!main) return;
+
+			/* The rectangle is hidden by v, but another window in front of that one may show the map instead. */
+			for (Window *u : Window::IterateFromBack(v)) {
+				const Rect r{std::max(left, u->left), std::max(top, u->top), std::min(right, u->left + u->width), std::min(bottom, u->top + u->height)};
+				if (r.left >= r.right || r.top >= r.bottom || !MayBeShown(u) || !IsSeeThroughWindow(u)) continue;
+
+				if (!stack) {
+					SetDirtyBlocks(r.left, r.top, r.right, r.bottom);
+					continue;
+				}
+
+				if (top < r.top) DrawOverlappedWindow(w, v, left, top, right, r.top, flags);
+				if (r.bottom < bottom) DrawOverlappedWindow(w, v, left, r.bottom, right, bottom, flags);
+				if (left < r.left) DrawOverlappedWindow(w, v, left, r.top, r.left, r.bottom, flags);
+				if (r.right < right) DrawOverlappedWindow(w, v, r.right, r.top, right, r.bottom, flags);
+				DrawOverlappedWindow(w, u->z_front, r.left, r.top, r.right, r.bottom, flags);
+				return;
+			}
 			return;
 		}
 	}
@@ -1054,7 +1105,13 @@ void DrawOverlappedWindow(Window *w, int left, int top, int right, int bottom, D
 	dp->pitch = _screen.pitch;
 	dp->dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_screen.dst_ptr, left, top);
 	dp->zoom = ZoomLevel::Min;
-	w->OnPaint();
+	/* Viewports are drawn by other threads, but have to be complete before something is blended over them. */
+	if (stack && IsSeeThroughWindow(w)) ViewportDoDrawProcessAllPending();
+	{
+		WindowThemeScope theme(w);
+		DrawThemeWindowBackground(w);
+		w->OnPaint();
+	}
 	if (unlikely(flags & DOWF_SHOW_DEBUG)) {
 		if (w->viewport != nullptr) ViewportDoDrawProcessAllPending();
 		extern void ViewportDrawDirtyBlocks(const DrawPixelInfo *dpi, bool increment_colour);
@@ -1086,7 +1143,7 @@ void DrawOverlappedWindowForAll(int left, int top, int right, int bottom)
 				left < w->left + w->width &&
 				top < w->top + w->height) {
 			/* Window w intersects with the rectangle => needs repaint */
-			DrawOverlappedWindow(w, std::max(left, w->left), std::max(top, w->top), std::min(right, w->left + w->width), std::min(bottom, w->top + w->height), DOWF_NONE);
+			DrawOverlappedWindow(w, std::max(left, w->left), std::max(top, w->top), std::min(right, w->left + w->width), std::min(bottom, w->top + w->height), DOWF_STACK);
 		}
 	}
 }

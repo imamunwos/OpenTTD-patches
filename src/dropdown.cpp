@@ -204,6 +204,7 @@ struct DropdownWindow : Window {
 		this->drag_mode = !this->options.Test(DropDownOption::ClickOnly);
 
 		this->parent_wnd_token = parent->GetWindowToken();
+		this->dark_theme = parent->dark_theme;
 
 		this->CreateNestedTree();
 
@@ -444,12 +445,14 @@ struct DropdownWindow : Window {
 				Rect full = ir.Translate(0, y).WithHeight(item_height);
 
 				bool selected = (this->selected_result == item->result) && item->Selectable() && this->selected_click_result < 0;
+				const bool dark = IsDrawingDarkTheme();
 				if (selected) {
-					GfxFillRect(full, PC_BLACK);
+					GfxFillRect(dark ? full.Shrink(WidgetDimensions::scaled.bevel.left * 2, 0) : full, dark ? GetThemeColour(ThemeColour::GoldFill) : PC_BLACK);
 				} else if (UseFlatWidgets() && this->hovered_result == item->result && !item->masked && item->Selectable()) {
-					GfxFillRect(full, GetColourGradient(colour, Shade::Lightest));
+					GfxFillRect(dark ? full.Shrink(WidgetDimensions::scaled.bevel.left * 2, 0) : full, dark ? GetThemeColour(ThemeColour::CardLine) : GetColourGradient(colour, Shade::Lightest));
 				}
 
+				ThemeTextScope text(selected ? ThemeColour::OnGold : ThemeColour::Text);
 				item->Draw(full, full.Shrink(WidgetDimensions::scaled.dropdowntext, RectPadding::zero), selected, selected ? this->selected_click_result : -1, colour);
 			}
 			y += item_height;

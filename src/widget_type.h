@@ -406,6 +406,8 @@ enum class NWidgetDisplayFlag : uint8_t {
 
 	/* Generic. */
 	Highlight, ///< Highlight of widget is on.
+	Primary, ///< Most important button of the window, shown in gold in the dark theme.
+	Tab, ///< The button selects one of the pages of the window.
 };
 
 /** Bitset of \c NWidgetDisplayFlag elements. */

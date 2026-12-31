@@ -11,6 +11,7 @@
 #define DROPDOWN_COMMON_TYPE_H
 
 #include "dropdown_type.h"
+#include "widget_style.h"
 #include "gfx_func.h"
 #include "gfx_type.h"
 #include "palette_func.h"
@@ -42,6 +43,10 @@ public:
 		PixelColour c2 = GetColourGradient(bg_colour, Shade::Lightest);
 
 		int mid = CentreBounds(full.top, full.bottom, 0);
+		if (IsDrawingDarkTheme()) {
+			GfxFillRect(full.WithY(mid, mid + WidgetDimensions::scaled.bevel.top - 1), GetThemeColour(ThemeColour::ButtonLine));
+			return;
+		}
 		GfxFillRect(full.WithY(mid - WidgetDimensions::scaled.bevel.bottom, mid - 1), c1);
 		GfxFillRect(full.WithY(mid, mid + WidgetDimensions::scaled.bevel.top - 1), c2);
 	}

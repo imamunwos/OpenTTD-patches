@@ -111,6 +111,15 @@ static Rect _hovered_rect{}; ///< Area of the screen of #_hovered_widget.
 /** Smallest height of buttons and edit boxes in the flat look, before scaling. */
 static constexpr int BUTTON_MIN_HEIGHT = 28;
 
+/** Space between the edge and the contents of a group of widgets in the dark theme, before scaling. */
+static constexpr int THEME_CARD_PADDING = 12;
+
+/** Smallest height of buttons and edit boxes in the dark theme, before scaling. */
+static constexpr int THEME_BUTTON_MIN_HEIGHT = 32;
+
+/** Smallest height of the area of a switch in the dark theme, before scaling. */
+static constexpr int THEME_SWITCH_MIN_HEIGHT = 24;
+
 /**
  * Is a widget type a button?
  * @param type The type.
@@ -426,6 +435,8 @@ void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, Fra
  */
 void DrawSpriteIgnorePadding(SpriteID img, PaletteID pal, const Rect &r, Alignment align)
 {
+	if (IsDrawingDarkTheme() && DrawThemeSymbol(img, r)) return;
+
 	Point offset;
 	Dimension d = GetSpriteSize(img, &offset);
 	d.width  -= offset.x;
@@ -449,7 +460,11 @@ static inline void DrawImageButtons(const Rect &r, WidgetType type, Colours colo
 	dbg_assert(img != 0);
 	if (UseFlatWidgets() && (type == WWT_SHADEBOX || type == WWT_STICKYBOX || type == WWT_DEFSIZEBOX || type == WWT_DEBUGBOX)) {
 		/* Part of the title bar. */
-		GfxFillRect(r, GetColourGradient(colour, clicked ? Shade::Lighter : Shade::Normal));
+		if (!IsDrawingDarkTheme()) {
+			GfxFillRect(r, GetColourGradient(colour, clicked ? Shade::Lighter : Shade::Normal));
+		} else {
+			DrawThemeTitleLine(r);
+		}
 	} else {
 		DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 	}
@@ -700,6 +715,12 @@ static inline void DrawHorizontalScrollbar(const Rect &r, Colours colour, bool l
  */
 static inline void DrawFrame(const Rect &r, Colours colour, TextColour text_colour, std::string_view str, Alignment align, FontSize fs)
 {
+	if (IsDrawingDarkTheme()) {
+		DrawThemeCard(r);
+		if (!str.empty()) DrawString(r.Shrink(ScaleGUITrad(THEME_CARD_PADDING), WidgetDimensions::scaled.frametext.top), str, GetThemeColour(ThemeColour::Secondary), align, false, fs);
+		return;
+	}
+
 	int x2 = r.left; // by default the left side is the left side of the widget
 
 	if (!str.empty()) x2 = DrawString(r.left + WidgetDimensions::scaled.frametext.left, r.right - WidgetDimensions::scaled.frametext.right, r.top, str, text_colour, align, false, fs);
@@ -802,7 +823,7 @@ static inline void DrawResizeBox(const Rect &r, Colours colour, bool at_left, bo
 	if (bevel) {
 		DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 	} else if (clicked) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(colour, Shade::Lighter));
+		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), IsDrawingDarkTheme() ? GetThemeColour(ThemeColour::CardLine) : GetColourGradient(colour, Shade::Lighter));
 	}
 	DrawSpriteIgnorePadding(at_left ? SPR_WINDOW_RESIZE_LEFT : SPR_WINDOW_RESIZE_RIGHT, PAL_NONE, r.Shrink(ScaleGUITrad(2)), {at_left ? AlignmentH::ForceLeft : AlignmentH::ForceRight, AlignmentV::Bottom});
 }
@@ -816,7 +837,11 @@ static inline void DrawCloseBox(const Rect &r, Colours colour)
 {
 	const bool flat = UseFlatWidgets() && colour != Colours::White;
 	if (flat) {
-		GfxFillRect(r, GetColourGradient(colour, Shade::Normal));
+		if (IsDrawingDarkTheme()) {
+			DrawThemeTitleLine(r);
+		} else {
+			GfxFillRect(r, GetColourGradient(colour, Shade::Normal));
+		}
 	} else if (colour != Colours::White) {
 		DrawFrameRect(r, colour, {});
 	}
@@ -843,7 +868,9 @@ void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_col
 	bool company_owned = owner < MAX_COMPANIES;
 
 	Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
-	if (UseFlatWidgets()) {
+	if (IsDrawingDarkTheme()) {
+		DrawThemeTitleLine(r);
+	} else if (UseFlatWidgets()) {
 		GfxFillRect(r, GetColourGradient(company_owned ? _company_colours[owner] : colour, Shade::Normal));
 	} else {
 		DrawFrameRect(r, colour, FrameFlag::BorderOnly);
@@ -877,13 +904,22 @@ static inline void DrawButtonDropdown(const Rect &r, Colours colour, bool clicke
 	bool rtl = _current_text_dir == TD_RTL;
 
 	Rect text = r.Indent(NWidgetLeaf::GetDropdownBoxDimension().width, !rtl);
-	DrawFrameRect(text, colour, clicked_button ? FrameFlag::Lowered : FrameFlags{});
+	const bool dark = IsDrawingDarkTheme();
+	if (dark) {
+		DrawFrameRect(r, colour, clicked_button || clicked_dropdown ? FrameFlag::Lowered : FrameFlags{});
+	} else {
+		DrawFrameRect(text, colour, clicked_button ? FrameFlag::Lowered : FrameFlags{});
+	}
 	if (!str.empty()) {
 		text = text.CentreToHeight(GetCharacterHeight(FontSize::Normal)).Shrink(WidgetDimensions::scaled.dropdowntext, RectPadding::zero);
 		DrawString(text, str, TextColour::Black, align);
 	}
 
 	Rect button = r.WithWidth(NWidgetLeaf::GetDropdownBoxDimension().width, !rtl);
+	if (dark) {
+		DrawThemeSymbol(SPR_ARROW_DOWN, button);
+		return;
+	}
 	DrawImageButtons(button, WWT_DROPDOWN, colour, clicked_dropdown, SPR_ARROW_DOWN, {AlignmentH::Centre, AlignmentV::Middle});
 }
 
@@ -903,7 +939,7 @@ void Window::DrawWidgets() const
 		if (background != nullptr) DrawFlatWindowEdge(this->width, this->height, background->colour);
 	}
 
-	if (this->flags.Test(WindowFlag::WhiteBorder)) {
+	if (this->flags.Test(WindowFlag::WhiteBorder) && !IsDrawingDarkTheme()) {
 		DrawFrameRect(0, 0, this->width - 1, this->height - 1, Colours::White, FrameFlag::BorderOnly);
 	}
 
@@ -2355,6 +2391,13 @@ void NWidgetBackground::SetupSmallestSize(Window *w)
 			/* Account for the size of the frame's text if that exists */
 			this->child->padding     = WidgetDimensions::scaled.frametext;
 			this->child->padding.top = std::max<uint8_t>(WidgetDimensions::scaled.frametext.top, text_size.height != 0 ? text_size.height + WidgetDimensions::scaled.frametext.top / 2 : 0);
+			/* In the dark theme the text is within the frame, instead of on its edge. */
+			if (IsDarkThemeWindow(w) && text_size.height != 0) this->child->padding.top = ClampTo<uint8_t>(text_size.height + WidgetDimensions::scaled.frametext.top + WidgetDimensions::scaled.vsep_wide);
+
+			if (IsDarkThemeWindow(w)) {
+				this->child->padding.left = this->child->padding.right = ScaleGUITrad(THEME_CARD_PADDING);
+				this->child->padding.bottom = ScaleGUITrad(THEME_CARD_PADDING);
+			}
 
 			this->smallest_x += this->child->padding.Horizontal();
 			this->smallest_y += this->child->padding.Vertical();
@@ -2420,6 +2463,8 @@ void NWidgetBackground::FillWidgetLookup(WidgetLookup &widget_lookup)
 	if (this->child != nullptr) this->child->FillWidgetLookup(widget_lookup);
 }
 
+static bool _drawing_in_panel = false; ///< Whether the widgets being drawn are within a panel.
+
 void NWidgetBackground::Draw(const Window *w)
 {
 	if (this->IsOutsideDrawArea()) return;
@@ -2432,13 +2477,20 @@ void NWidgetBackground::Draw(const Window *w)
 	const DrawPixelInfo *dpi = _cur_dpi;
 	if (dpi->left > r.right || dpi->left + dpi->width <= r.left || dpi->top > r.bottom || dpi->top + dpi->height <= r.top) return;
 
+	ThemeColour background = ThemeColour::Window;
 	switch (this->type) {
 		case WWT_PANEL:
-			DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
+			if (IsDrawingDarkTheme() && this->parent != nullptr && _drawing_in_panel) {
+				DrawThemeCard(r);
+				background = ThemeColour::Card;
+			} else {
+				DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
+			}
 			break;
 
 		case WWT_FRAME:
 			DrawFrame(r, this->colour, this->text_colour, GetStringForWidget(w, this), this->align, this->text_size);
+			background = ThemeColour::Card;
 			break;
 
 		case WWT_INSET:
@@ -2450,8 +2502,12 @@ void NWidgetBackground::Draw(const Window *w)
 	}
 
 	const Colours previous_panel = SetFlatPanelColour(this->colour);
+	const PixelColour previous_background = SetThemeBackground(GetThemeColour(background));
+	const bool previous_in_panel = std::exchange(_drawing_in_panel, true);
 	if (this->index >= 0) w->DrawWidget(r, this->index);
 	if (this->child != nullptr) this->child->Draw(w);
+	_drawing_in_panel = previous_in_panel;
+	SetThemeBackground(previous_background);
 	SetFlatPanelColour(previous_panel);
 
 	if (this->IsDisabled()) {
@@ -3091,7 +3147,8 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			NOT_REACHED();
 	}
 
-	if (UseFlatWidgets() && (IsButtonType(this->type) || this->type == WWT_EDITBOX)) size.height = std::max<uint>(size.height, ScaleGUITrad(BUTTON_MIN_HEIGHT));
+	if (UseFlatWidgets() && (IsButtonType(this->type) || this->type == WWT_EDITBOX)) size.height = std::max<uint>(size.height, ScaleGUITrad(IsDarkThemeWindow(w) ? THEME_BUTTON_MIN_HEIGHT : BUTTON_MIN_HEIGHT));
+	if (this->type == WWT_BOOLBTN && IsDarkThemeWindow(w)) size.height = std::max<uint>(size.height, ScaleGUITrad(THEME_SWITCH_MIN_HEIGHT));
 
 	if (this->index >= 0) w->UpdateWidgetSize(this->index, size, padding, fill, resize);
 
@@ -3125,6 +3182,10 @@ void NWidgetLeaf::Draw(const Window *w)
 
 	bool clicked = this->IsLowered();
 	SetFlatHovered(this == _hovered_widget);
+	const bool primary = this->disp_flags.Test(NWidgetDisplayFlag::Primary);
+	const bool tab = this->disp_flags.Test(NWidgetDisplayFlag::Tab) && IsDrawingDarkTheme();
+	SetThemeButton(primary ? ThemeButton::Primary : w->window_class == WindowClass::SelectGame ? ThemeButton::Entry : ThemeButton::Normal);
+	ThemeTextScope text_scope(primary ? ThemeColour::OnGold : tab && !clicked ? ThemeColour::Secondary : ThemeColour::Text);
 	switch (this->type) {
 		case WWT_EMPTY:
 			/* WWT_EMPTY used as a spacer indicates a potential design issue. */
@@ -3154,6 +3215,13 @@ void NWidgetLeaf::Draw(const Window *w)
 		case WWT_TEXTBTN:
 		case WWT_PUSHTXTBTN:
 		case WWT_TEXTBTN_2:
+			if (tab) {
+				DrawThemeTab(r, clicked);
+				DrawLabel(r, this->text_colour, GetStringForWidget(w, this), this->align, this->text_size);
+				/* There is no bold font, so draw the text twice. */
+				if (clicked) DrawLabel(r.Translate(1, 0), this->text_colour, GetStringForWidget(w, this), this->align, this->text_size);
+				break;
+			}
 			DrawFrameRect(r, this->colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 			DrawLabel(r, this->text_colour, GetStringForWidget(w, this, (type & WWT_MASK) == WWT_TEXTBTN_2 && clicked), this->align, this->text_size);
 			break;
@@ -3236,6 +3304,7 @@ void NWidgetLeaf::Draw(const Window *w)
 			NOT_REACHED();
 	}
 	SetFlatHovered(false);
+	SetThemeButton(ThemeButton::Normal);
 	if (this->index >= 0) w->DrawWidget(r, this->index);
 
 	if (this->IsDisabled() && this->type != WWT_BOOLBTN) {

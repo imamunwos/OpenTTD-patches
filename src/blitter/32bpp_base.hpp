@@ -31,6 +31,7 @@ public:
 	void SetRectNoD7(void *video, int x, int y, const uint8_t *colours, uint lines, uint width, uint pitch) override;
 	void DrawRect(void *video, int width, int height, PixelColour colour) override;
 	void DrawRectAt(void *video, int x, int y, int width, int height, PixelColour colour) override;
+	void BlendRect(void *dst, int width, int height, Colour colour, uint alpha) override;
 	void CopyFromBuffer(void *video, const void *src, int width, int height) override;
 	void CopyToBuffer(const void *video, void *dst, int width, int height) override;
 	void CopyImageToBuffer(const void *video, void *dst, int width, int height, int dst_pitch) override;
@@ -47,6 +48,25 @@ public:
 	static inline Colour LookupColourInPalette(uint index)
 	{
 		return _cur_palette.palette[index];
+	}
+
+	/**
+	 * Blend a colour over a row of pixels.
+	 * @param dst The first pixel.
+	 * @param width The number of pixels.
+	 * @param colour The colour to blend.
+	 * @param alpha The weight of the colour, out of 256.
+	 */
+	static inline void BlendRow(uint32_t *dst, int width, Colour colour, uint alpha)
+	{
+		/* Two of the channels are calculated at once. The weights add up to 256, so nothing overflows into the next channel. */
+		const uint32_t rb = (colour.data & 0xFF00FF) * alpha;
+		const uint32_t g = ((colour.data >> 8) & 0xFF) * alpha;
+		const uint32_t keep = 256 - alpha;
+		for (int i = 0; i < width; i++) {
+			const uint32_t d = dst[i];
+			dst[i] = 0xFF000000 | ((((d & 0xFF00FF) * keep + rb) >> 8) & 0xFF00FF) | ((((d >> 8) & 0xFF) * keep + g) & 0xFF00);
+		}
 	}
 
 	/**

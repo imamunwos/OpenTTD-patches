@@ -459,6 +459,7 @@ struct GameOptionsWindow : Window {
 
 		GetSettingsTree().FoldAll(); // Close all sub-pages
 
+		this->dark_theme = true;
 		this->CreateNestedTree();
 		this->vscroll = this->GetScrollbar(WID_GO_SCROLLBAR);
 		this->vscroll_description = this->GetScrollbar(WID_GO_HELP_TEXT_SCROLL);
@@ -471,6 +472,9 @@ struct GameOptionsWindow : Window {
 		this->OnInvalidateData(0);
 
 		this->SetTab(GameOptionsWindow::active_tab);
+		for (WidgetID tab : {WID_GO_TAB_GENERAL, WID_GO_TAB_GRAPHICS, WID_GO_TAB_SOUND, WID_GO_TAB_SOCIAL, WID_GO_TAB_ADVANCED}) {
+			this->GetWidget<NWidgetCore>(tab)->disp_flags.Set(NWidgetDisplayFlag::Tab);
+		}
 
 		if constexpr (!NetworkSurveyHandler::IsSurveyPossible()) this->GetWidget<NWidgetStacked>(WID_GO_SURVEY_SEL)->SetDisplayedPlane(SZSP_HORIZONTAL);
 	}

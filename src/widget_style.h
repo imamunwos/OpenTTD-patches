@@ -13,7 +13,6 @@
 #include "core/geometry_type.hpp"
 #include "gfx_type.h"
 #include "window_gui.h"
-#include "widget_style.h"
 
 /** Weights, out of 256, of the colours which make up a pixel in the corner of a rounded rectangle. The rest is the inside colour. */
 struct RoundedCornerWeights {
@@ -22,6 +21,76 @@ struct RoundedCornerWeights {
 };
 
 RoundedCornerWeights GetRoundedCornerWeights(int x, int y, int radius, int border);
+
+/** Colours of the dark theme, black with gold. The values are the entries of the palette. */
+enum class ThemeColour : uint8_t {
+	OnGold = 1, ///< Text on a golden area.
+	Negative = 166, ///< Text for amounts below zero and warnings.
+	Window = 216, ///< Background of a window.
+	Card, ///< Background of a group of widgets.
+	CardLine, ///< Line around a group of widgets, and background of what is under the mouse.
+	Button, ///< Background of a button.
+	ButtonLine, ///< Line around a button.
+	WindowLine, ///< Line around a window.
+	Text, ///< Normal text.
+	Secondary, ///< Less important text, such as headings of groups.
+	GoldFill, ///< Background of the most important button and of the selected item.
+	GoldLine, ///< Line which marks what is selected, and progress.
+	GoldText, ///< Important values.
+};
+
+/** Special looks of buttons in the dark theme. */
+enum class ThemeButton : uint8_t {
+	Normal, ///< Normal button.
+	Entry, ///< Entry of a menu.
+	Primary, ///< The most important button of a window.
+};
+
+/**
+ * Get the palette entry of a colour of the dark theme.
+ * @param colour The colour.
+ * @return The palette entry.
+ */
+constexpr PixelColour GetThemeColour(ThemeColour colour)
+{
+	return PixelColour{to_underlying(colour)};
+}
+
+bool IsDarkThemeWindow(const Window *w);
+bool IsDrawingDarkTheme();
+ExtendedTextColour GetThemeTextColour(ExtendedTextColour colour);
+
+/** While this exists, everything is drawn in the look of the given window. */
+class WindowThemeScope {
+public:
+	explicit WindowThemeScope(const Window *w);
+	~WindowThemeScope();
+	WindowThemeScope(const WindowThemeScope &) = delete;
+	WindowThemeScope &operator=(const WindowThemeScope &) = delete;
+private:
+	bool previous; ///< Whether the dark theme was in use before.
+};
+
+/** While this exists, normal text is drawn in another colour in the dark theme. */
+class ThemeTextScope {
+public:
+	explicit ThemeTextScope(ThemeColour colour);
+	~ThemeTextScope();
+	ThemeTextScope(const ThemeTextScope &) = delete;
+	ThemeTextScope &operator=(const ThemeTextScope &) = delete;
+private:
+	ThemeColour previous; ///< The previous colour of normal text.
+};
+
+PixelColour SetThemeBackground(PixelColour colour);
+void SetThemeButton(ThemeButton look);
+bool IsSeeThroughWindow(const Window *w);
+void DrawThemeWindowBackground(const Window *w);
+void DrawThemeTitleLine(const Rect &r);
+void DrawThemeRoundedRect(const Rect &r, int radius, ThemeColour line, ThemeColour fill);
+void DrawThemeCard(const Rect &r);
+void DrawThemeTab(const Rect &r, bool selected);
+bool DrawThemeSymbol(SpriteID sprite, const Rect &r);
 
 bool UseFlatWidgets();
 int GetListRowHeight(int content_height);

@@ -358,6 +358,8 @@ public:
 
 	int scale = 0; ///< Scale of this window -- used to determine how to resize.
 
+	bool dark_theme = false; ///< Whether the window is black and gold in the flat look.
+
 	uint8_t timeout_timer = 0; ///< Timer value of the WindowFlag::Timeout for flags.
 	uint8_t white_border_timer = 0; ///< Timer value of the WindowFlag::WhiteBorder for flags.
 

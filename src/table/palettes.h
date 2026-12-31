@@ -70,11 +70,12 @@ static const Palette _palette = {
 		M( 72, 152, 216), M(100, 172, 224), M( 92, 156,  52), M(108, 176,  64),
 		M(124, 200,  76), M(144, 224,  92), M(224, 244, 252), M(204, 240, 252),
 		M(180, 220, 236), M(132, 188, 216), M( 88, 152, 172),
-		/* unused pink */
+		/* unused pink, also the marker for pixels which are not drawn, see Blitter::SetRectNoD7 */
 		                                                      M(212,   0, 212),
-		M(212,   0, 212), M(212,   0, 212), M(212,   0, 212), M(212,   0, 212),
-		M(212,   0, 212), M(212,   0, 212), M(212,   0, 212), M(212,   0, 212),
-		M(212,   0, 212), M(212,   0, 212), M(212,   0, 212),
+		/* Dark theme of windows, see #ThemeColour. Graphics do not use these entries. */
+		M( 11,  11,  13), M( 20,  20,  22), M( 42,  42,  45), M( 29,  29,  32),
+		M(106, 106, 112), M( 58,  58,  61), M(237, 237, 237), M(163, 163, 167),
+		M(185, 150, 106), M(198, 154,  83), M(217, 180, 124),
 		/* Palette animated colours (filled with data from #ExtraPaletteValues) */
 		                                                      M(  0,   0,   0),
 		M(  0,   0,   0), M(  0,   0,   0), M(  0,   0,   0), M(  0,   0,   0),
