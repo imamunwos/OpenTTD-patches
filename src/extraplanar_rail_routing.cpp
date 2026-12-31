@@ -265,7 +265,7 @@ static UndergroundConnections SearchUnderground(TileIndex entrance, TileIndex de
 			const bool direct = entry != nullptr && rail != nullptr &&
 					can_use_rail(*entry) && can_use_rail(*rail) &&
 					HasBit(entry->bits, portal_track) && HasBit(rail->bits, portal_track) &&
-					entry->uphill == DiagDirection::Invalid && rail->uphill == DiagDirection::Invalid;
+					(entry->uphill == DiagDirection::Invalid || portal->is_ramp) && (rail->uphill == DiagDirection::Invalid || exit_portal->is_ramp);
 			if ((depth > 0 || from != nullptr || direct) && result.exits.try_emplace(tile, depth + 1).second) {
 				/* A mixed route cannot be flattened into one native rail type. */
 				if (exit_portal->rail_label != label || (direct && (entry->label != label || rail->label != label))) result.has_junction = true;

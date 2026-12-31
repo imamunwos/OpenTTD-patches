@@ -593,6 +593,15 @@ static void DrawTile_Object(TileInfo *ti, DrawTileProcParams params)
 		DrawBridgeMiddle(ti);
 		return;
 	}
+	if (IsOpenCut(ti->tile)) {
+		DrawOpenCut(ti);
+		return;
+	}
+	if (IsWalledEntrance(ti->tile)) {
+		DrawWalledEntrance(ti);
+		DrawBridgeMiddle(ti);
+		return;
+	}
 	if (!_unfinished_portals.empty()) {
 		auto it = _unfinished_portals.find(ti->tile);
 		if (it != _unfinished_portals.end()) {
@@ -734,9 +743,14 @@ Foundation GetFoundation_Object(TileIndex tile, Slope tileh)
 static void ReallyClearObjectTile(Object *o)
 {
 	const TileIndex mouth = o->location.tile;
+	const bool walled = IsWalledEntrance(mouth);
+	const int mouth_level = int(GetTileZ(mouth)) - walled;
 	if (_unfinished_road_portals.erase(mouth) != 0) {
-		const auto road = _buried_roads.find({GetTileZ(mouth), mouth});
-		if (road != _buried_roads.end()) road->second.portal_mouth = false;
+		const auto road = _buried_roads.find({mouth_level, mouth});
+		if (road != _buried_roads.end()) {
+			road->second.portal_mouth = false;
+			if (walled) _buried_roads.erase(road);
+		}
 		NotifyBuriedRoadLayoutChange();
 	}
 	if (IsElevatedGroundRamp(mouth)) RemoveElevatedGroundRamp(mouth);
@@ -748,12 +762,13 @@ static void ReallyClearObjectTile(Object *o)
 			AddSideToSignalBuffer(mouth, ReverseDiagDir(TrackdirToExitdir(rail_portal->direction)), owner);
 		}
 		NotifyBuriedTrackLayoutChange();
-		const auto rail = _buried_tracks.find({GetTileZ(mouth), mouth});
+		const auto rail = _buried_tracks.find({mouth_level, mouth});
 		if (rail != _buried_tracks.end()) {
 			for (Track track : SetTrackBitIterator(static_cast<TrackBits>(rail->second.bits))) RemoveBuriedSignalProgram(rail->second, track);
 			_buried_tracks.erase(rail);
 		}
 	}
+	_open_cuts.erase(mouth);
 	Object::DecTypeCount(o->type);
 	for (TileIndex tile_cur : o->location) {
 		DeleteNewGRFInspectWindow(GrfSpecFeature::Objects, tile_cur.base());
@@ -814,13 +829,22 @@ static CommandCost ClearTile_Object(TileIndex tile, DoCommandFlags flags)
 	const ObjectSpec *spec = ObjectSpec::Get(type);
 
 	CommandCost cost(ExpensesType::Construction, spec->GetClearCost() * ta.w * ta.h / 5);
-	if (IsElevatedGroundRamp(tile)) {
+	const bool walled = IsWalledEntrance(tile);
+	if (IsOpenCut(tile)) {
+		/* Building on top of it must not fill it in unasked. */
+		if (flags.Test(DoCommandFlag::Auto)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
+		const int low = int(GetTileZ(tile)) - 1;
+		if (const auto rail = _buried_tracks.find({low, tile}); rail != _buried_tracks.end() && rail->second.bits != 0) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
+		if (_buried_roads.contains({low, tile})) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearTunnel]);
+	} else if (IsElevatedGroundRamp(tile)) {
 		const bool road = _unfinished_road_portals.contains(tile);
 		cost = CommandCost(ExpensesType::Construction, _price[road ? Price::ClearRoad : Price::ClearRail] + _price[Price::ClearBridge]);
 		if (auto ret = CheckElevatedRampRemoval(tile); ret.Failed()) return ret;
 		if (auto ret = EnsureNoVehicleOnGround(tile); ret.Failed()) return ret;
 	} else if (_unfinished_portals.contains(tile)) {
 		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearRail]);
+		if (walled) cost.AddCost(_price[Price::ClearTunnel]);
 		const int16_t mouth_level = static_cast<int16_t>(GetTileZ(tile));
 		for (const auto &[id, claim] : _underground_reservations.Claims()) {
 			for (size_t i = claim.first; i < claim.route.size(); ++i) {
@@ -833,9 +857,10 @@ static CommandCost ClearTile_Object(TileIndex tile, DoCommandFlags flags)
 		if (auto ret = EnsureNoVehicleOnGround(tile); ret.Failed()) return ret;
 	} else if (_unfinished_road_portals.contains(tile)) {
 		cost = CommandCost(ExpensesType::Construction, _price[Price::ClearRoad]);
+		if (walled) cost.AddCost(_price[Price::ClearTunnel]);
 		const int16_t mouth_level = static_cast<int16_t>(GetTileZ(tile));
 		for (const RoadVehicle *rv : VehiclesOnTile<VehicleType::Road>(tile)) {
-			if (rv->buried_level == INT16_MIN || rv->buried_level == mouth_level) {
+			if (rv->buried_level == INT16_MIN || rv->buried_level == mouth_level || (walled && rv->buried_level == mouth_level - 1)) {
 				return CommandCost(STR_ERROR_ROAD_VEHICLE_IN_THE_WAY);
 			}
 		}
@@ -1411,7 +1436,7 @@ static int GetObjectEffectiveZ(TileIndex tile, const ObjectSpec *spec, int z, Sl
 /** @copydoc TerraformTileProc */
 static CommandCost TerraformTile_Object(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
-	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile) || IsElevatedGroundRamp(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
+	if (_unfinished_portals.contains(tile) || _unfinished_road_portals.contains(tile) || IsElevatedGroundRamp(tile) || IsOpenCut(tile)) return CommandCost(STR_ERROR_OBJECT_IN_THE_WAY);
 	ObjectType type = GetObjectType(tile);
 
 	auto update_water_class = [&]() {

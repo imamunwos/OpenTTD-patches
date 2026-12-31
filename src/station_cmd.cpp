@@ -2273,7 +2273,7 @@ CommandCost CmdClearBuriedArea(DoCommandFlags flags, TileIndex end, TileIndex st
 		const auto *deck = elevated ? FindElevatedRailCell(level, t) : nullptr;
 		if (elevated && deck == nullptr) continue;
 		if (!elevated && int(GetTileMaxZ(t)) <= level) return CommandCost(STR_UNDERGROUND_CLEAR_MIXED);
-		if (deck != nullptr && deck->IsBridgeHead()) {
+		if ((deck != nullptr && deck->IsBridgeHead()) || (IsWalledEntrance(t) && level == int(GetTileZ(t)) - 1)) {
 			/* The foot of a ramp stands on the surface and goes with that tile. */
 			auto ret = Command<Commands::LandscapeClear>::Do({}, t);
 			if (ret.Failed()) return ret;

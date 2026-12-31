@@ -99,20 +99,23 @@ std::optional<ExtraplanarPortalInfo> GetExtraplanarPortalInfo(TileIndex tile)
 {
 	if (!IsValidTile(tile)) return std::nullopt;
 	if (const auto found = _unfinished_portals.find(tile); found != _unfinished_portals.end()) {
-		const auto inward = GetInclinedSlopeDirection(GetTileSlope(tile));
+		/* On flat ground the mouth itself holds the ramp to the level below. */
+		const auto walled = GetWalledEntranceDirection(tile);
+		const bool is_ramp = walled != DiagDirection::Invalid;
+		const auto inward = is_ramp ? walled : GetInclinedSlopeDirection(GetTileSlope(tile));
 		if (inward == DiagDirection::Invalid) return std::nullopt;
 		const auto z = static_cast<int16_t>(GetTileZ(tile));
 		return ExtraplanarPortalInfo{
 			tile,
-			z,
+			static_cast<int16_t>(is_ramp ? z - 1 : z),
 			z,
 			inward,
 			ReverseDiagDir(inward),
 			found->second,
 			GetTileOwner(tile),
 			ExtraplanarPortalKind::UndergroundTunnel,
-			true,
-			false,
+			!is_ramp,
+			is_ramp,
 		};
 	}
 	if (const auto *head = FindExtraplanarBridgeHead(tile); head != nullptr && head->portal_inward != DiagDirection::Invalid && !_unfinished_road_portals.contains(tile)) {

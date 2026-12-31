@@ -14297,6 +14297,11 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 						/* Pixel coordinates wrap at a tile boundary. Sample the slope of
 						 * the piece containing the new pixel, including on a descent. */
 						const auto &height_piece = crossed ? *next : *piece;
+						/* The ramp of an entrance on flat ground is open to the sky, unlike the tunnel beyond it. */
+						if (crossed && v->vehstatus.Test(VehState::Hidden) != ShouldExtraplanarHideVehicle(next->tile, next->entry_level)) {
+							v->vehstatus.Flip(VehState::Hidden);
+							v->UpdateIsDrawn();
+						}
 						const int old_z = v->z_pos;
 						SetUndergroundInclination(v, height_piece.exit_level - height_piece.entry_level);
 						v->z_pos = std::min(height_piece.entry_level, height_piece.exit_level) * int(TILE_HEIGHT);

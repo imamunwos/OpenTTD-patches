@@ -21,6 +21,7 @@ struct Window *ShowBuildRoadScenToolbar(RoadType roadtype);
 struct Window *CreateRoadTramToolbarForRoadType(RoadType roadtype, RoadTramType rtt);
 void ShowBuildRoadStopPickerAndSelect(StationType station_type, const RoadStopSpec *spec, RoadTramType rtt_preferred);
 void ConnectRoadToStructure(TileIndex tile, DiagDirection direction);
+void ConnectBridgeHeadToDeck(TileIndex head);
 DropDownList GetRoadTypeDropDownList(RoadTramTypes rtts, bool for_replacement = false, bool all_option = false);
 DropDownList GetScenRoadTypeDropDownList(RoadTramTypes rtts, bool show_cost, bool use_name = false);
 void InitializeRoadGUI();

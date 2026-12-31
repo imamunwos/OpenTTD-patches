@@ -84,13 +84,15 @@ bool IsBuriedRoadTile(int level, TileIndex tile)
 DiagDirection GetRoadPortalDirection(TileIndex tile)
 {
 	if (const auto *ramp = FindElevatedRoadRamp(tile); ramp != nullptr) return ramp->portal_inward;
+	if (const DiagDirection dir = GetWalledEntranceDirection(tile); dir != DiagDirection::Invalid) return dir;
 	return GetInclinedSlopeDirection(GetTileSlope(tile));
 }
 
 int GetRoadPortalLevel(TileIndex tile)
 {
+	if (IsRaisedBridgeHead(tile)) return GetTileZ(tile) + 1;
 	const auto *ramp = FindElevatedRoadRamp(tile);
-	return ramp != nullptr ? ramp->level : GetTileZ(tile);
+	return ramp != nullptr ? ramp->level : GetTileZ(tile) - (IsWalledEntrance(tile) ? 1 : 0);
 }
 
 bool IsRoadVehicleBelowGround(const RoadVehicle *v)
@@ -184,6 +186,11 @@ bool IsBuriedRoadInfraAllowed(const RoadVehicle *v)
 bool IsRoadPortalEntrance(const RoadVehicle *v, TileIndex tile, DiagDirection travel)
 {
 	if (!IsValidTile(tile) || !IsValidDiagDirection(travel)) return false;
+	/* The flat head of a bridge leads on to the elevated road, like the mouth of a ramp. */
+	if (IsRaisedBridgeHead(tile)) {
+		return travel == ReverseDiagDir(GetTunnelBridgeDirection(tile)) && IsInfraTileUsageAllowed(VehicleType::Road, v->owner, tile) &&
+				HasPowerOnRoad(v->roadtype, GetRoadType(tile, GetRoadTramType(v->roadtype)));
+	}
 	const auto portal = _unfinished_road_portals.find(tile);
 	if (portal == _unfinished_road_portals.end() || GetRoadPortalDirection(tile) != travel) return false;
 	return IsInfraTileUsageAllowed(VehicleType::Road, v->owner, tile) && HasPowerOnRoad(v->roadtype, static_cast<RoadType>(portal->second));
@@ -903,10 +910,12 @@ CommandCost CmdBuriedRoad(DoCommandFlags flags, TileIndex end, TileIndex start, 
 /* Type conversion does not rebuild the road: keep the ramp, one-way state and any stop. */
 std::optional<CommandCost> ConvertUndergroundRoadType(DoCommandFlags flags, TileIndex tile, int16_t level, RoadType to_type)
 {
-	const bool surface = level == INT16_MIN;
+	/* The ramp of an entrance on flat ground is one piece with its mouth, from either level. */
+	const bool walled = IsWalledEntrance(tile);
+	const bool surface = level == INT16_MIN || (walled && level >= int(GetTileZ(tile)) - 1 && level <= int(GetTileZ(tile)));
 	const auto mouth = surface ? _unfinished_road_portals.find(tile) : _unfinished_road_portals.end();
 	if (surface && mouth == _unfinished_road_portals.end()) return std::nullopt;
-	const int floor = surface ? GetTileZ(tile) : GetUndergroundGround(level, tile).second;
+	const int floor = surface ? int(GetTileZ(tile)) - walled : GetUndergroundGround(level, tile).second;
 	auto road = surface ? _buried_roads.find({floor, tile}) : FindBuriedRoadTile(floor, tile);
 	BuriedRoad *piece = road == _buried_roads.end() ? nullptr : &road->second;
 	if (!surface && (piece == nullptr || piece->bits == 0)) return std::nullopt;
@@ -925,13 +934,13 @@ std::optional<CommandCost> ConvertUndergroundRoadType(DoCommandFlags flags, Tile
 		if (dir == DiagDirection::Invalid) return CMD_ERROR;
 		/* Only the exact, flat approach on the mouth's axis can share its type. */
 		if (piece != nullptr && (piece->owner != owner.base() || piece->roadtype != mouth->second || piece->level != floor ||
-				piece->uphill != DiagDirection::Invalid || piece->HasFacility() ||
+				(piece->uphill != DiagDirection::Invalid && !walled) || piece->HasFacility() ||
 				piece->bits != AxisToRoadBits(DiagDirToAxis(dir)).base())) piece = nullptr;
 	}
 
 	std::vector<RoadVehicle *> affected;
 	for (RoadVehicle *v : VehiclesOnTile<VehicleType::Road>(tile)) {
-		const bool on_mouth = surface && v->buried_level == INT16_MIN && (v->z_pos == floor * int(TILE_HEIGHT) || FindElevatedRoadRamp(tile) != nullptr);
+		const bool on_mouth = surface && v->buried_level == INT16_MIN && (v->z_pos == floor * int(TILE_HEIGHT) || walled || FindElevatedRoadRamp(tile) != nullptr);
 		const auto occupied = v->buried_level == INT16_MIN ? _buried_roads.end() : FindBuriedRoadTile(v->buried_level, tile);
 		if (!on_mouth && (piece == nullptr || occupied == _buried_roads.end() || &occupied->second != piece)) continue;
 		RoadVehicle *front = v->First();
@@ -978,6 +987,8 @@ static bool CanConnectToBuriedRoad(TileIndex tile, DiagDirection dir, int level,
  */
 CommandCost ClearBuriedRoadAt(DoCommandFlags flags, TileIndex tile, int16_t level)
 {
+	/* The entrance on flat ground goes as a whole, together with its surface tile. */
+	if (IsWalledEntrance(tile) && level == int(GetTileZ(tile)) - 1) return Command<Commands::LandscapeClear>::Do(DoCommandFlags{flags}.Reset(DoCommandFlag::Auto), tile);
 	const int z = GetUndergroundGround(level, tile).second;
 	auto road = FindBuriedRoadTile(z, tile);
 	if (road == _buried_roads.end() || road->second.bits == 0) return CommandCost(STR_ERROR_THERE_IS_NO_ROAD);

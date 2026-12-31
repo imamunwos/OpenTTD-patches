@@ -2746,10 +2746,45 @@ STR_UNDERGROUND_OTHER_LEVELS_TOOLTIP :{BLACK}選んだ高さの上下にある�
 STR_UNDERGROUND_OTHER_LEVELS_BUTTON :上下を表示
 STR_UNDERGROUND_OTHER_LEVELS_FLOOR :ほかの高さを床に重ねる（マスの位置どおり）
 STR_UNDERGROUND_OTHER_LEVELS_DEPTH :すべての高さを立体で表示
-STR_LAYER_RAMP_DOWN_TOOLTIP :{BLACK}下りスロープ: 選んだ高さから1段下へつながるスロープを建設します。隣の線路や道路に続く向きになり、隣に何もなければカーソルに近い辺に向かって下ります。建設すると、表示もスロープの先の高さに移ります。地下か高架の建設中に使えます。Shiftを押しながら決定すると費用の見積が出ます。ショートカット: Ctrl+PageDown
-STR_LAYER_RAMP_UP_TOOLTIP :{BLACK}上りスロープ: 選んだ高さから1段上へつながるスロープを建設します。隣の線路や道路に続く向きになり、隣に何もなければカーソルに近い辺に向かって上ります。建設すると、表示もスロープの先の高さに移ります。地下か高架の建設中に使えます。Shiftを押しながら決定すると費用の見積が出ます。ショートカット: Ctrl+PageUp
-STR_ERROR_RAMP_TOOL_BELOW_GROUND :地下のスロープは、地面より下の平らな床に建設します。地上から入るには、斜面のタイルでトンネルのボタンを使ってください
-STR_ERROR_TUNNEL_USE_RAMP_TOOL :トンネルの入口は、地上の斜面のタイルに建設します。上下の段へつなぐには「下り」「上り」スロープのボタンを使ってください
+STR_UNDERGROUND_LEVEL_LABEL_ABOVE :{NUM} m（+{NUM} m）
+STR_UNDERGROUND_LEVEL_LABEL_BELOW :{NUM} m（-{NUM} m）
+STR_UNDERGROUND_JOINT_LABEL :スロープ1つでつながる
+STR_LEVEL_LIST_CAPTION :この場所の階層
+STR_LEVEL_LIST_BUTTON :一覧
+STR_LEVEL_LIST_TOOLTIP :{BLACK}カーソルを置いたマスの上下に何があるかの一覧を表示・非表示にします。高さを選んでいる間だけ出ます。ショートカット: Shift+I
+STR_LEVEL_LIST_HEIGHT :{NUM} m
+STR_LEVEL_LIST_ABOVE :+{NUM} m
+STR_LEVEL_LIST_BELOW :-{NUM} m
+STR_LEVEL_LIST_CURRENT :今の階
+STR_LEVEL_LIST_EMPTY :空き
+STR_LEVEL_LIST_GROUND :地面
+STR_LEVEL_LIST_GROUND_RAIL :地面（線路）
+STR_LEVEL_LIST_GROUND_ROAD :地面（道路）
+STR_LEVEL_LIST_GROUND_BUILDING :地面（建物）
+STR_LEVEL_LIST_GROUND_STATION :地面（駅）
+STR_LEVEL_LIST_GROUND_WATER :地面（水）
+STR_LEVEL_LIST_GROUND_BRIDGE :地面（橋の端）
+STR_LEVEL_LIST_PORTAL :坑口
+STR_LEVEL_LIST_TUNNEL :トンネル
+STR_LEVEL_LIST_BRIDGE :橋
+STR_LEVEL_LIST_RAIL :線路
+STR_LEVEL_LIST_RAIL_END :線路の端
+STR_LEVEL_LIST_RAIL_SLOPE :線路のスロープ
+STR_LEVEL_LIST_RAIL_DEPOT :列車の車庫
+STR_LEVEL_LIST_STATION :駅
+STR_LEVEL_LIST_WAYPOINT :中継駅
+STR_LEVEL_LIST_ROAD :道路
+STR_LEVEL_LIST_ROAD_END :道路の端
+STR_LEVEL_LIST_ROAD_SLOPE :道路のスロープ
+STR_LEVEL_LIST_ROAD_DEPOT :道路の車庫
+STR_LEVEL_LIST_ROAD_STOP :停留所
+STR_LEVEL_LIST_TRAM :路面電車
+STR_LEVEL_LIST_TRAM_END :路面電車の端
+STR_LEVEL_LIST_TRAM_SLOPE :電車のスロープ
+STR_LAYER_RAMP_DOWN_TOOLTIP :{BLACK}下りスロープ: 選んだ高さから1段下へつながるスロープを建設します。平らな地面に使うと、垂直な壁に囲まれた1タイルの地下入口になります。隣の線路や道路に続く向きになり、隣に何もなければカーソルに近い辺に向かって下ります。地表の表示のまま高架の端の先に向けると、その高さから下ります。地下へ下る場合は、建設すると表示もスロープの先の高さに移ります。Shiftを押しながら決定すると費用の見積が出ます。ショートカット: Ctrl+PageDown
+STR_LAYER_RAMP_UP_TOOLTIP :{BLACK}上りスロープ: 選んだ高さから1段上へつながるスロープを建設します。隣の線路や道路に続く向きになり、隣に何もなければカーソルに近い辺に向かって上ります。地下や高架の表示中は、建設すると表示もスロープの先の高さに移ります。地表の表示のままでは、高架の端の先に向けるとその高さから、それ以外の地面では地上から高架へ上るスロープになります。Shiftを押しながら決定すると費用の見積が出ます。ショートカット: Ctrl+PageUp
+STR_ERROR_RAMP_TOOL_BELOW_GROUND :スロープは、地面より下の平らな床か、選んだ高さと同じ高さの平らな地面に建設します。斜面から入るには、トンネルのボタンを使ってください
+STR_ERROR_TUNNEL_USE_RAMP_TOOL :トンネルの入口は、地上の斜面のタイルに建設します。平らな地面から地下へ入るときと、上下の段へつなぐときは「下り」「上り」スロープのボタンを使ってください
 STR_UNDERGROUND_GRADE_PREVIEW :{BLACK}スロープ: {NUM} m→{NUM} m
 STR_RAIL_SLICE_HELP :{BLACK}矢印、またはShift+PageUpとShift+PageDownで高さを50 mずつ変えます。高さをクリックすると数値で入力できます。選んでいる建設ツールはそのまま使えます。線路や道路を上下の段へつなぐには、建設ツールバーの「下り」「上り」スロープのボタンを使います。
 STR_ERROR_UNDERGROUND_PORTALS                                   :坑口は、何もない地上の斜面のタイルに建設してください
@@ -2793,3 +2828,6 @@ STR_ABOUT_PATCHPACK_THREAD                                      :パッチパッ
 STR_ABOUT_PATCHPACK_GITHUB                                      :パッチパックのGitHub: {STRING}
 STR_ZONING_2x2_GRID                                             :2x2の街の道路網
 STR_ZONING_3x3_GRID                                             :3x3の街の道路網
+STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}ここは掘れません
+STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}垂直掘り：ドラッグしたマスだけを1段掘り下げます。周りの土地の形は変わりません。掘ったマスの上をドラッグすると底に線路や道路を敷けます。地上とは下りスロープでつなぎます。1段下の表示で壁の先へ敷くとトンネルになります。埋め戻すには撤去ボタンを使います
+STR_ERROR_OPEN_CUT_NEEDS_RAMP                   :{WHITE}掘ったマスと地上は直接つなげません。間に掘っていないマスを1つ残して、そこに下りスロープを置いてください

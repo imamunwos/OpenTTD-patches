@@ -381,8 +381,8 @@ static void CommitUndergroundReservationLoad()
 		for (size_t i = claim.first + 1; i < claim.route.size(); ++i) {
 			const auto &previous = claim.route[i - 1];
 			const auto &entry = claim.route[i];
-			/* Unlike a portal, the foot of an elevated ramp joins two levels. */
-			const auto bad_slope = [](const auto &piece) { return piece.entry_level != piece.exit_level && !IsElevatedGroundRamp(piece.tile); };
+			/* Unlike a portal on a slope, the foot of an elevated ramp and an entrance on flat ground join two levels. */
+			const auto bad_slope = [](const auto &piece) { return piece.entry_level != piece.exit_level && !IsElevatedGroundRamp(piece.tile) && !IsWalledEntrance(piece.tile); };
 			if (!entry.Continues(previous) && (!IsBuriedPortalExit(previous) ||
 					!HasExtraplanarPortal(entry.tile) || IsBuriedPortalExit(entry) || bad_slope(entry) || bad_slope(previous))) {
 				SlErrorCorrupt("Invalid gap between underground reservations");
@@ -561,6 +561,32 @@ static void Load_BRPT()
 	}
 }
 
+struct SavedOpenCut { TileIndex tile; };
+static const NamedSaveLoad _open_cut_desc[] = {
+	NSL("tile", SLE_VAR(SavedOpenCut, tile, SLE_UINT32)),
+};
+
+static void Save_OCUT()
+{
+	auto table = SlTableHeader(_open_cut_desc);
+	int index = 0;
+	for (const TileIndex tile : _open_cuts) {
+		SavedOpenCut cut{tile};
+		SlSetArrayIndex(index++);
+		SlObjectSaveFiltered(&cut, table);
+	}
+}
+
+static void Load_OCUT()
+{
+	auto table = SlTableHeaderOrRiff(_open_cut_desc);
+	while (SlIterateArray() != -1) {
+		SavedOpenCut cut{};
+		SlObjectLoadFiltered(&cut, table);
+		if (cut.tile >= Map::Size() || !_open_cuts.insert(cut.tile).second) SlErrorCorrupt("Invalid open cut");
+	}
+}
+
 struct SavedElevatedRail { TileIndex tile; int16_t level; ExtraplanarInfraKind kind; Owner owner; DiagDirection inward; };
 static const NamedSaveLoad _elevated_rail_desc[] = {
 	NSL("tile", SLE_VAR(SavedElevatedRail, tile, SLE_UINT32)),
@@ -614,6 +640,7 @@ extern const ChunkHandler tunnel_chunk_handlers[] = {
 	{ 'UTMR', Save_UTMR, Load_UTMR, nullptr, nullptr, ChunkType::Table, Special_UTMR },
 	{ 'BRSR', Save_BRSR, Load_BRSR, nullptr, nullptr, ChunkType::Table },
 	{ 'BRPT', Save_BRPT, Load_BRPT, nullptr, nullptr, ChunkType::Table },
+	{ 'OCUT', Save_OCUT, Load_OCUT, nullptr, nullptr, ChunkType::Table },
 };
 
 extern const ChunkHandlerTable _tunnel_chunk_handlers(tunnel_chunk_handlers);

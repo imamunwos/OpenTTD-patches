@@ -94,7 +94,7 @@ enum class ExtraplanarPortalKind : uint8_t {
 struct ExtraplanarPortalInfo {
 	TileIndex tile = INVALID_TILE;
 	int16_t level = 0;         ///< Extraplanar deck/tunnel elevation (inner side).
-	int16_t surface_level = 0; ///< Surface approach elevation (level - 1 for ramp bridgeheads, else level).
+	int16_t surface_level = 0; ///< Surface approach elevation (level - 1 for ramp bridgeheads, level + 1 for entrances on flat ground, else level).
 	DiagDirection inward_dir = DiagDirection::Invalid; ///< Travel direction entering extraplanar space.
 	DiagDirection outward_dir = DiagDirection::Invalid; ///< Travel direction exiting onto the surface.
 	uint32_t rail_label = 0;

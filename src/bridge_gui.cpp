@@ -68,6 +68,9 @@ void CcBuildBridge(const CommandCost &result, TileIndex end_tile, TileIndex tile
 
 		DiagDirection start_direction = ReverseDiagDir(GetTunnelBridgeDirection(tile_start));
 		ConnectRoadToStructure(tile_start, start_direction);
+
+		ConnectBridgeHeadToDeck(end_tile);
+		ConnectBridgeHeadToDeck(tile_start);
 	}
 
 	if (transport_type == TransportType::Rail) {

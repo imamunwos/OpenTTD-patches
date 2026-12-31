@@ -150,6 +150,7 @@
 #include "table/string_colours.h"
 
 #include "train.h"
+#include "level_links.h"
 #include "underground_rail.h"
 #include "buried_rail_depot.h"
 #include "underground_road.h"
@@ -1185,6 +1186,80 @@ static Point GetTileFromScreenXY(int x, int y, int zoom_x, int zoom_y)
 	}
 
 	return { -1, -1 };
+}
+
+/**
+ * Find the elevated railway or road which a tool points at while the surface is shown: a deck seen
+ * under the cursor, or else, to carry on from it, the place next to an open end at the height of its deck.
+ * @param rail Look for railway.
+ * @param road Look for road.
+ * @param extend Also pick the places next to open ends.
+ * @param ground Tile which the cursor picks on the ground.
+ * @return Height of the deck and the tile picked at that height.
+ */
+std::optional<std::pair<int, TileIndex>> PickElevatedBelowCursor(bool rail, bool road, bool extend, TileIndex ground)
+{
+	if (_elevated_rail_levels.empty()) return std::nullopt;
+	Window *window = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
+	if (window == nullptr) return std::nullopt;
+	const Viewport *vp = IsPtInWindowViewport(window, _cursor.pos.x, _cursor.pos.y);
+	if (vp == nullptr || vp->zoom >= ZoomLevel::DrawMap) return std::nullopt;
+	const int sx = ScaleByZoom(_cursor.pos.x - vp->left, vp->zoom) + vp->virtual_left;
+	const int sy = ScaleByZoom(_cursor.pos.y - vp->top, vp->zoom) + vp->virtual_top;
+
+	/* What is on the ground under the cursor comes before carrying on from a deck. */
+	if (IsValidTile(ground) && (IsTileType(ground, TileType::Railway) || IsTileType(ground, TileType::Road) ||
+			IsTileType(ground, TileType::Station) || IsTileType(ground, TileType::TunnelBridge))) extend = false;
+
+	std::optional<std::pair<int, TileIndex>> next_to_end;
+	for (int level = int(MAX_TILE_HEIGHT) + 1; level > 0; --level) {
+		const Point p = InverseRemapCoords(sx, sy + level * int(TILE_HEIGHT * ZOOM_BASE));
+		if (!IsInsideMM(p.x, 0, Map::MaxX() * TILE_SIZE) || !IsInsideMM(p.y, 0, Map::MaxY() * TILE_SIZE)) continue;
+		const TileIndex tile = TileVirtXY(p.x, p.y);
+		if (level < int(GetTileZ(tile))) continue;
+		if (const auto *cell = FindElevatedRailCell(level, tile); cell != nullptr) {
+			const bool foot = cell->kind == ExtraplanarInfraKind::BridgeHeadRamp;
+			if ((rail && (_buried_tracks.contains({level, tile}) || (foot && _unfinished_portals.contains(tile)))) ||
+					(road && (_buried_roads.contains({level, tile}) || (foot && _unfinished_road_portals.contains(tile))))) {
+				return std::pair{level, tile};
+			}
+			continue;
+		}
+		if (!extend || next_to_end.has_value() || level <= int(GetTileMaxZ(tile))) continue;
+		for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+			const TileIndex from = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+			if (from == INVALID_TILE) continue;
+			const DiagDirection side = ReverseDiagDir(dir);
+			/* A deck at this height, or a ramp whose upper end comes up to it from below. */
+			bool reaches = false;
+			for (int base : {level, level - 1}) {
+				const auto *cell = FindElevatedRailCell(base, from);
+				if (cell == nullptr) continue;
+				if (cell->kind == ExtraplanarInfraKind::BridgeHeadRamp) {
+					/* A ramp from the ground has no track or road before something continues it. */
+					reaches |= cell->level == level && cell->portal_inward == side &&
+							((rail && (_unfinished_portals.contains(from) || _buried_tracks.contains({level, from}))) ||
+							(road && (_unfinished_road_portals.contains(from) || _buried_roads.contains({level, from}))));
+					continue;
+				}
+				if (rail) {
+					if (const auto it = _buried_tracks.find({base, from}); it != _buried_tracks.end()) {
+						reaches |= base == level ? (static_cast<TrackBits>(it->second.bits) & DiagdirReachesTracks(dir)) != TRACK_BIT_NONE : it->second.uphill == side;
+					}
+				}
+				if (road) {
+					if (const auto it = _buried_roads.find({base, from}); it != _buried_roads.end()) {
+						reaches |= base == level ? static_cast<RoadBits>(it->second.bits).Any(DiagDirToRoadBits(side)) : it->second.uphill == side;
+					}
+				}
+			}
+			if (reaches) {
+				next_to_end = std::pair{level, tile};
+				break;
+			}
+		}
+	}
+	return next_to_end;
 }
 
 /**
@@ -2446,6 +2521,8 @@ static void ViewportAddLandscape()
 					} else {
 						DrawGroundSprite(ground, PAL_NONE);
 					}
+					/* Show where the floor of a dug tile lies, so that track or road can be laid on it from here. */
+					if (IsOpenCut(_cur_ti.tile) && height == int(GetTileZ(_cur_ti.tile)) - 1) DrawOpenCutOutline(_cur_ti.tile);
 					if (track != nullptr) DrawBuriedTrack(&_cur_ti, *track, pieces);
 					if (track == nullptr && road != nullptr) DrawBuriedRoad(&_cur_ti, *road);
 				}
@@ -4988,6 +5065,7 @@ void SetUndergroundRailView(bool enabled, int level)
 	}
 	InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Rail);
 	InvalidateWindowData(WindowClass::BuildToolbar, TransportType::Road);
+	UpdateLevelLinks();
 	MarkWholeScreenDirty();
 }
 
@@ -5062,6 +5140,9 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 		std::set<int, std::greater<int>> levels;
 	};
 	std::map<TileIndex, Label> labels;
+	/* Ends have a label of their own. */
+	std::set<TileIndex> ends;
+	for (const LevelLinkEnd &end : _level_links.ends) ends.insert(end.tile);
 
 	/* Draws one tile. The edges tell to which sides the piece leads; each pair is one line. */
 	auto draw_piece = [&](TileIndex tile, int level, DiagDirection uphill, std::span<const std::pair<DiagDirection, DiagDirection>> lines, bool road, bool outline, bool label) {
@@ -5123,16 +5204,7 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 				GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, colour, base_width, 0);
 			}
 		}
-		/* A piece at the end of a line is where construction continues, so tell its elevation. */
-		auto is_loose = [&](DiagDirection dir) {
-			if (dir == DiagDirection::Invalid) return false;
-			const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
-			const int exit = level + (dir == uphill);
-			return IsValidTile(next) && (road ? FindBuriedRoadTile(exit, next) == _buried_roads.end() : FindBuriedTile(exit, next) == _buried_tracks.end());
-		};
-		/* A road with a single half ends in the middle of the tile. */
-		if (!label) label = (road && lines.size() == 1) || std::ranges::any_of(lines, [&](const auto &l) { return is_loose(l.first) || is_loose(l.second); });
-		if (label || uphill != DiagDirection::Invalid || (TileX(tile) + TileY(tile)) % 8 == 0) {
+		if (label || uphill != DiagDirection::Invalid || ((TileX(tile) + TileY(tile)) % 8 == 0 && !ends.contains(tile))) {
 			auto &entry = labels.try_emplace(tile, Label{middle, {}}).first->second;
 			entry.levels.insert(level);
 			if (uphill != DiagDirection::Invalid) entry.levels.insert(level + 1);
@@ -5160,7 +5232,8 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 	}
 	/* The mouths on the surface lead to the level of their foot. */
 	auto draw_mouth = [&](TileIndex tile, bool road) {
-		if (FindElevatedRoadRamp(tile) != nullptr) return;
+		/* The ramp of an entrance on flat ground is among the pieces above. */
+		if (FindElevatedRoadRamp(tile) != nullptr || IsWalledEntrance(tile)) return;
 		const DiagDirection inward = GetInclinedSlopeDirection(GetTileSlope(tile));
 		if (inward == DiagDirection::Invalid) return;
 		lines.assign(1, {ReverseDiagDir(inward), inward});
@@ -5184,6 +5257,96 @@ static void DrawUndergroundOtherLevels(Viewport *vp, DrawPixelInfo &dp)
 					AlignmentH::Centre, false, FontSize::Small);
 			y += height + 1;
 		}
+	}
+}
+
+/**
+ * Mark where laid track and road ends, and the tiles where one slope joins two levels, in the UI thread.
+ * An end of the selected level has a white ring, one above an orange ring and one below a light blue ring.
+ */
+static void DrawLevelLinks(Viewport *vp, DrawPixelInfo &dp)
+{
+	auto *blitter = BlitterFactory::GetCurrentBlitter();
+	AutoRestoreBackup dpi_backup(_cur_dpi, &dp);
+	const bool depth = _underground_other_levels == OtherLevelsView::Depth;
+	const int radius = std::max(4, UnScaleByZoom(7 * ZOOM_BASE, vp->zoom));
+	const int margin = std::max(ScaleGUITrad(120), UnScaleByZoom(2 * TILE_PIXELS * ZOOM_BASE, vp->zoom));
+	const bool with_labels = vp->zoom <= ZoomLevel::Normal;
+	const int label_height = GetCharacterHeight(FontSize::Small);
+
+	/* The marks lie where the diagram and the visible decks show their level. */
+	auto project = [&](TileIndex tile, int level, int x, int y) {
+		int z = level;
+		if (!depth && !(_elevated_rail_mode && level < _rail_slice_level)) z = _elevated_rail_mode ? _rail_slice_level : std::min<int>(_rail_slice_level, GetTileZ(tile));
+		const Point p = RemapCoords(TileX(tile) * TILE_SIZE + x, TileY(tile) * TILE_SIZE + y, z * int(TILE_HEIGHT));
+		return Point{UnScaleByZoom(p.x, vp->zoom), UnScaleByZoom(p.y, vp->zoom)};
+	};
+	auto visible = [&](const Point &p) {
+		return p.x >= dp.left - margin && p.x < dp.left + dp.width + margin && p.y >= dp.top - margin && p.y < dp.top + dp.height + margin;
+	};
+	auto draw_label = [&](int x, int y, const std::string &text, TextColour colour) {
+		const int half = GetStringBoundingBox(text, FontSize::Small).width / 2 + 2;
+		GfxFillRect(blitter, &dp, x - half, y, x + half, y + label_height, PC_BLACK);
+		DrawString(x - half, x + half, y, text, colour, AlignmentH::Centre, false, FontSize::Small);
+	};
+	auto disc = [&](const Point &c, int r, PixelColour colour) {
+		for (int y = -r; y <= r; ++y) {
+			const int half = static_cast<int>(std::sqrt(static_cast<double>((r + 0.4) * (r + 0.4) - y * y)));
+			GfxFillRect(blitter, &dp, c.x - half, c.y + y, c.x + half, c.y + y, colour);
+		}
+	};
+
+	for (TileIndex tile : _level_links.joints) {
+		const Point corners[] = {project(tile, _rail_slice_level, 0, 0), project(tile, _rail_slice_level, TILE_SIZE, 0),
+				project(tile, _rail_slice_level, TILE_SIZE, TILE_SIZE), project(tile, _rail_slice_level, 0, TILE_SIZE)};
+		if (!visible(corners[0])) continue;
+		GfxFillPolygon(corners, PC_GRASS_LAND);
+		for (size_t i = 0; i < std::size(corners); ++i) {
+			const Point &a = corners[i], &b = corners[(i + 1) % std::size(corners)];
+			GfxDrawLine(blitter, &dp, a.x, a.y, b.x, b.y, PC_GREEN, std::max(1, radius / 5), 0);
+		}
+	}
+
+	auto ring_centre = [&](const LevelLinkEnd &end) {
+		const auto offset = TileIndexDiffCByDiagDir(end.side);
+		return project(end.tile, end.level, (1 + offset.x) * TILE_SIZE / 2, (1 + offset.y) * TILE_SIZE / 2);
+	};
+	for (const LevelLinkEnd &end : _level_links.ends) {
+		const Point c = ring_centre(end);
+		if (!visible(c)) continue;
+		const int step = end.level - _rail_slice_level;
+		const PixelColour colour = step == 0 ? PC_WHITE : step > 0 ? PC_ORANGE : PC_LIGHT_BLUE;
+		disc(c, radius + 1, PC_BLACK);
+		disc(c, radius, colour);
+		disc(c, radius * 3 / 4, PC_BLACK);
+		const int inner = std::max(1, radius / 2);
+		if (step == 0) {
+			disc(c, radius / 4, colour);
+		} else {
+			/* A triangle pointing up or down. */
+			for (int i = 0; i <= inner; ++i) {
+				const int y = step > 0 ? c.y - inner / 2 + i : c.y + inner / 2 - i;
+				GfxFillRect(blitter, &dp, c.x - i, y, c.x + i, y, colour);
+			}
+		}
+	}
+
+	/* Text goes on top of all rings. */
+	if (!with_labels) return;
+	for (const LevelLinkEnd &end : _level_links.ends) {
+		const int step = end.level - _rail_slice_level;
+		if (step == 0) continue;
+		const Point c = ring_centre(end);
+		if (!visible(c)) continue;
+		/* Beside the laid piece, away from what may come towards this end. */
+		const Point middle = project(end.tile, end.level, TILE_SIZE / 2, TILE_SIZE / 2);
+		const std::string text = GetString(step > 0 ? STR_UNDERGROUND_LEVEL_LABEL_ABOVE : STR_UNDERGROUND_LEVEL_LABEL_BELOW, end.level * TILE_HEIGHT_STEP, std::abs(step) * TILE_HEIGHT_STEP);
+		const int shift = radius + 4 + GetStringBoundingBox(text, FontSize::Small).width / 2;
+		draw_label(middle.x > c.x ? c.x + shift : c.x - shift, middle.y > c.y ? c.y - label_height : c.y, text, step > 0 ? TextColour::Orange : TextColour::LightBlue);
+	}
+	for (TileIndex tile : _level_links.joints) {
+		const Point c = project(tile, _rail_slice_level, TILE_SIZE / 2, TILE_SIZE / 2);
+		if (visible(c)) draw_label(c.x, c.y - UnScaleByZoom(TILE_PIXELS / 2 * ZOOM_BASE, vp->zoom) - label_height - 2, GetString(STR_UNDERGROUND_JOINT_LABEL), TextColour::Green);
 	}
 }
 
@@ -5223,7 +5386,8 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 		DrawPixelInfo boundary_dpi = _vdd->MakeDPIForText();
 		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundTunnels(vp, boundary_dpi);
 		if (_underground_rail_view && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom < ZoomLevel::DrawMap) DrawUndergroundOtherLevels(vp, boundary_dpi);
-		if (_underground_rail_view && vp->zoom < ZoomLevel::DrawMap) DrawRampToolPreview(vp, boundary_dpi);
+		if (_underground_rail_view && _underground_other_levels != OtherLevelsView::Hidden && vp->zoom <= ZoomLevel::Out2x) DrawLevelLinks(vp, boundary_dpi);
+		if (vp->zoom < ZoomLevel::DrawMap) DrawRampToolPreview(vp, boundary_dpi);
 		DrawExternalCityBoundaries(vp, &boundary_dpi);
 	}
 
@@ -6881,6 +7045,11 @@ void UpdateTileSelection()
 	HighLightStyle new_drawstyle = HT_NONE;
 	bool new_diagonal = false;
 	TileIndex new_bridge = INVALID_TILE;
+
+	/* The tool may move the view to the height of what is under the cursor. */
+	if ((_thd.place_mode & HT_DRAG_MASK) != HT_NONE && _special_mouse_mode != SpecialMouseMode::Sizing) {
+		if (Window *w = _thd.GetCallbackWnd(); w != nullptr) w->OnPlaceHover();
+	}
 
 	if ((_thd.place_mode & HT_DRAG_MASK) == HT_SPECIAL) {
 		x1 = _thd.selend.x;

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Generate the decks, parapets, ramps and piers used by DrawElevatedRail().
+"""Generate the decks, parapets, ramps and piers used by DrawElevatedRail(), and the walled entrances of DrawWalledEntrance().
 
 The models are plain boxes in tile coordinates (x towards the south-west, y towards the
 south-east, z upwards, 16 units per tile). They are rendered for all three close zoom levels
@@ -108,6 +108,18 @@ def sample(faces, px, py):
         depth[index] = near[visible]
         colour[index] = paint(face, x[visible], y[visible], z[visible])
     return colour, depth > -np.inf
+
+
+def clipped(faces, scale):
+    """Render the part of a hole which is seen through the outline of its tile."""
+    colour, mask, x, y = render(faces, scale)
+    _, window, wx, wy = render(surface(HALVES["full"]), scale)
+    out = np.zeros_like(window)
+    out_colour = np.zeros(window.shape + (3,), np.uint8)
+    y0, y1, x0, x1 = max(y, wy), min(y + mask.shape[0], wy + window.shape[0]), max(x, wx), min(x + mask.shape[1], wx + window.shape[1])
+    out[y0 - wy:y1 - wy, x0 - wx:x1 - wx] = mask[y0 - y:y1 - y, x0 - x:x1 - x]
+    out_colour[y0 - wy:y1 - wy, x0 - wx:x1 - wx] = colour[y0 - y:y1 - y, x0 - x:x1 - x]
+    return out_colour, np.minimum(out, window), wx, wy
 
 
 def render(faces, scale):
@@ -233,6 +245,73 @@ def sprites():
     yield box(5, 5, 11, 11, 0, 1.2)
 
 
+ENTRANCE_COVER = 3.4   # Length of the roof at the lower end of an entrance.
+ENTRANCE_WALL = 1.8    # Height of the walls of an entrance above the ground.
+DARK = (14, 14, 16)
+
+
+def entrance_pit(direction):
+    """The hole of an entrance which descends towards the given side: its floor and the walls behind it, up to the edges of the tile."""
+    h = climb({"ne": "sw", "sw": "ne", "se": "nw", "nw": "se"}[direction])
+
+    def floor(x, y):
+        return h(x, y) - 8
+    def wall(points, shade):
+        # The wall ends in a point where the floor meets the ground.
+        return Face(list(dict.fromkeys(points)), CONCRETE, shade, occlusion=(0, 14))
+
+    faces = [Face([(x, y, floor(x, y)) for x, y in HALVES["full"]], CONCRETE, "top")]
+    # The inner sides of the back walls face the viewer.
+    faces.append(wall([(16, WALL, floor(16, WALL)), (0, WALL, floor(0, WALL)), (0, WALL, 0.0), (16, WALL, 0.0)], "se"))
+    faces.append(wall([(WALL, 0, floor(WALL, 0)), (WALL, 16, floor(WALL, 16)), (WALL, 16, 0.0), (WALL, 0, 0.0)], "sw"))
+    open_side = {"ne": "sw", "sw": "ne", "se": "nw", "nw": "se"}[direction]
+    if open_side == "ne":
+        faces.pop()
+    elif open_side == "nw":
+        faces.pop(1)
+    return faces
+
+
+def entrance_mouth(direction):
+    """The face of the roof, with the opening below it, seen when an entrance descends away from the viewer."""
+    c = ENTRANCE_COVER
+    low = -8 + c / 2
+
+    def place(y, z, front=0):
+        return (c + front, y, z) if direction == "ne" else (y, c + front, z)
+    shade = "sw" if direction == "ne" else "se"
+    return [
+        Face([place(0, low), place(16, low), place(16, 0), place(0, 0)], CONCRETE, shade),
+        Face([place(y, z, 0.05) for y, z in ((2.6, low), (13.4, low), (13.4, -1.6), (12.2, -0.7), (3.8, -0.7), (2.6, -1.6))], DARK, 1.0),
+    ]
+
+
+def entrance_cover(direction):
+    """The roof over the lower end of an entrance and the wall along the edge of the tile."""
+    c = ENTRANCE_COVER
+    x0, y0, x1, y1 = {"ne": (0, 0, c, 16), "sw": (16 - c, 0, 16, 16), "nw": (0, 0, 16, c), "se": (0, 16 - c, 16, 16)}[direction]
+    return box(x0, y0, x1, y1, 0, ENTRANCE_WALL, top=COPING)
+
+
+def cut_floor():
+    """The floor of a dug tile, one level below the ground. The ground in front covers what reaches beyond the tile."""
+    return [Face([(x, y, -8) for x, y in HALVES["full"]], CONCRETE, "top")]
+
+
+def cut_wall(side):
+    """The vertical wall along a far side of a dug tile."""
+    if side == "ne":
+        return [Face([(0.05, 0, -8), (0.05, 16, -8), (0.05, 16, 0), (0.05, 0, 0)], CONCRETE, "sw", occlusion=(0, 14))]
+    return [Face([(16, 0.05, -8), (0, 0.05, -8), (0, 0.05, 0), (16, 0.05, 0)], CONCRETE, "se", occlusion=(0, 14))]
+
+
+def cut_mouth(side):
+    """The opening of a tunnel in a far wall of a dug tile."""
+    def place(a, z):
+        return (0.1, a, z) if side == "ne" else (a, 0.1, z)
+    return [Face([place(a, z) for a, z in ((2.6, -8), (13.4, -8), (13.4, -2.6), (12.2, -1.5), (3.8, -1.5), (2.6, -2.6))], DARK, 1.0)]
+
+
 def shadow(outline, scale):
     colour, mask, x, y = render([Face([(a, b, 0) for a, b in outline], BALLAST, "top")], scale)
     return np.ones_like(colour), (mask > 0) * 70, x, y
@@ -340,6 +419,17 @@ if __name__ == "__main__":
     greys = [i for i in range(1, 198) if np.ptp(palette[i]) <= 34]
     draws = [lambda scale, faces=faces: render(faces, scale) for faces in sprites()]
     draws += [lambda scale, half=half: shadow(half, scale) for half in HALVES.values()]
+    draws += [lambda scale, r=r: clipped(entrance_pit(r), scale) for r in ("ne", "se", "sw", "nw")]
+    draws += [lambda scale, r=r: clipped(entrance_mouth(r), scale) for r in ("ne", "nw")]
+    draws += [lambda scale, r=r: render(entrance_cover(r), scale) for r in ("ne", "se", "sw", "nw")]
+    draws += [lambda scale, r=r: render(box(*EDGES[r], 0, ENTRANCE_WALL), scale) for r in ("ne", "se", "sw", "nw")]
+    draws += [lambda scale: render(cut_floor(), scale)]
+    draws += [lambda scale, r=r: render(cut_wall(r), scale) for r in ("ne", "nw")]
+    draws += [lambda scale, r=r: render(cut_mouth(r), scale) for r in ("ne", "nw")]
+    draws += [lambda scale, r=r: render(box(*EDGES[r], 0, 0.4, top=COPING), scale) for r in ("ne", "se", "sw", "nw")]
+    # Entrances which run out into a dug tile: without the wall at their lower end.
+    draws += [lambda scale: clipped([f for i, f in enumerate(entrance_pit("ne")) if i != 2], scale)]
+    draws += [lambda scale: clipped([f for i, f in enumerate(entrance_pit("nw")) if i != 1], scale)]
     index = pack("<B", 0) + b"".join(pack("<IBI", 4, 0xFD, i + 1) for i in range(len(draws))) + pack("<I", 0)
     body = b"".join(encode(i + 1, draw, palette, greys) for i, draw in enumerate(draws)) + pack("<I", 0)
     header = b"\x00\x00GRF\x82\r\n\x1a\n" + pack("<I", len(index))

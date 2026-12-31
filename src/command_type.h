@@ -810,6 +810,7 @@ enum class Commands : uint16_t {
 	UndergroundPortal,                      ///< Build one entrance on a surface slope.
 	ElevatedRamp,                           ///< Build a ramp of an elevated railway, rising by one level.
 	ElevatedRoadRamp,                       ///< Build a ramp of an elevated road, rising by one level.
+	OpenCut,                                ///< Dig flat tiles one level down between vertical walls.
 	LevelUnderground,                       ///< Terraform corners on a cut plane.
 	BuriedSignal,                           ///< Build or remove signals on hand-laid underground track.
 	BuriedFacility,                         ///< Place a station or waypoint on underground railway.
