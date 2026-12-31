@@ -529,6 +529,8 @@ add_files(
     settings_gui.cpp
     settings_gui.h
     settings_internal.h
+    settings_preset.h
+    settings_preset_gui.cpp
     settings_table.cpp
     settings_table.h
     settings_type.h

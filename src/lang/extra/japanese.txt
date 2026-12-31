@@ -2218,6 +2218,39 @@ STR_INTRO_TOOLTIP_NEWGRF_SETTINGS                               :{BLACK}NewGRF�
 STR_INTRO_TOOLTIP_AI_SETTINGS                                   :{BLACK}AI設定を表示
 STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}ゲームスクリプト設定を表示
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
+
+STR_INTRO_SETTINGS_PRESET                                       :{BLACK}設定プリセット
+STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}用意した基本設定、AI、NewGRFの設定をまとめて適用します
+STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}設定プリセット
+STR_SETTINGS_PRESET_LIST_TOOLTIP                                :{BLACK}プリセットの一覧。ダブルクリックで適用します
+STR_SETTINGS_PRESET_CONTENT_TOOLTIP                             :{BLACK}このプリセットが使うAIとNewGRF
+STR_SETTINGS_PRESET_PART_TOOLTIP                                :{BLACK}プリセットのこの部分を適用するかどうかを選びます
+STR_SETTINGS_PRESET_PART_SETTINGS                               :{BLACK}基本設定を適用
+STR_SETTINGS_PRESET_PART_AI                                     :{BLACK}AI設定を適用
+STR_SETTINGS_PRESET_PART_NEWGRF                                 :{BLACK}NewGRFの設定を適用
+STR_SETTINGS_PRESET_CONTENT_NONE                                :{SILVER}AIとNewGRFは使いません
+STR_SETTINGS_PRESET_CONTENT_PRESENT                             :{SILVER}{STRING}: {STRING} {GREEN}(準備済み)
+STR_SETTINGS_PRESET_CONTENT_MISSING                             :{SILVER}{STRING}: {STRING} {ORANGE}(適用時にダウンロード)
+STR_SETTINGS_PRESET_CONTENT_UNKNOWN                             :{SILVER}{STRING}: {STRING} {RED}(見つかりません)
+STR_SETTINGS_PRESET_APPLY                                       :{BLACK}適用
+STR_SETTINGS_PRESET_APPLY_TOOLTIP                               :{BLACK}足りないコンテンツをダウンロードして、新しいゲームの設定に適用します
+STR_SETTINGS_PRESET_SAVE                                        :{BLACK}今の設定を保存
+STR_SETTINGS_PRESET_SAVE_TOOLTIP                                :{BLACK}新しいゲームの今の設定をプリセットとして保存します
+STR_SETTINGS_PRESET_SAVE_QUERY                                  :{WHITE}プリセットの名前
+STR_SETTINGS_PRESET_OVERWRITE_QUERY                             :{YELLOW}プリセット「{STRING}」はすでにあります。上書きしますか？
+STR_SETTINGS_PRESET_DELETE                                      :{BLACK}削除
+STR_SETTINGS_PRESET_DELETE_TOOLTIP                              :{BLACK}選択したプリセットを削除します。最初から入っているプリセットは削除できません
+STR_SETTINGS_PRESET_DELETE_QUERY                                :{YELLOW}プリセット「{STRING}」を削除しますか？
+STR_SETTINGS_PRESET_SAVED_DESCRIPTION                           :ゲーム画面から保存した設定です。
+STR_SETTINGS_PRESET_BACKUP_NAME                                 :前回の適用前の設定（自動保存）
+STR_SETTINGS_PRESET_BACKUP_DESCRIPTION                          :これを適用すると、最後に適用したプリセットを取り消せます。
+STR_SETTINGS_PRESET_SEARCHING                                   :{WHITE}足りないコンテンツを探しています...
+STR_SETTINGS_PRESET_APPLIED                                     :{WHITE}プリセット「{STRING}」を適用しました
+STR_SETTINGS_PRESET_LEFT_OUT                                    :{WHITE}次のものはダウンロードできなかったため外しました: {STRING}
+STR_SETTINGS_PRESET_QUERY_WITHOUT_CONTENT                       :{YELLOW}{STRING}{}設定はまだ変更していません。足りないコンテンツを除いて適用しますか？
+STR_SETTINGS_PRESET_ERROR_CONNECT                               :コンテンツサーバーに接続できませんでした。
+STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :ダウンロードが完了しませんでした。
+STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}プリセットを保存できませんでした
 STR_PICKER_RANDOM                                               :ランダム
 STR_PICKER_STATION_RANDOM_TOOLTIP                               :選択したコレクションからランダムに駅を配置します
 STR_PICKER_WAYPOINT_RANDOM_TOOLTIP                              :選択したコレクションからランダムに中継駅を配置します
