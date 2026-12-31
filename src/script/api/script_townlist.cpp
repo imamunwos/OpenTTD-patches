@@ -9,6 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_townlist.hpp"
+#include "../../industry.h"
 #include "../../town.h"
 
 #include "../../safeguards.h"
@@ -22,5 +23,26 @@ ScriptTownEffectList::ScriptTownEffectList()
 {
 	for (TownAcceptanceEffect i : EnumRange(TownAcceptanceEffect::End)) {
 		this->AddItem(to_underlying(i));
+	}
+}
+
+/* These lists only show what the game has chosen: choosing here would change the game state outside of a command. */
+
+ScriptTownList_Destination::ScriptTownList_Destination(TownID town_id)
+{
+	const Town *t = ::Town::GetIfValid(town_id);
+	if (t == nullptr) return;
+	for (const TownDestination &destination : t->destinations) {
+		const Town *other = ::Town::GetIfValid(destination.town);
+		if (other != nullptr) this->AddItem(other->index.base(), other->cache.population);
+	}
+}
+
+ScriptTownList_Partner::ScriptTownList_Partner(IndustryID industry_id, CargoType cargo_type)
+{
+	const Industry *i = ::Industry::GetIfValid(industry_id);
+	if (i == nullptr) return;
+	for (const IndustryPartner &partner : i->partners) {
+		if (partner.cargo == cargo_type && ::Town::IsValidID(partner.town)) this->AddItem(partner.town.base(), partner.weight);
 	}
 }

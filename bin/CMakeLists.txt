@@ -2,7 +2,7 @@ macro(copy_bin_dir dir)
     file(GLOB_RECURSE SOURCE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/${dir}/*")
     # Walk over all the bin files, and generate a command to copy them
     foreach(SOURCE_FILE IN LISTS SOURCE_FILES)
-        get_filename_component(FILE_NAME "${SOURCE_FILE}" NAME)
+        file(RELATIVE_PATH FILE_NAME "${CMAKE_CURRENT_SOURCE_DIR}/${dir}" "${SOURCE_FILE}")
         set(BINARY_FILE "${CMAKE_BINARY_DIR}/${dir}/${FILE_NAME}")
 
         add_custom_command(OUTPUT ${BINARY_FILE}

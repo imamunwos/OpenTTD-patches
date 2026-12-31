@@ -20,6 +20,12 @@
  * This version is not yet released. The following changes are not set in stone yet.
  *
  * API additions:
+ * \li GSTownList_Destination
+ * \li GSTownList_Partner
+ * \li GSIndustryList_Partner
+ * \li GSCargo::DT_TOWN_DESTINATION
+ * \li GSCargo::DT_PARTNERS_PREFERRED
+ * \li GSCargo::DT_PARTNERS_ONLY
  * \li GSRail.RemoveRailDepot
  * \li GSRail::GetRailStationPlatformTracks queries the track bits with platforms on a station tile.
  *

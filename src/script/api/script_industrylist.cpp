@@ -31,3 +31,13 @@ ScriptIndustryList_CargoProducing::ScriptIndustryList_CargoProducing(CargoType c
 		[cargo_type](const Industry *i) { return i->IsCargoProduced(cargo_type); }
 	);
 }
+
+ScriptIndustryList_Partner::ScriptIndustryList_Partner(IndustryID industry_id, CargoType cargo_type)
+{
+	const Industry *i = ::Industry::GetIfValid(industry_id);
+	if (i == nullptr) return;
+	/* Only show what the game has chosen: choosing here would change the game state outside of a command. */
+	for (const IndustryPartner &partner : i->partners) {
+		if (partner.cargo == cargo_type && ::Industry::IsValidID(partner.industry)) this->AddItem(partner.industry.base(), partner.weight);
+	}
+}

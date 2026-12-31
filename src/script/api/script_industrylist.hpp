@@ -11,6 +11,7 @@
 #define SCRIPT_INDUSTRYLIST_HPP
 
 #include "script_list.hpp"
+#include "../../industry_type.h"
 #include "../../cargo_type.h"
 
 /**
@@ -76,6 +77,21 @@ public:
 	 * @param cargo_type The cargo this industry should produce.
 	 */
 	ScriptIndustryList_CargoProducing(CargoType cargo_type);
+};
+
+/**
+ * Creates a list of the industries that are partners of an industry. The value is their share of the cargo, relative to all its partners.
+ * It is empty when the cargo uses neither ScriptCargo::DT_PARTNERS_PREFERRED nor ScriptCargo::DT_PARTNERS_ONLY.
+ * @api ai game
+ * @ingroup ScriptList
+ */
+class ScriptIndustryList_Partner : public ScriptList {
+public:
+	/**
+	 * @param industry_id The industry that produces the cargo.
+	 * @param cargo_type The cargo.
+	 */
+	ScriptIndustryList_Partner(IndustryID industry_id, CargoType cargo_type);
 };
 
 #endif /* SCRIPT_INDUSTRYLIST_HPP */

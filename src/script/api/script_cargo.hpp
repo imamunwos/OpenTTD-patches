@@ -73,6 +73,9 @@ public:
 		DT_MANUAL = to_underlying(::DistributionType::Manual), ///< Manual distribution.
 		DT_ASYMMETRIC = to_underlying(::DistributionType::Asymmetric), ///< Asymmetric distribution. Usually cargo will only travel in one direction.
 		DT_SYMMETRIC = to_underlying(::DistributionType::Symmetric), ///< Symmetric distribution. The same amount of cargo travels in each direction between each pair of nodes.
+		DT_TOWN_DESTINATION = to_underlying(::DistributionType::TownDestination), ///< Passengers and mail choose a destination town, see ScriptTownList_Destination.
+		DT_PARTNERS_PREFERRED = to_underlying(::DistributionType::PartnersPreferred), ///< Freight prefers the partners of its industry, see ScriptIndustryList_Partner.
+		DT_PARTNERS_ONLY = to_underlying(::DistributionType::PartnersOnly), ///< Freight only goes to the partners of its industry, see ScriptIndustryList_Partner.
 		INVALID_DISTRIBUTION_TYPE = 0xFFFF, ///< Invalid distribution type.
 	};
 
