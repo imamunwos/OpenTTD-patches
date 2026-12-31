@@ -14,6 +14,7 @@
 #include "core/geometry_type.hpp"
 #include "money_type.h"
 #include "station_type.h"
+#include "town_type.h"
 #include "order_type.h"
 #include "cargo_type.h"
 #include "source_type.h"
@@ -91,6 +92,7 @@ namespace upstream_sl {
 }
 
 void ClearCargoPacketDeferredPayments();
+bool KeepsCargoDestination(CargoType cargo);
 void ChangeOwnershipOfCargoPacketDeferredPayments(Owner old_owner, Owner new_owner);
 
 /**
@@ -172,6 +174,7 @@ public:
 	}
 	StationID passenger_alight = StationID::Invalid(); ///< Planned end of the current train ride.
 	StationID passenger_destination = StationID::Invalid();
+	TownID destination_town = TownID::Invalid(); ///< Town this cargo chose when it was generated. passenger_destination is a station serving it.
 	uint16_t external_source_city = UINT16_MAX; ///< A real external-market origin, never a map industry ID.
 	uint16_t external_distance = 0; ///< Source city to map entrance; preserved through ordinary transfers.
 
@@ -645,6 +648,7 @@ public:
 	static bool AreMergable(const CargoPacket *cp1, const CargoPacket *cp2)
 	{
 		return cp1->passenger_destination == cp2->passenger_destination &&
+				cp1->destination_town == cp2->destination_town &&
 				cp1->first_station == cp2->first_station &&
 				cp1->periods_in_transit == cp2->periods_in_transit &&
 				cp1->ticket.train == cp2->ticket.train &&
@@ -796,6 +800,7 @@ public:
 	static bool AreMergable(const CargoPacket *cp1, const CargoPacket *cp2)
 	{
 		return cp1->passenger_destination == cp2->passenger_destination &&
+				cp1->destination_town == cp2->destination_town &&
 				cp1->first_station == cp2->first_station &&
 				cp1->periods_in_transit == cp2->periods_in_transit &&
 				cp1->ticket.train == cp2->ticket.train &&

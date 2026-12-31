@@ -85,6 +85,38 @@ enum TownSettingOverrideFlags : uint8_t {
 	TSOF_OVERRIDE_END, // End marker
 };
 
+/** Why a town is in another town's list of destinations. */
+enum class TownDestinationFlag : uint8_t {
+	Chosen = 0,     ///< Chosen for its size or distance.
+	ChosenBack = 1, ///< The destination chose this town, so its people travel both ways.
+};
+using TownDestinationFlags = EnumBitSet<TownDestinationFlag, uint8_t>;
+
+/** A town that the people of another town travel to. */
+struct TownDestination {
+	TownID town = TownID::Invalid();
+	uint32_t weight = 1; ///< Share of the travellers, relative to the other entries.
+	TownDestinationFlags flags{};
+
+	TownDestination() = default;
+	TownDestination(TownID town) : town(town) {}
+};
+
+/** Cargo that wanted to travel to one town, and how much of it could. */
+struct TownDestinationStat {
+	struct Amount {
+		uint32_t production = 0;
+		uint32_t transported = 0;
+	};
+	TownID town = TownID::Invalid();
+	CargoType cargo = INVALID_CARGO;
+	Amount current{}; ///< This month.
+	Amount last{};    ///< Last month.
+
+	TownDestinationStat() = default;
+	TownDestinationStat(TownID town, CargoType cargo) : town(town), cargo(cargo) {}
+};
+
 /** Town data structure. */
 struct Town : TownPool::PoolItem<&_town_pool> {
 	TileIndex xy = INVALID_TILE; ///< town center tile
@@ -163,6 +195,8 @@ struct Town : TownPool::PoolItem<&_town_pool> {
 	AcceptedCargoes accepted{};                                     ///< Cargo statistics about accepted cargo.
 	EnumIndexArray<TransportedCargoStat<uint16_t>, TownAcceptanceEffect, TownAcceptanceEffect::End> received{}; ///< Cargo statistics about received cargotypes.
 	EnumIndexArray<uint32_t, TownAcceptanceEffect, TownAcceptanceEffect::End> goal{}; ///< Amount of cargo required for the town to grow.
+	std::vector<TownDestination> destinations{};                    ///< Towns that passengers and mail travel to, if they choose a destination town.
+	std::vector<TownDestinationStat> destination_stats{};           ///< Passengers and mail by destination town.
 	ValidHistoryMask valid_history = 0;                             ///< Mask of valid history records.
 
 	EncodedString text{}; ///< General text with additional information.

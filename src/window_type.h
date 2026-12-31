@@ -30,6 +30,7 @@ enum class GameOptionsWindowNumber : uint8_t {
 	About, ///< About window.
 	NewGRFState, ///< NewGRF settings.
 	GameOptions, ///< Game options.
+	Presets, ///< Settings presets.
 };
 DECLARE_CONVERTIBLE_TO_WINDOW_NUMBER(GameOptionsWindowNumber)
 
@@ -251,6 +252,12 @@ enum class WindowClass : uint16_t {
 	 */
 	Textfile,
 
+
+	/**
+	 * Destination towns of a town's passengers and mail; %Window numbers:
+	 *   - #TownID = #TownDestinationsWidgets
+	 */
+	TownDestinations,
 
 	/**
 	 * Town authority; %Window numbers:
@@ -763,6 +770,7 @@ enum class WindowClass : uint16_t {
 	 *   - #GameOptionsWindowNumber::About = #AboutWidgets
 	 *   - #GameOptionsWindowNumber::NewGRFState = #NewGRFStateWidgets
 	 *   - #GameOptionsWindowNumber::GameOptions = #GameOptionsWidgets
+	 *   - #GameOptionsWindowNumber::Presets = #SettingsPresetWidgets
 	 */
 	GameOptions,
 

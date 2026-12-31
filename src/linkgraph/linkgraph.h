@@ -91,6 +91,7 @@ public:
 
 	typedef std::vector<BaseNode> NodeVector;
 	typedef btree::btree_map<std::pair<NodeID, NodeID>, BaseEdge> EdgeMatrix;
+	typedef btree::btree_map<std::pair<NodeID, NodeID>, uint32_t> TripMatrix;
 
 	/**
 	 * Wrapper for an edge (const or not) allowing retrieval, but no modification.
@@ -389,6 +390,7 @@ protected:
 	friend class LinkGraph::ConstNode;
 	friend class LinkGraph::Node;
 	friend struct LinkGraphNodeStructHandler;
+	friend struct LinkGraphTripStructHandler;
 	friend struct LinkGraphNonTableHelper;
 	friend NamedSaveLoadTable GetLinkGraphDesc();
 	friend NamedSaveLoadTable GetLinkGraphJobDesc();
@@ -404,9 +406,33 @@ protected:
 	ScaledTickCounter last_compression{}; ///< Last time the capacities and supplies were compressed.
 	NodeVector nodes{};                   ///< Nodes in the component.
 	EdgeMatrix edges{};                   ///< Edges in the component.
+	TripMatrix trips{};                   ///< Cargo generated for each pair of start and final station, where the cargo chose its destination. Ages like the supply.
+
+	mutable std::vector<NodeID> connected_nodes{};        ///< NOSAVE: Lowest node connected to each node, empty if out of date.
+	mutable std::vector<StationID> external_markets{};    ///< NOSAVE: Stations of cities beyond the map edge, valid with connected_nodes.
+
+	void UpdateConnections() const;
+	void InvalidateConnections() { this->connected_nodes.clear(); }
 
 public:
 	const EdgeMatrix &GetEdges() const { return this->edges; }
+	const TripMatrix &GetTrips() const { return this->trips; }
+
+	/** Record cargo that starts a trip between two stations. */
+	void AddTrip(NodeID from, NodeID to, uint amount) { this->trips[std::make_pair(from, to)] += amount; }
+
+	/** Are two nodes joined by links, whatever their direction? Only for use in the main thread. */
+	bool AreConnected(NodeID a, NodeID b) const
+	{
+		this->UpdateConnections();
+		return this->connected_nodes[a] == this->connected_nodes[b];
+	}
+
+	const std::vector<StationID> &GetExternalMarkets() const
+	{
+		this->UpdateConnections();
+		return this->external_markets;
+	}
 
 	const BaseEdge &GetBaseEdge(NodeID from, NodeID to) const
 	{
@@ -483,6 +509,7 @@ public:
 					break;
 				case EdgeIterationResult::EraseEdge:
 					iter = this->edges.erase(iter);
+					this->InvalidateConnections();
 					break;
 			}
 		}

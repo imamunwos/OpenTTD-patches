@@ -2218,6 +2218,39 @@ STR_INTRO_TOOLTIP_NEWGRF_SETTINGS                               :{BLACK}NewGRF�
 STR_INTRO_TOOLTIP_AI_SETTINGS                                   :{BLACK}AI設定を表示
 STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}ゲームスクリプト設定を表示
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
+
+STR_INTRO_SETTINGS_PRESET                                       :{BLACK}設定プリセット
+STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}用意した基本設定、AI、NewGRFの設定をまとめて適用します
+STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}設定プリセット
+STR_SETTINGS_PRESET_LIST_TOOLTIP                                :{BLACK}プリセットの一覧。ダブルクリックで適用します
+STR_SETTINGS_PRESET_CONTENT_TOOLTIP                             :{BLACK}このプリセットが使うAIとNewGRF
+STR_SETTINGS_PRESET_PART_TOOLTIP                                :{BLACK}プリセットのこの部分を適用するかどうかを選びます
+STR_SETTINGS_PRESET_PART_SETTINGS                               :{BLACK}基本設定を適用
+STR_SETTINGS_PRESET_PART_AI                                     :{BLACK}AI設定を適用
+STR_SETTINGS_PRESET_PART_NEWGRF                                 :{BLACK}NewGRFの設定を適用
+STR_SETTINGS_PRESET_CONTENT_NONE                                :{SILVER}AIとNewGRFは使いません
+STR_SETTINGS_PRESET_CONTENT_PRESENT                             :{SILVER}{STRING}: {STRING} {GREEN}(準備済み)
+STR_SETTINGS_PRESET_CONTENT_MISSING                             :{SILVER}{STRING}: {STRING} {ORANGE}(適用時にダウンロード)
+STR_SETTINGS_PRESET_CONTENT_UNKNOWN                             :{SILVER}{STRING}: {STRING} {RED}(見つかりません)
+STR_SETTINGS_PRESET_APPLY                                       :{BLACK}適用
+STR_SETTINGS_PRESET_APPLY_TOOLTIP                               :{BLACK}足りないコンテンツをダウンロードして、新しいゲームの設定に適用します
+STR_SETTINGS_PRESET_SAVE                                        :{BLACK}今の設定を保存
+STR_SETTINGS_PRESET_SAVE_TOOLTIP                                :{BLACK}新しいゲームの今の設定をプリセットとして保存します
+STR_SETTINGS_PRESET_SAVE_QUERY                                  :{WHITE}プリセットの名前
+STR_SETTINGS_PRESET_OVERWRITE_QUERY                             :{YELLOW}プリセット「{STRING}」はすでにあります。上書きしますか？
+STR_SETTINGS_PRESET_DELETE                                      :{BLACK}削除
+STR_SETTINGS_PRESET_DELETE_TOOLTIP                              :{BLACK}選択したプリセットを削除します。最初から入っているプリセットは削除できません
+STR_SETTINGS_PRESET_DELETE_QUERY                                :{YELLOW}プリセット「{STRING}」を削除しますか？
+STR_SETTINGS_PRESET_SAVED_DESCRIPTION                           :ゲーム画面から保存した設定です。
+STR_SETTINGS_PRESET_BACKUP_NAME                                 :前回の適用前の設定（自動保存）
+STR_SETTINGS_PRESET_BACKUP_DESCRIPTION                          :これを適用すると、最後に適用したプリセットを取り消せます。
+STR_SETTINGS_PRESET_SEARCHING                                   :{WHITE}足りないコンテンツを探しています...
+STR_SETTINGS_PRESET_APPLIED                                     :{WHITE}プリセット「{STRING}」を適用しました
+STR_SETTINGS_PRESET_LEFT_OUT                                    :{WHITE}次のものはダウンロードできなかったため外しました: {STRING}
+STR_SETTINGS_PRESET_QUERY_WITHOUT_CONTENT                       :{YELLOW}{STRING}{}設定はまだ変更していません。足りないコンテンツを除いて適用しますか？
+STR_SETTINGS_PRESET_ERROR_CONNECT                               :コンテンツサーバーに接続できませんでした。
+STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :ダウンロードが完了しませんでした。
+STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}プリセットを保存できませんでした
 STR_PICKER_RANDOM                                               :ランダム
 STR_PICKER_STATION_RANDOM_TOOLTIP                               :選択したコレクションからランダムに駅を配置します
 STR_PICKER_WAYPOINT_RANDOM_TOOLTIP                              :選択したコレクションからランダムに中継駅を配置します
@@ -2830,3 +2863,16 @@ STR_ZONING_3x3_GRID                                             :3x3の街の道
 STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}ここは掘れません
 STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}垂直掘り：ドラッグしたマスだけを1段掘り下げます。周りの土地の形は変わりません。掘ったマスの上をドラッグすると底に線路や道路を敷けます。地上とは下りスロープでつなぎます。1段下の表示で壁の先へ敷くとトンネルになります。埋め戻すには撤去ボタンを使います
 STR_ERROR_OPEN_CUT_NEEDS_RAMP                   :{WHITE}掘ったマスと地上は直接つなげません。間に掘っていないマスを1つ残して、そこに下りスロープを置いてください
+STR_CONFIG_SETTING_DISTRIBUTION_TOWN_DESTINATION                :行き先の町を決める
+STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_TOWN                   :{STRING}{}「行き先の町を決める」では、発生したグループごとに、人口と距離をもとに地図全体から行き先の町を選び、その町の駅へ向かいます。路線がない町を選んだグループは駅に現れず、町の画面の「行き先」に需要として表示されます。
+STR_TOWN_VIEW_DESTINATIONS                                      :{BLACK}行き先
+STR_TOWN_VIEW_DESTINATIONS_TOOLTIP                              :{BLACK}この町の旅客と郵便が行きたい町と、運べた量を表示します。行先分配法で「行き先の町を決める」を選んでいるときに使えます。
+STR_TOWN_DESTINATIONS_CAPTION                                   :{WHITE}{TOWN} - 行き先
+STR_TOWN_DESTINATIONS_LIST_TOOLTIP                              :{BLACK}行き先の町ごとに、先月運べた量と、行きたかった量を表示します。クリックすると、その町を画面の中央に表示します。Ctrlを押しながらクリックすると、新しいビューポートで表示します。
+STR_TOWN_DESTINATIONS_TOWN                                      :{BLACK}行き先の町
+STR_TOWN_DESTINATIONS_CARGO                                     :{BLACK}{STRING}（運べた / 行きたい）
+STR_TOWN_DESTINATIONS_SERVED                                    :{ORANGE}{TOWN}
+STR_TOWN_DESTINATIONS_LOCAL                                     :{ORANGE}{TOWN}{BLACK}（町の中）
+STR_TOWN_DESTINATIONS_UNSERVED                                  :{ORANGE}{TOWN}{RED}（路線なし）
+STR_TOWN_DESTINATIONS_AMOUNT                                    :{BLACK}{COMMA} / {COMMA}（{COMMA}%）
+STR_TOWN_DESTINATIONS_SUMMARY                                   :{BLACK}路線がなく運べていない需要（先月）: {ORANGE}{COMMA}

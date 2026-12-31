@@ -1035,7 +1035,15 @@ struct LinkGraphSettings {
 		return this->distribution_default;
 	}
 
-	bool AssignPassengerDestinations() const { return this->distribution_pax == DistributionType::FixedDestination || this->passenger_ticketing; }
+	/** Does cargo of this type choose a destination town when it is generated? */
+	bool UsesTownDestinations(CargoType cargo) const { return this->GetDistributionType(cargo) == DistributionType::TownDestination; }
+
+	bool AnyTownDestinations() const { return this->distribution_pax == DistributionType::TownDestination || this->distribution_mail == DistributionType::TownDestination; }
+
+	bool AssignPassengerDestinations() const
+	{
+		return this->distribution_pax == DistributionType::FixedDestination || this->distribution_pax == DistributionType::TownDestination || this->passenger_ticketing;
+	}
 
 	void MigratePassengerTicketing()
 	{

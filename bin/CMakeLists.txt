@@ -19,6 +19,7 @@ endmacro()
 
 copy_bin_dir(ai)
 copy_bin_dir(game)
+copy_bin_dir(preset)
 copy_bin_dir(scripts)
 
 # Create a new target which generates all bin files

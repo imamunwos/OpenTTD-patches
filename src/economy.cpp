@@ -2704,10 +2704,11 @@ static Vehicle *AdvanceStationLoading(Station *st)
  */
 void LoadUnloadStation(Station *st, bool passenger_sale)
 {
-	if (_settings_game.linkgraph.AssignPassengerDestinations() && ((_scaled_tick_counter + st->index.base()) & 255) == 0) {
-		const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
-		if (cargo != INVALID_CARGO && st->goods[cargo].data && _settings_game.linkgraph.GetDistributionType(cargo) != DistributionType::Manual) {
-			st->goods[cargo].data->cargo.RetryPassengerDestinations(*st, cargo, (_scaled_tick_counter + st->index.base()) >> 8);
+	if ((_settings_game.linkgraph.AssignPassengerDestinations() || _settings_game.linkgraph.AnyTownDestinations()) && ((_scaled_tick_counter + st->index.base()) & 255) == 0) {
+		for (CargoType cargo : EnumRange(NUM_CARGO)) {
+			if (st->goods[cargo].data && KeepsCargoDestination(cargo)) {
+				st->goods[cargo].data->cargo.RetryPassengerDestinations(*st, cargo, (_scaled_tick_counter + st->index.base()) >> 8);
+			}
 		}
 	}
 

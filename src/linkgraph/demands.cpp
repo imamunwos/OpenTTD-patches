@@ -415,6 +415,51 @@ void DemandCalculator::CalcMinimisedDistanceDemand(LinkGraphJob &job, const std:
 }
 
 /**
+ * Demand for cargo that chose its destination when it was generated: exactly the trips that were recorded.
+ * Supply without any recorded trip, such as from a city beyond the map edge, is shared by acceptance.
+ * @param job Job to calculate the demands for.
+ * @param reachable_nodes Bitmap of reachable nodes.
+ */
+void DemandCalculator::CalcRecordedDemand(LinkGraphJob &job, const std::vector<bool> &reachable_nodes)
+{
+	const auto &trips = job.Graph().GetTrips();
+	std::vector<std::pair<NodeID, uint32_t>> targets;
+	Scaler scaler;
+	for (NodeID from = 0; from < job.Size(); ++from) {
+		if (!reachable_nodes[from] || job[from].Supply() == 0) continue;
+
+		targets.clear();
+		uint64_t total = 0;
+		for (auto it = trips.lower_bound(std::make_pair(from, NodeID{0})); it != trips.end() && it->first.first == from; ++it) {
+			const NodeID to = it->first.second;
+			if (to == from || !reachable_nodes[to] || job[to].Demand() == 0) continue;
+			targets.emplace_back(to, it->second);
+			total += it->second;
+		}
+		if (total == 0) {
+			targets.clear();
+			for (NodeID to = 0; to < job.Size(); ++to) {
+				if (to == from || !reachable_nodes[to] || job[to].Demand() == 0) continue;
+				targets.emplace_back(to, job[to].Demand());
+				total += job[to].Demand();
+			}
+		}
+		if (total == 0) continue;
+
+		/* Rounding along the running total gives every unit of supply to someone. */
+		const uint64_t supply = job[from].Supply();
+		uint64_t passed = 0;
+		uint64_t given = 0;
+		for (const auto &[to, amount] : targets) {
+			passed += amount;
+			const uint64_t upto = supply * passed / total;
+			scaler.SetDemands(job, from, to, static_cast<uint>(upto - given));
+			given = upto;
+		}
+	}
+}
+
+/**
  * Create the DemandCalculator and immediately do the calculation.
  * @param job Job to calculate the demands for.
  */
@@ -491,6 +536,9 @@ DemandCalculator::DemandCalculator(LinkGraphJob &job) :
 				break;
 			case DistributionType::AsymmetricNearest:
 				this->CalcMinimisedDistanceDemand<AsymmetricScaler>(job, reachable_nodes, AsymmetricScaler());
+				break;
+			case DistributionType::TownDestination:
+				this->CalcRecordedDemand(job, reachable_nodes);
 				break;
 			default:
 				/* Nothing to do. */

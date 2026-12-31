@@ -2701,6 +2701,39 @@ STR_INTRO_TOOLTIP_AI_SETTINGS                                   :{BLACK}Open AI 
 STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}Open Game script settings
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
 
+STR_INTRO_SETTINGS_PRESET                                       :{BLACK}Settings Presets
+STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}Apply prepared game options, AIs and NewGRFs at once
+STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}Settings Presets
+STR_SETTINGS_PRESET_LIST_TOOLTIP                                :{BLACK}Available presets. Double click to apply
+STR_SETTINGS_PRESET_CONTENT_TOOLTIP                             :{BLACK}AIs and NewGRFs used by the preset
+STR_SETTINGS_PRESET_PART_TOOLTIP                                :{BLACK}Choose whether to apply this part of the preset
+STR_SETTINGS_PRESET_PART_SETTINGS                               :{BLACK}Apply game options
+STR_SETTINGS_PRESET_PART_AI                                     :{BLACK}Apply AI settings
+STR_SETTINGS_PRESET_PART_NEWGRF                                 :{BLACK}Apply NewGRF settings
+STR_SETTINGS_PRESET_CONTENT_NONE                                :{SILVER}No AIs or NewGRFs are used
+STR_SETTINGS_PRESET_CONTENT_PRESENT                             :{SILVER}{STRING}: {RAW_STRING} {GREEN}(available)
+STR_SETTINGS_PRESET_CONTENT_MISSING                             :{SILVER}{STRING}: {RAW_STRING} {ORANGE}(will be downloaded)
+STR_SETTINGS_PRESET_CONTENT_UNKNOWN                             :{SILVER}{STRING}: {RAW_STRING} {RED}(not found)
+STR_SETTINGS_PRESET_APPLY                                       :{BLACK}Apply
+STR_SETTINGS_PRESET_APPLY_TOOLTIP                               :{BLACK}Download missing content, and apply the preset to new games
+STR_SETTINGS_PRESET_SAVE                                        :{BLACK}Save current settings
+STR_SETTINGS_PRESET_SAVE_TOOLTIP                                :{BLACK}Save the current settings for new games as a preset
+STR_SETTINGS_PRESET_SAVE_QUERY                                  :{WHITE}Name of the preset
+STR_SETTINGS_PRESET_OVERWRITE_QUERY                             :{YELLOW}Preset "{RAW_STRING}" already exists. Overwrite it?
+STR_SETTINGS_PRESET_DELETE                                      :{BLACK}Delete
+STR_SETTINGS_PRESET_DELETE_TOOLTIP                              :{BLACK}Delete the selected preset. Presets shipped with the game can not be deleted
+STR_SETTINGS_PRESET_DELETE_QUERY                                :{YELLOW}Delete preset "{RAW_STRING}"?
+STR_SETTINGS_PRESET_SAVED_DESCRIPTION                           :Settings saved from the game.
+STR_SETTINGS_PRESET_BACKUP_NAME                                 :Settings before last apply (automatic)
+STR_SETTINGS_PRESET_BACKUP_DESCRIPTION                          :Apply this to undo the last applied preset.
+STR_SETTINGS_PRESET_SEARCHING                                   :{WHITE}Looking for missing content...
+STR_SETTINGS_PRESET_APPLIED                                     :{WHITE}Preset "{RAW_STRING}" has been applied
+STR_SETTINGS_PRESET_LEFT_OUT                                    :{WHITE}Left out, as they are not available for download: {RAW_STRING}
+STR_SETTINGS_PRESET_QUERY_WITHOUT_CONTENT                       :{YELLOW}{STRING}{}The settings have not been changed yet. Apply the preset without the missing content?
+STR_SETTINGS_PRESET_ERROR_CONNECT                               :Could not connect to the content server.
+STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :The download did not finish.
+STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}Could not save the preset
+
 STR_PICKER_RANDOM                                               :Random
 STR_PICKER_STATION_RANDOM_TOOLTIP                               :Place random stations from the selected collection
 STR_PICKER_WAYPOINT_RANDOM_TOOLTIP                              :Place random waypoint from the selected collection
@@ -3370,3 +3403,16 @@ STR_ABOUT_PATCHPACK_GITHUB                                      :Patchpack Githu
 STR_ERROR_CAN_T_DIG_OPEN_CUT                    :{WHITE}Can't dig here...
 STR_LANDSCAPING_TOOLTIP_DIG_OPEN_CUT            :{BLACK}Dig one level down: only the dragged tiles go down, between vertical walls, and the land around them keeps its shape. Drag track or road over dug tiles to lay it on the floor, and join the ground with the slope down button. Laid past a wall in the view of the level below, it becomes a tunnel. Remove with the bulldozer
 STR_ERROR_OPEN_CUT_NEEDS_RAMP                   :{WHITE}Track and road on dug tiles cannot join the ground directly. Leave one tile which is not dug between them and use the slope down button on it
+STR_CONFIG_SETTING_DISTRIBUTION_TOWN_DESTINATION                :Choose a destination town
+STR_CONFIG_SETTING_DISTRIBUTION_HELPTEXT_TOWN                   :{RAW_STRING}{}"Choose a destination town" means that every group picks a town on the map when it appears, by population and distance, and travels to a station there. Groups for a town without a service do not enter a station. The town window lists them as demand
+STR_TOWN_VIEW_DESTINATIONS                                      :{BLACK}Destinations
+STR_TOWN_VIEW_DESTINATIONS_TOOLTIP                              :{BLACK}Show which towns the passengers and mail of this town want to go to, and how much is carried. Needs a distribution mode that chooses a destination town
+STR_TOWN_DESTINATIONS_CAPTION                                   :{WHITE}{TOWN} - destinations
+STR_TOWN_DESTINATIONS_LIST_TOOLTIP                              :{BLACK}Destination towns with the amount carried and the amount wanted last month. Click on a town to centre the main view on it. Ctrl+Click to open a new viewport on it
+STR_TOWN_DESTINATIONS_TOWN                                      :{BLACK}Destination town
+STR_TOWN_DESTINATIONS_CARGO                                     :{BLACK}{STRING} (carried / wanted)
+STR_TOWN_DESTINATIONS_SERVED                                    :{ORANGE}{TOWN}
+STR_TOWN_DESTINATIONS_LOCAL                                     :{ORANGE}{TOWN}{BLACK} (within the town)
+STR_TOWN_DESTINATIONS_UNSERVED                                  :{ORANGE}{TOWN}{RED} (no service)
+STR_TOWN_DESTINATIONS_AMOUNT                                    :{BLACK}{COMMA} / {COMMA} ({COMMA}%)
+STR_TOWN_DESTINATIONS_SUMMARY                                   :{BLACK}Demand without a service last month: {ORANGE}{COMMA}
