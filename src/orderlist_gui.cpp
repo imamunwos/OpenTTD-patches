@@ -37,6 +37,7 @@
 #include "core/pool_func.hpp"
 #include "core/geometry_func.hpp"
 #include "widgets/orderlist_widget.h"
+#include "widget_style.h"
 #include "table/sprites.h"
 #include "table/strings.h"
 
@@ -537,14 +538,14 @@ public:
 				/* Same height as a list row, so the bar reads as part of the sidebar. */
 				Dimension d = GetStringBoundingBox(STR_ORDER_LIST_ALL_SCHEDULES);
 				d.width += padding.width + 2 * WidgetDimensions::scaled.framerect.Horizontal();
-				d.height = std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT) + WidgetDimensions::scaled.framerect.Vertical();
+				d.height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT)) + WidgetDimensions::scaled.framerect.Vertical();
 				size = maxdim(size, d);
 				break;
 			}
 
 			case WID_OL_LIST:
 				this->edit_btn_spr_dim = GetSpriteSize(SPR_RENAME);
-				resize.height = std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT);
+				resize.height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT));
 				size.height = resize.height * 5 + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 

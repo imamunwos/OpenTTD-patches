@@ -53,6 +53,7 @@
 #include "widgets/town_widget.h"
 #include "table/strings.h"
 #include "newgrf_debug.h"
+#include "widget_style.h"
 #include <algorithm>
 
 #include "safeguards.h"
@@ -323,16 +324,17 @@ public:
 			case WID_TA_COMMAND_LIST: {
 				uint buttons = GetMaskOfTownActions(_local_company, this->town).base();
 				Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
-				int y = ir.top;
+				const int row_height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
+				int y = ir.top + (row_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 				DrawString(ir.left, ir.right, y, STR_LOCAL_AUTHORITY_ACTIONS_TITLE);
-				y += GetCharacterHeight(FontSize::Normal);
+				y += row_height;
 
 				for (int i = 0; buttons; i++, buttons >>= 1) {
 					if (buttons & 1) {
 						DrawString(ir.left, ir.right, y,
 								STR_LOCAL_AUTHORITY_ACTION_SMALL_ADVERTISING_CAMPAIGN + i, this->sel_index == i ? TextColour::White : TextColour::Orange);
-						y += GetCharacterHeight(FontSize::Normal);
+						y += row_height;
 					}
 				}
 				for (int i = 0; i < (int)SETTING_OVERRIDE_COUNT; i++) {
@@ -379,7 +381,7 @@ public:
 							break;
 					}
 					DrawString(ir.left, ir.right, y, buf, tc);
-					y += GetCharacterHeight(FontSize::Normal);
+					y += row_height;
 				}
 				break;
 			}
@@ -407,7 +409,7 @@ public:
 			}
 
 			case WID_TA_COMMAND_LIST:
-				size.height = this->displayed_action_row_count * GetCharacterHeight(FontSize::Normal) + padding.height;
+				size.height = this->displayed_action_row_count * GetListRowHeight(GetCharacterHeight(FontSize::Normal)) + padding.height;
 				size.width = GetStringBoundingBox(STR_LOCAL_AUTHORITY_ACTIONS_TITLE).width;
 				for (TownAction i : EnumRange(TownAction::End)) {
 					size.width = std::max(size.width, GetStringBoundingBox(STR_LOCAL_AUTHORITY_ACTION_SMALL_ADVERTISING_CAMPAIGN + to_underlying(i)).width + padding.width);
@@ -440,7 +442,7 @@ public:
 			}
 
 			case WID_TA_COMMAND_LIST: {
-				int y = this->GetRowFromWidget(pt.y, WID_TA_COMMAND_LIST, 1, GetCharacterHeight(FontSize::Normal));
+				int y = this->GetRowFromWidget(pt.y, WID_TA_COMMAND_LIST, WidgetDimensions::scaled.framerect.top, GetListRowHeight(GetCharacterHeight(FontSize::Normal)));
 				if (!IsInsideMM(y, 0, this->displayed_action_row_count)) return;
 
 				const uint setting_override_offset = 32 - SETTING_OVERRIDE_COUNT;
@@ -1207,7 +1209,7 @@ public:
 				Dimension icon_size = GetSpriteSize(SPR_TOWN_RATING_GOOD);
 				d.width += icon_size.width + 2;
 				d.height = std::max(d.height, icon_size.height);
-				fill.height = resize.height = d.height;
+				fill.height = resize.height = d.height = GetListRowHeight(d.height);
 				d.height *= 5;
 				d.width += padding.width;
 				d.height += padding.height;

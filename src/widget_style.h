@@ -13,6 +13,7 @@
 #include "core/geometry_type.hpp"
 #include "gfx_type.h"
 #include "window_gui.h"
+#include "widget_style.h"
 
 /** Weights, out of 256, of the colours which make up a pixel in the corner of a rounded rectangle. The rest is the inside colour. */
 struct RoundedCornerWeights {
@@ -23,6 +24,8 @@ struct RoundedCornerWeights {
 RoundedCornerWeights GetRoundedCornerWeights(int x, int y, int radius, int border);
 
 bool UseFlatWidgets();
+int GetListRowHeight(int content_height);
+bool SetFlatHovered(bool hovered);
 Colours SetFlatPanelColour(Colours colour);
 void DrawRoundedRect(const Rect &r, int radius, int border, PixelColour outside, PixelColour border_colour, PixelColour inside);
 void DrawFlatFrameRect(const Rect &r, Colours colour, FrameFlags flags);

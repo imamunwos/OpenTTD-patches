@@ -48,6 +48,7 @@
 #include "script/api/script_event_types.hpp"
 
 #include "widgets/osk_widget.h"
+#include "widget_style.h"
 
 
 #include "table/strings.h"
@@ -157,7 +158,7 @@ const WindowDescPreferences &WindowDesc::GetPreferences() const
 int16_t WindowDesc::GetDefaultWidth() const
 {
 	const WindowDescPreferences &prefs = this->GetPreferences();
-	return prefs.pref_width != 0 ? prefs.pref_width : ScaleGUITrad(this->default_width_trad);
+	return prefs.pref_width != 0 ? prefs.pref_width : ScaleGUITrad(this->default_width_trad * (UseFlatWidgets() ? 6 : 5) / 5);
 }
 
 /**
@@ -168,7 +169,7 @@ int16_t WindowDesc::GetDefaultWidth() const
 int16_t WindowDesc::GetDefaultHeight() const
 {
 	const WindowDescPreferences &prefs = this->GetPreferences();
-	return prefs.pref_height != 0 ? prefs.pref_height : ScaleGUITrad(this->default_height_trad);
+	return prefs.pref_height != 0 ? prefs.pref_height : ScaleGUITrad(this->default_height_trad * (UseFlatWidgets() ? 8 : 5) / 5);
 }
 
 /**
@@ -2300,12 +2301,15 @@ static void HandleMouseOver()
 	/* _mouseover_last_w will get reset when the window is deleted, see DeleteWindow() */
 	_mouseover_last_w = w;
 
+	const NWidgetCore *hovered = nullptr;
 	if (w != nullptr) {
 		/* send an event in client coordinates. */
 		Point pt = { _cursor.pos.x - w->left, _cursor.pos.y - w->top };
 		const NWidgetCore *widget = w->nested_root->GetWidgetFromPos(pt.x, pt.y);
 		if (widget != nullptr) w->OnMouseOver(pt, widget->GetIndex());
+		hovered = widget;
 	}
+	UpdateHoveredWidget(w, hovered);
 }
 
 /** Direction for moving the window. */

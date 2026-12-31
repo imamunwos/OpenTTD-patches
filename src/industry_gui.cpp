@@ -51,6 +51,7 @@
 #include "core/string_consumer.hpp"
 
 #include "widgets/industry_widget.h"
+#include "widget_style.h"
 
 #include "table/strings.h"
 
@@ -1767,6 +1768,7 @@ public:
 				AutoRestoreBackup dpi_backup(_cur_dpi, &tmp_dpi);
 
 				ir = ScrollRect(ir, *this->hscroll, 1);
+				ir.top += (static_cast<int>(this->resize.step_height) - GetCharacterHeight(FontSize::Normal)) / 2;
 
 				if (this->industries.empty()) {
 					DrawString(ir, STR_INDUSTRY_DIRECTORY_NONE);
@@ -1812,7 +1814,7 @@ public:
 
 			case WID_ID_INDUSTRY_LIST: {
 				Dimension d = GetStringBoundingBox(STR_INDUSTRY_DIRECTORY_NONE);
-				fill.height = resize.height = d.height;
+				fill.height = resize.height = d.height = GetListRowHeight(d.height);
 				d.height *= 5;
 				d.width += padding.width;
 				d.height += padding.height;

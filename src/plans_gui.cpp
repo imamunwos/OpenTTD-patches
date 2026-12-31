@@ -31,6 +31,7 @@
 #include "core/format.hpp"
 #include "core/geometry_func.hpp"
 #include "widgets/plans_widget.h"
+#include "widget_style.h"
 #include "table/strings.h"
 #include "table/sprites.h"
 
@@ -564,7 +565,7 @@ public:
 
 			case WID_PLN_LIST:
 				this->company_icon_spr_dim = GetSpriteSize(SPR_COMPANY_ICON);
-				resize.height = std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT);
+				resize.height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), SETTING_BUTTON_HEIGHT));
 				size.height = resize.height * 5 + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 

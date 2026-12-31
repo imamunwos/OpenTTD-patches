@@ -72,6 +72,7 @@ public:
 	int hsep_indent;          ///< Width of indentation for tree layouts.
 
 	static const WidgetDimensions unscaled; ///< Unscaled widget dimensions.
+	static const WidgetDimensions unscaled_roomy; ///< Unscaled widget dimensions of the flat look, with larger buttons and more space.
 	static WidgetDimensions scaled;         ///< Widget dimensions scaled for current zoom level.
 
 	static constexpr float ASPECT_LOCATION = 12.f / 14.f;

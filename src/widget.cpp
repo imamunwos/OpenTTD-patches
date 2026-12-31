@@ -93,6 +93,71 @@ Dimension GetSquareScaledSpriteSize(SpriteID sprid)
 	return {x, x};
 }
 
+/**
+ * Scale the space around text which is part of the minimum size of a widget.
+ * @param spacing Unscaled space, based on the original dimensions of the padding.
+ * @return Scaled space, large enough for the padding in use.
+ */
+static int GetScaledTextSpacing(int spacing)
+{
+	if (UseFlatWidgets() && spacing > 0) spacing += WidgetDimensions::unscaled_roomy.framerect.Vertical() - WidgetDimensions::unscaled.framerect.Vertical();
+	return ScaleGUITrad(spacing);
+}
+
+/** The button under the mouse, or \c nullptr. Only for comparing, as the widget may no longer exist. */
+static const NWidgetBase *_hovered_widget = nullptr;
+static Rect _hovered_rect{}; ///< Area of the screen of #_hovered_widget.
+
+/** Smallest height of buttons and edit boxes in the flat look, before scaling. */
+static constexpr int BUTTON_MIN_HEIGHT = 28;
+
+/**
+ * Is a widget type a button?
+ * @param type The type.
+ * @return True iff the widgets are clicked like a button.
+ */
+static bool IsButtonType(WidgetType type)
+{
+	switch (type) {
+		case WWT_PUSHBTN:
+		case WWT_IMGBTN:
+		case WWT_PUSHIMGBTN:
+		case WWT_IMGBTN_2:
+		case WWT_ARROWBTN:
+		case WWT_PUSHARROWBTN:
+		case WWT_TEXTBTN:
+		case WWT_PUSHTXTBTN:
+		case WWT_TEXTBTN_2:
+		case WWT_IMGTEXTBTN:
+		case WWT_PUSHIMGTEXTBTN:
+		case WWT_DROPDOWN:
+		case NWID_BUTTON_DROPDOWN:
+		case NWID_PUSHBUTTON_DROPDOWN:
+			return true;
+
+		default:
+			return false;
+	}
+}
+
+/**
+ * Highlight the button which is under the mouse, in the flat look.
+ * @param w Window under the mouse, or \c nullptr.
+ * @param nwid Widget under the mouse, or \c nullptr.
+ */
+void UpdateHoveredWidget(const Window *w, const NWidgetCore *nwid)
+{
+	if (w == nullptr || nwid == nullptr || !UseFlatWidgets() || nwid->IsDisabled() || !IsButtonType(nwid->type)) nwid = nullptr;
+	if (nwid == _hovered_widget) return;
+
+	if (_hovered_widget != nullptr) SetDirtyBlocks(_hovered_rect.left, _hovered_rect.top, _hovered_rect.right + 1, _hovered_rect.bottom + 1);
+	_hovered_widget = nwid;
+	if (nwid != nullptr) {
+		_hovered_rect = nwid->GetCurrentRect().Translate(w->left, w->top);
+		SetDirtyBlocks(_hovered_rect.left, _hovered_rect.top, _hovered_rect.right + 1, _hovered_rect.bottom + 1);
+	}
+}
+
 static Dimension _toolbar_image_size{}; ///< Cached dimension of maximal toolbar sprite size.
 extern Dimension GetToolbarMaximalImageSize();
 
@@ -101,35 +166,38 @@ extern Dimension GetToolbarMaximalImageSize();
  */
 void SetupWidgetDimensions()
 {
-	WidgetDimensions::scaled.imgbtn       = ScaleGUITrad(WidgetDimensions::unscaled.imgbtn);
-	WidgetDimensions::scaled.inset        = ScaleGUITrad(WidgetDimensions::unscaled.inset);
-	WidgetDimensions::scaled.vscrollbar   = ScaleGUITrad(WidgetDimensions::unscaled.vscrollbar);
-	WidgetDimensions::scaled.hscrollbar   = ScaleGUITrad(WidgetDimensions::unscaled.hscrollbar);
-	if (_settings_client.gui.scale_bevels) {
-		WidgetDimensions::scaled.bevel    = ScaleGUITrad(WidgetDimensions::unscaled.bevel);
-	} else {
-		WidgetDimensions::scaled.bevel    = WidgetDimensions::unscaled.bevel;
-	}
-	WidgetDimensions::scaled.fullbevel    = ScaleGUITrad(WidgetDimensions::unscaled.fullbevel);
-	WidgetDimensions::scaled.framerect    = ScaleGUITrad(WidgetDimensions::unscaled.framerect);
-	WidgetDimensions::scaled.frametext    = ScaleGUITrad(WidgetDimensions::unscaled.frametext);
-	WidgetDimensions::scaled.matrix       = ScaleGUITrad(WidgetDimensions::unscaled.matrix);
-	WidgetDimensions::scaled.shadebox     = ScaleGUITrad(WidgetDimensions::unscaled.shadebox);
-	WidgetDimensions::scaled.stickybox    = ScaleGUITrad(WidgetDimensions::unscaled.stickybox);
-	WidgetDimensions::scaled.debugbox     = ScaleGUITrad(WidgetDimensions::unscaled.debugbox);
-	WidgetDimensions::scaled.defsizebox   = ScaleGUITrad(WidgetDimensions::unscaled.defsizebox);
-	WidgetDimensions::scaled.resizebox    = ScaleGUITrad(WidgetDimensions::unscaled.resizebox);
-	WidgetDimensions::scaled.closebox     = ScaleGUITrad(WidgetDimensions::unscaled.closebox);
-	WidgetDimensions::scaled.captiontext  = ScaleGUITrad(WidgetDimensions::unscaled.captiontext);
-	WidgetDimensions::scaled.dropdowntext = ScaleGUITrad(WidgetDimensions::unscaled.dropdowntext);
-	WidgetDimensions::scaled.dropdownlist = ScaleGUITrad(WidgetDimensions::unscaled.dropdownlist);
-	WidgetDimensions::scaled.modalpopup   = ScaleGUITrad(WidgetDimensions::unscaled.modalpopup);
+	/* The flat look has room around texts and images, so that everything is easy to hit and to read. */
+	const WidgetDimensions &unscaled = UseFlatWidgets() ? WidgetDimensions::unscaled_roomy : WidgetDimensions::unscaled;
 
-	WidgetDimensions::scaled.vsep_normal  = ScaleGUITrad(WidgetDimensions::unscaled.vsep_normal);
-	WidgetDimensions::scaled.vsep_wide    = ScaleGUITrad(WidgetDimensions::unscaled.vsep_wide);
-	WidgetDimensions::scaled.hsep_normal  = ScaleGUITrad(WidgetDimensions::unscaled.hsep_normal);
-	WidgetDimensions::scaled.hsep_wide    = ScaleGUITrad(WidgetDimensions::unscaled.hsep_wide);
-	WidgetDimensions::scaled.hsep_indent  = ScaleGUITrad(WidgetDimensions::unscaled.hsep_indent);
+	WidgetDimensions::scaled.imgbtn       = ScaleGUITrad(unscaled.imgbtn);
+	WidgetDimensions::scaled.inset        = ScaleGUITrad(unscaled.inset);
+	WidgetDimensions::scaled.vscrollbar   = ScaleGUITrad(unscaled.vscrollbar);
+	WidgetDimensions::scaled.hscrollbar   = ScaleGUITrad(unscaled.hscrollbar);
+	if (_settings_client.gui.scale_bevels) {
+		WidgetDimensions::scaled.bevel    = ScaleGUITrad(unscaled.bevel);
+	} else {
+		WidgetDimensions::scaled.bevel    = unscaled.bevel;
+	}
+	WidgetDimensions::scaled.fullbevel    = ScaleGUITrad(unscaled.fullbevel);
+	WidgetDimensions::scaled.framerect    = ScaleGUITrad(unscaled.framerect);
+	WidgetDimensions::scaled.frametext    = ScaleGUITrad(unscaled.frametext);
+	WidgetDimensions::scaled.matrix       = ScaleGUITrad(unscaled.matrix);
+	WidgetDimensions::scaled.shadebox     = ScaleGUITrad(unscaled.shadebox);
+	WidgetDimensions::scaled.stickybox    = ScaleGUITrad(unscaled.stickybox);
+	WidgetDimensions::scaled.debugbox     = ScaleGUITrad(unscaled.debugbox);
+	WidgetDimensions::scaled.defsizebox   = ScaleGUITrad(unscaled.defsizebox);
+	WidgetDimensions::scaled.resizebox    = ScaleGUITrad(unscaled.resizebox);
+	WidgetDimensions::scaled.closebox     = ScaleGUITrad(unscaled.closebox);
+	WidgetDimensions::scaled.captiontext  = ScaleGUITrad(unscaled.captiontext);
+	WidgetDimensions::scaled.dropdowntext = ScaleGUITrad(unscaled.dropdowntext);
+	WidgetDimensions::scaled.dropdownlist = ScaleGUITrad(unscaled.dropdownlist);
+	WidgetDimensions::scaled.modalpopup   = ScaleGUITrad(unscaled.modalpopup);
+
+	WidgetDimensions::scaled.vsep_normal  = ScaleGUITrad(unscaled.vsep_normal);
+	WidgetDimensions::scaled.vsep_wide    = ScaleGUITrad(unscaled.vsep_wide);
+	WidgetDimensions::scaled.hsep_normal  = ScaleGUITrad(unscaled.hsep_normal);
+	WidgetDimensions::scaled.hsep_wide    = ScaleGUITrad(unscaled.hsep_wide);
+	WidgetDimensions::scaled.hsep_indent  = ScaleGUITrad(unscaled.hsep_indent);
 
 	_toolbar_image_size = GetToolbarMaximalImageSize();
 }
@@ -1077,7 +1145,7 @@ void NWidgetResizeBase::AdjustPaddingForZoom()
 {
 	if (!this->absolute) {
 		this->min_x = ScaleGUITrad(this->uz_min_x);
-		this->min_y = std::max(ScaleGUITrad(this->uz_min_y), this->uz_text_lines * GetCharacterHeight(this->uz_text_size) + ScaleGUITrad(this->uz_text_spacing));
+		this->min_y = std::max(ScaleGUITrad(this->uz_min_y), this->uz_text_lines * GetCharacterHeight(this->uz_text_size) + GetScaledTextSpacing(this->uz_text_spacing));
 		if (this->toolbar_size > 0) {
 			this->min_x = std::max(this->min_x, this->toolbar_size * _toolbar_image_size.width + WidgetDimensions::scaled.imgbtn.Horizontal());
 			this->min_y = std::max(this->min_y, _toolbar_image_size.height + WidgetDimensions::scaled.imgbtn.Vertical());
@@ -2931,7 +2999,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 		}
 		case WWT_EDITBOX: {
 			Dimension sprite_size = GetScaledSpriteSize(_current_text_dir == TD_RTL ? SPR_IMG_DELETE_RIGHT : SPR_IMG_DELETE_LEFT);
-			size.width = std::max(size.width, ScaleGUITrad(30) + sprite_size.width);
+			size.width = std::max(size.width, ScaleGUITrad(UseFlatWidgets() ? 80 : 30) + sprite_size.width);
 			size.height = std::max(sprite_size.height, GetStringBoundingBox("_").height + WidgetDimensions::scaled.framerect.Vertical());
 		}
 		[[fallthrough]];
@@ -3023,6 +3091,8 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			NOT_REACHED();
 	}
 
+	if (UseFlatWidgets() && (IsButtonType(this->type) || this->type == WWT_EDITBOX)) size.height = std::max<uint>(size.height, ScaleGUITrad(BUTTON_MIN_HEIGHT));
+
 	if (this->index >= 0) w->UpdateWidgetSize(this->index, size, padding, fill, resize);
 
 	this->smallest_x = size.width;
@@ -3054,6 +3124,7 @@ void NWidgetLeaf::Draw(const Window *w)
 	Rect r = this->GetCurrentRect();
 
 	bool clicked = this->IsLowered();
+	SetFlatHovered(this == _hovered_widget);
 	switch (this->type) {
 		case WWT_EMPTY:
 			/* WWT_EMPTY used as a spacer indicates a potential design issue. */
@@ -3164,6 +3235,7 @@ void NWidgetLeaf::Draw(const Window *w)
 		default:
 			NOT_REACHED();
 	}
+	SetFlatHovered(false);
 	if (this->index >= 0) w->DrawWidget(r, this->index);
 
 	if (this->IsDisabled() && this->type != WWT_BOOLBTN) {

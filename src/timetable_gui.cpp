@@ -35,6 +35,7 @@
 #include "core/string_consumer.hpp"
 
 #include "widgets/timetable_widget.h"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -565,7 +566,7 @@ struct TimetableWindow : GeneralVehicleWindow {
 			}
 
 			case WID_VT_TIMETABLE_PANEL:
-				fill.height = resize.height = std::max<int>(GetCharacterHeight(FontSize::Normal), GetSpriteSize(SPR_LOCK).height);
+				fill.height = resize.height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), GetSpriteSize(SPR_LOCK).height));
 				size.height = 8 * resize.height + padding.height;
 				break;
 
@@ -852,7 +853,8 @@ struct TimetableWindow : GeneralVehicleWindow {
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				int i = this->vscroll->GetPosition();
 				Dimension lock_d = GetSpriteSize(SPR_LOCK);
-				int line_height = std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height);
+				int line_height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height));
+				tr.top += (line_height - std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height)) / 2;
 				VehicleOrderID order_id = (i + 1) / 2;
 				bool final_order = false;
 
@@ -953,7 +955,8 @@ struct TimetableWindow : GeneralVehicleWindow {
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				Dimension lock_d = GetSpriteSize(SPR_LOCK);
-				int line_height = std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height);
+				int line_height = GetListRowHeight(std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height));
+				tr.top += (line_height - std::max<int>(GetCharacterHeight(FontSize::Normal), lock_d.height)) / 2;
 
 				const Ticks timetable_unit_size = TimetableDisplayUnitSize();
 				bool show_late = this->show_expected && v->lateness_counter >= timetable_unit_size;

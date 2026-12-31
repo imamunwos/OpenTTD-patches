@@ -38,6 +38,7 @@
 #include "core/backup_type.hpp"
 
 #include "widgets/fios_widget.h"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -783,7 +784,7 @@ public:
 					} else if (item == this->highlighted) {
 						GfxFillRect(br.WithY(tr), PC_VERY_DARK_BLUE);
 					}
-					DrawString(tr, item->title.GetDecodedStringView(buffer), _fios_colours[item->type.detailed]);
+					DrawString(tr.CentreToHeight(GetCharacterHeight(FontSize::Normal)), item->title.GetDecodedStringView(buffer), _fios_colours[item->type.detailed]);
 					tr = tr.Translate(0, this->resize.step_height);
 				}
 				break;
@@ -907,7 +908,7 @@ public:
 				break;
 
 			case WID_SL_DRIVES_DIRECTORIES_LIST:
-				fill.height = resize.height = GetCharacterHeight(FontSize::Normal);
+				fill.height = resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = resize.height * 10 + padding.height;
 				break;
 			case WID_SL_SORT_BYNAME:

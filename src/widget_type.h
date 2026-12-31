@@ -1714,5 +1714,6 @@ std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> 
 std::unique_ptr<NWidgetBase> MakeCompanyButtonRows(WidgetID widget_first, WidgetID widget_last, Colours button_colour, int max_length, StringID button_tooltip, bool resizable = true);
 
 void SetupWidgetDimensions();
+void UpdateHoveredWidget(const Window *w, const NWidgetCore *nwid);
 
 #endif /* WIDGET_TYPE_H */

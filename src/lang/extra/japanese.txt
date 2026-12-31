@@ -2803,7 +2803,7 @@ STR_UNDERGROUND_MIXED_TRACK                                     :地上の線路
 STR_UNDERGROUND_BRIDGE_HEIGHT                                   :橋の両端は、選択した高さ以下の露出した地面に置いてください
 
 STR_CONFIG_SETTING_FLAT_WIDGETS :ボタンとウィンドウを平らなデザインで表示: {STRING}
-STR_CONFIG_SETTING_FLAT_WIDGETS_HELPTEXT :ボタン、タイトルバー、スクロールバーを、角の丸い平らなデザインで表示します。オフにすると、縁が浮き出た元のデザインに戻ります
+STR_CONFIG_SETTING_FLAT_WIDGETS_HELPTEXT :ボタン、タイトルバー、スクロールバーを、角の丸い平らなデザインで表示し、ボタン、ドロップダウン、一覧の行を押しやすい大きさにします。オフにすると、元のデザインと大きさに戻ります
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :画面を拡大したとき、画像セットに拡大用の絵が無い車両や建物などを、四角いドットのままではなく、なめらかな輪郭と陰影で表示します。32bppの描画方式が必要です
 

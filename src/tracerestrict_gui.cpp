@@ -57,6 +57,7 @@
 #include "core/y_combinator.hpp"
 #include "3rdparty/cpp-btree/btree_map.h"
 #include "3rdparty/cpp-ring-buffer/ring_buffer.hpp"
+#include "widget_style.h"
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -2960,7 +2961,7 @@ public:
 					}
 					this->UpdateBackupSection();
 
-					int height_delta = BACKUP_INSTRUCTION_LINES * GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.framerect.Vertical();
+					int height_delta = BACKUP_INSTRUCTION_LINES * GetListRowHeight(GetCharacterHeight(FontSize::Normal)) + WidgetDimensions::scaled.framerect.Vertical();
 					height_delta += btn->current_y;
 					height_delta += std::max(btn->current_y, NWidgetLeaf::GetResizeBoxDimension().height);
 					this->ReInit(0, height_delta);
@@ -3509,7 +3510,7 @@ public:
 	{
 		switch (widget) {
 			case TR_WIDGET_INSTRUCTION_LIST:
-				resize.height = GetCharacterHeight(FontSize::Normal);
+				resize.height = GetListRowHeight(GetCharacterHeight(FontSize::Normal));
 				size.height = 6 * resize.height + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 
@@ -3527,7 +3528,7 @@ public:
 			}
 
 			case TR_WIDGET_BACKUP_INSTRUCTION_LIST:
-				size.height = BACKUP_INSTRUCTION_LINES * GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.framerect.Vertical();
+				size.height = BACKUP_INSTRUCTION_LINES * GetListRowHeight(GetCharacterHeight(FontSize::Normal)) + WidgetDimensions::scaled.framerect.Vertical();
 				break;
 		}
 	}
@@ -3548,7 +3549,8 @@ public:
 		if (widget != TR_WIDGET_INSTRUCTION_LIST && widget != TR_WIDGET_BACKUP_INSTRUCTION_LIST) return;
 
 		int y = r.top + WidgetDimensions::scaled.framerect.top;
-		int line_height = GetCharacterHeight(FontSize::Normal);
+		int line_height = this->GetWidget<NWidgetBase>(TR_WIDGET_INSTRUCTION_LIST)->resize_y;
+		const int text_offset_y = (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 
 		const TraceRestrictProgram *prog = nullptr; // prog may remain nullptr
 		int selected;
@@ -3601,7 +3603,7 @@ public:
 			}
 
 			if (i >= scroll_position && scroll->IsVisible(i)) {
-				DrawInstructionString(prog, item, i, y, i == selected, this_indent,
+				DrawInstructionString(prog, item, i, y + text_offset_y, i == selected, this_indent,
 						r.left + WidgetDimensions::scaled.framerect.left, r.right - WidgetDimensions::scaled.framerect.right, this->GetOwner(), flags);
 				y += line_height;
 			}

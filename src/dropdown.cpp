@@ -26,6 +26,7 @@
 #include "table/strings.h"
 
 #include "dropdown_common_type.h"
+#include "widget_style.h"
 
 #include "safeguards.h"
 
@@ -141,6 +142,16 @@ static WindowDesc _dropdown_desc(__FILE__, __LINE__,
 	_nested_dropdown_menu_widgets
 );
 
+/**
+ * Get the height an item takes up in a drop down list.
+ * @param item The item.
+ * @return Height of the row of the item.
+ */
+static uint GetDropDownItemHeight(const DropDownListItem &item)
+{
+	return item.Selectable() ? GetListRowHeight(item.Height()) : item.Height();
+}
+
 /** Drop-down menu window */
 struct DropdownWindow : Window {
 	WindowToken parent_wnd_token{}; ///< Parent window token.
@@ -149,6 +160,7 @@ struct DropdownWindow : Window {
 	DropDownList list{};            ///< List with dropdown menu items.
 	int selected_result{};          ///< Result value of the selected item in the list.
 	int selected_click_result = -1; ///< Click result value, from the OnClick handler of the selected item.
+	std::optional<int> hovered_result{}; ///< Result value of the item under the mouse.
 	uint8_t click_delay = 0;        ///< Timer to delay selection.
 	bool drag_mode = true;
 	bool above = false;             ///< Set if the drop down list is above the drop down widget instead of below.
@@ -282,7 +294,7 @@ struct DropdownWindow : Window {
 		uint height = 0;
 		for (const auto &item : this->list) {
 			if (!this->FilterByText(*item)) continue;
-			height += item->Height();
+			height += GetDropDownItemHeight(*item);
 		}
 		return height;
 	}
@@ -369,7 +381,7 @@ struct DropdownWindow : Window {
 
 		for (const auto &item : this->list) {
 			if (!this->FilterByText(*item)) continue;
-			int item_height = item->Height();
+			int item_height = GetDropDownItemHeight(*item);
 
 			/* Skip items that are scrolled up */
 			if (y > y_end) break;
@@ -424,7 +436,7 @@ struct DropdownWindow : Window {
 
 		for (const auto &item : this->list) {
 			if (!this->FilterByText(*item)) continue;
-			int item_height = item->Height();
+			int item_height = GetDropDownItemHeight(*item);
 
 			/* Skip items that are scrolled up */
 			if (y > y_end) break;
@@ -432,12 +444,26 @@ struct DropdownWindow : Window {
 				Rect full = ir.Translate(0, y).WithHeight(item_height);
 
 				bool selected = (this->selected_result == item->result) && item->Selectable() && this->selected_click_result < 0;
-				if (selected) GfxFillRect(full, PC_BLACK);
+				if (selected) {
+					GfxFillRect(full, PC_BLACK);
+				} else if (UseFlatWidgets() && this->hovered_result == item->result && !item->masked && item->Selectable()) {
+					GfxFillRect(full, GetColourGradient(colour, Shade::Lightest));
+				}
 
 				item->Draw(full, full.Shrink(WidgetDimensions::scaled.dropdowntext, RectPadding::zero), selected, selected ? this->selected_click_result : -1, colour);
 			}
 			y += item_height;
 		}
+	}
+
+	void OnMouseOver([[maybe_unused]] Point pt, [[maybe_unused]] WidgetID widget) override
+	{
+		int result, click_result;
+		std::optional<int> hovered;
+		if (this->GetDropDownItem(result, click_result)) hovered = result;
+		if (hovered == this->hovered_result) return;
+		this->hovered_result = hovered;
+		if (UseFlatWidgets()) this->SetWidgetDirty(WID_DM_ITEMS);
 	}
 
 	virtual void OnClick(Point pt, WidgetID widget, int click_count) override
@@ -617,7 +643,7 @@ Dimension GetDropDownListDimension(const DropDownList &list)
 {
 	Dimension dim{};
 	for (const auto &item : list) {
-		dim.height += item->Height();
+		dim.height += GetDropDownItemHeight(*item);
 		dim.width = std::max(dim.width, item->Width());
 	}
 	dim.width += WidgetDimensions::scaled.dropdowntext.Horizontal();

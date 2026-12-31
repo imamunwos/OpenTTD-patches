@@ -68,6 +68,7 @@
 #include "palette_func.h"
 #include "vehicle_func.h"
 #include "train.h"
+#include "widget_style.h"
 #include "safeguards.h"
 
 
@@ -587,6 +588,15 @@ public:
 		this->Window::Close(data);
 	}
 
+	/**
+	 * Get the height which the station name and the rating graphs need.
+	 * @return The height, without space around them.
+	 */
+	static int GetRowContentHeight()
+	{
+		return std::max(GetCharacterHeight(FontSize::Normal), GetCharacterHeight(FontSize::Small) + ScaleGUITrad(3));
+	}
+
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
 	{
 		switch (widget) {
@@ -607,7 +617,7 @@ public:
 			}
 
 			case WID_STL_LIST:
-				fill.height = resize.height = std::max(GetCharacterHeight(FontSize::Normal), GetCharacterHeight(FontSize::Small) + ScaleGUITrad(3));
+				fill.height = resize.height = GetListRowHeight(CompanyStationsWindow::GetRowContentHeight());
 				size.height = padding.height + 5 * resize.height;
 
 				/* Determine appropriate width for mini station rating graph */
@@ -645,6 +655,8 @@ public:
 				int text_spacing = WidgetDimensions::scaled.hsep_wide;
 				/* Spacing between additional rating graphs. */
 				int rating_spacing = WidgetDimensions::scaled.hsep_normal;
+				/* Keep the rating graphs centred when the rows are higher than needed. */
+				const int rating_offset_y = (static_cast<int>(line_height) - CompanyStationsWindow::GetRowContentHeight()) / 2;
 
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->stations);
 				for (auto it = first; it != last; ++it) {
@@ -670,7 +682,7 @@ public:
 								x -= rating_width + rating_spacing;
 								if (x < tr.left) break;
 							}
-							StationsWndShowStationRating(x, x + rating_width, tr.top, cargo_type, st->goods[cargo_type].CargoTotalCount(), st->goods[cargo_type].rating);
+							StationsWndShowStationRating(x, x + rating_width, tr.top + rating_offset_y, cargo_type, st->goods[cargo_type].CargoTotalCount(), st->goods[cargo_type].rating);
 							if (!rtl) {
 								x += rating_width + rating_spacing;
 								if (x > tr.right) break;

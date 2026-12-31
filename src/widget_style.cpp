@@ -20,8 +20,49 @@
 
 #include "safeguards.h"
 
+const WidgetDimensions WidgetDimensions::unscaled_roomy = {
+	.imgbtn        = { .left =  6, .top =  6, .right =  6, .bottom =  6},
+	.inset         = { .left =  6, .top =  5, .right =  6, .bottom =  5},
+	.vscrollbar    = { .left =  5, .top =  6, .right =  5, .bottom =  6},
+	.hscrollbar    = { .left =  6, .top =  5, .right =  6, .bottom =  5},
+	.bevel         = { .left =  1, .top =  1, .right =  1, .bottom =  1},
+	.fullbevel     = { .left =  1, .top =  1, .right =  1, .bottom =  1},
+	.framerect     = { .left =  8, .top =  6, .right =  8, .bottom =  6},
+	.frametext     = { .left =  8, .top =  8, .right =  8, .bottom =  8},
+	.matrix        = { .left =  8, .top =  7, .right =  8, .bottom =  6},
+	.shadebox      = { .left =  6, .top =  7, .right =  6, .bottom =  7},
+	.stickybox     = { .left =  6, .top =  7, .right =  6, .bottom =  7},
+	.debugbox      = { .left =  6, .top =  7, .right =  6, .bottom =  7},
+	.defsizebox    = { .left =  6, .top =  7, .right =  6, .bottom =  7},
+	.resizebox     = { .left =  3, .top =  3, .right =  3, .bottom =  3},
+	.closebox      = { .left =  8, .top =  7, .right =  7, .bottom =  7},
+	.captiontext   = { .left =  8, .top =  6, .right =  8, .bottom =  6},
+	.dropdowntext  = { .left =  8, .top =  6, .right =  8, .bottom =  6},
+	.dropdownlist  = { .left =  2, .top =  3, .right =  2, .bottom =  3},
+	.modalpopup    = { .left = 20, .top = 10, .right = 20, .bottom = 10},
+	.picker        = { .left =  6, .top =  6, .right =  6, .bottom =  6},
+	.sparse        = { .left = 10, .top =  8, .right = 10, .bottom =  8},
+	.sparse_resize = { .left = 10, .top =  8, .right = 10, .bottom =  0},
+	.vsep_picker   = 4,
+	.vsep_normal   = 4,
+	.vsep_sparse   = 6,
+	.vsep_wide     = 10,
+	.hsep_normal   = 4,
+	.hsep_wide     = 8,
+	.hsep_indent   = 14,
+};
+
 /** Radius of the corners of buttons, before scaling. */
-static constexpr int BUTTON_RADIUS = 3;
+static constexpr int BUTTON_RADIUS = 4;
+
+/** Space above and below the content of a row of a list together, before scaling. */
+static constexpr int ROW_PADDING = 10;
+
+/** Smallest height of a row of a list, before scaling. */
+static constexpr int ROW_MIN_HEIGHT = 26;
+
+/** Whether the mouse is over the widget that is being drawn. */
+static bool _hovered = false;
 
 /** Colour of the panel which is behind the widgets being drawn, or Colours::Invalid if that is not known. */
 static Colours _panel_colour = Colours::Invalid;
@@ -37,6 +78,16 @@ Colours SetFlatPanelColour(Colours colour)
 }
 
 /**
+ * Set whether the mouse is over the button that is drawn next.
+ * @param hovered Whether to show the button as being under the mouse.
+ * @return The previous state.
+ */
+bool SetFlatHovered(bool hovered)
+{
+	return std::exchange(_hovered, hovered);
+}
+
+/**
  * Get the colour of the inside of a frame in the flat look.
  * @param colour Colour table to use.
  * @param flags Flags controlling how to draw the frame.
@@ -48,8 +99,8 @@ static PixelColour GetFlatFillColour(Colours colour, FrameFlags flags)
 	if (flags.Test(FrameFlag::Darkened)) return GetColourGradient(colour, Shade::Light);
 	if (flags.Test(FrameFlag::Panel)) return GetColourGradient(colour, lowered ? Shade::Lighter : Shade::Light);
 	/* A button in another colour than its panel stands out by itself, making that lighter as well would be glaring. */
-	if (_panel_colour != Colours::Invalid && _panel_colour != colour) return GetColourGradient(colour, lowered ? Shade::Lighter : Shade::Light);
-	return GetColourGradient(colour, lowered ? Shade::Lightest : Shade::Lighter);
+	if (_panel_colour != Colours::Invalid && _panel_colour != colour) return GetColourGradient(colour, lowered || _hovered ? Shade::Lighter : Shade::Light);
+	return GetColourGradient(colour, lowered || _hovered ? Shade::Lightest : Shade::Lighter);
 }
 
 /**
@@ -59,6 +110,16 @@ static PixelColour GetFlatFillColour(Colours colour, FrameFlags flags)
 bool UseFlatWidgets()
 {
 	return _settings_client.gui.flat_widgets;
+}
+
+/**
+ * Get the height of a row in a list where the rows can be clicked.
+ * @param content_height Height of what is shown in the row.
+ * @return Height of the row; more than the content in the flat look, to make the row easy to hit.
+ */
+int GetListRowHeight(int content_height)
+{
+	return UseFlatWidgets() ? std::max(content_height + ScaleGUITrad(ROW_PADDING), ScaleGUITrad(ROW_MIN_HEIGHT)) : content_height;
 }
 
 /**
@@ -173,7 +234,7 @@ void DrawFlatFrameRect(const Rect &r, Colours colour, FrameFlags flags)
 		const PixelColour panel = GetColourGradient(_panel_colour == Colours::Invalid ? colour : _panel_colour, Shade::Light);
 		DrawEdge(r, border, panel);
 		DrawRoundedRect(r.Shrink(border), ScaleGUITrad(BUTTON_RADIUS), border, panel,
-				GetColourGradient(colour, flags.Test(FrameFlag::Lowered) ? Shade::Darker : Shade::Normal), fill);
+				GetColourGradient(colour, flags.Test(FrameFlag::Lowered) ? Shade::Darker : Shade::Dark), fill);
 	}
 }
 
