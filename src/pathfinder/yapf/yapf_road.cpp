@@ -29,10 +29,16 @@ const uint MAX_RV_PF_TILES = 1 << 11;
 
 const uint MAX_RV_LEADER_TARGETS = 4;
 
+/** Direction of travel from a mouth, or from the flat head of a bridge, onto the road of another layer. */
+static DiagDirection GetRoadLayerEntranceDirection(TileIndex tile)
+{
+	return IsRaisedBridgeHead(tile) ? ReverseDiagDir(GetTunnelBridgeDirection(tile)) : GetRoadPortalDirection(tile);
+}
+
 /** Join the ordinary surface follower after a buried section, or enter an immediately adjacent mouth. */
 static bool FollowRoadPortalExit(CFollowTrackRoad &follower, const RoadVehicle *v, TileIndex exit)
 {
-	const DiagDirection into = IsRaisedBridgeHead(exit) ? ReverseDiagDir(GetTunnelBridgeDirection(exit)) : GetRoadPortalDirection(exit);
+	const DiagDirection into = GetRoadLayerEntranceDirection(exit);
 	if (!IsRoadPortalEntrance(v, exit, into)) return false;
 	const DiagDirection outward = ReverseDiagDir(into);
 	if (follower.FollowFromUndergroundExit(exit, outward)) return true;
@@ -465,7 +471,7 @@ public:
 		TrackFollower follower{v};
 		if (!_unfinished_road_portals.contains(tile)) {
 			if (follower.Follow(tile, td)) Yapf().AddMultipleNodes(&old_node, follower);
-		} else if (TrackdirToExitdir(td) == ReverseDiagDir(GetRoadPortalDirection(tile))) {
+		} else if (TrackdirToExitdir(td) == ReverseDiagDir(GetRoadLayerEntranceDirection(tile))) {
 			if (FollowRoadPortalExit(follower, v, tile)) Yapf().AddMultipleNodes(&old_node, follower);
 			return;
 		}
@@ -483,7 +489,7 @@ public:
 		if (v == nullptr) return;
 		const TileIndex entrance = GetRoadPortalApproach(old_node.segment_last_tile, old_node.segment_last_td, v);
 		if (entrance == INVALID_TILE) return;
-		const DiagDirection into = GetRoadPortalDirection(entrance);
+		const DiagDirection into = GetRoadLayerEntranceDirection(entrance);
 		/* Only the tile-destination search looks for stations or named depots. */
 		const Station *goal = nullptr;
 		DiagDirection goal_direction = DiagDirection::Invalid;
@@ -673,7 +679,7 @@ public:
 					/* The buried arc is one YAPF edge; expand it back into physical
 					 * tiles so the controller can drive through it tile by tile:
 					 * the mouth, then the buried tiles, then the surface again. */
-						const DiagDirection into = GetRoadPortalDirection(node->buried_entrance);
+						const DiagDirection into = GetRoadLayerEntranceDirection(node->buried_entrance);
 						const auto network = node->buried_goal ?
 								FindBuriedRoadConnections(v, node->buried_entrance, INT16_MIN, into,
 										Yapf().GetDestinationStation(), INVALID_TILE, Yapf().GetDestinationTravelDirection(), node->buried_depot) :
@@ -803,7 +809,7 @@ TileIndex YapfRoadVehicleChooseBuriedExit(const RoadVehicle *v, const std::map<T
 	for (const auto &[exit, distance] : exits) {
 		const uint underground_cost = distance * YAPF_TILE_LENGTH;
 		if (underground_cost >= best_cost) continue;
-		const uint surface_cost = CYapfRoad::stCostToOrderFromPortal(v, exit, ReverseDiagDir(GetRoadPortalDirection(exit)));
+		const uint surface_cost = CYapfRoad::stCostToOrderFromPortal(v, exit, ReverseDiagDir(GetRoadLayerEntranceDirection(exit)));
 		if (surface_cost < best_cost - underground_cost) {
 			best_cost = underground_cost + surface_cost;
 			best_exit = exit;
@@ -833,7 +839,7 @@ FindDepotData YapfRoadVehicleFindNearestDepot(const RoadVehicle *v, int max_dist
 			const uint underground_cost = distance * YAPF_TILE_LENGTH;
 			const int remaining = max_distance > 0 ? max_distance - static_cast<int>(underground_cost) : 0;
 			if ((max_distance > 0 && remaining <= 0) || underground_cost >= best.best_length) continue;
-			const Trackdir outward = DiagDirToDiagTrackdir(ReverseDiagDir(GetRoadPortalDirection(exit)));
+			const Trackdir outward = DiagDirToDiagTrackdir(ReverseDiagDir(GetRoadLayerEntranceDirection(exit)));
 			FindDepotData depot = CYapfRoadAnyDepot::stFindNearestDepot(v, exit, outward, remaining);
 			if (depot.best_length < best.best_length - underground_cost) {
 				depot.best_length += underground_cost;
