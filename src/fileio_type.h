@@ -109,6 +109,7 @@ enum class Subdirectory : uint8_t {
 	GsLibrary, ///< Subdirectory for all GS libraries.
 	Screenshot, ///< Subdirectory for all screenshots.
 	Blueprint, ///< Subdirectory for exported blueprint sets.
+	Preset, ///< Subdirectory for all settings presets.
 	SocialIntegration, ///< Subdirectory for all social integration plugins.
 	Docs, ///< Subdirectory for documentation.
 	End, ///< End marker.
