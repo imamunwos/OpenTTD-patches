@@ -368,6 +368,7 @@ struct NewsWindow : Window {
 
 	NewsWindow(WindowDesc &desc, const NewsItem *ni) : Window(desc), ni(ni)
 	{
+		this->dark_theme = &desc == &_small_news_desc; // The others look like a newspaper.
 		NewsWindow::duration = 16650;
 		const Window *w = FindWindowByClass(WindowClass::NetworkChat);
 		this->chat_height = (w != nullptr) ? w->height : 0;

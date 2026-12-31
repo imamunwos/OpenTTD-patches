@@ -91,7 +91,7 @@ static ThemeButton _theme_button = ThemeButton::Normal; ///< Look of the button 
  */
 static bool IsPopupWindow(const Window *w)
 {
-	return w->window_class == WindowClass::DropdownMenu || w->window_class == WindowClass::ToolTips;
+	return w->window_class == WindowClass::DropdownMenu || w->window_class == WindowClass::ToolTips || w->window_class == WindowClass::StationRatingTooltip;
 }
 
 /**
@@ -101,7 +101,20 @@ static bool IsPopupWindow(const Window *w)
  */
 bool IsDarkThemeWindow(const Window *w)
 {
-	return w != nullptr && w->dark_theme && UseFlatWidgets();
+	if (w == nullptr || !w->dark_theme || !UseFlatWidgets()) return false;
+
+	switch (w->window_class) {
+		/* These fill the screen or have a look of their own. */
+		case WindowClass::MainWindow:
+		case WindowClass::Console:
+		case WindowClass::Bootstrap:
+		case WindowClass::Highscore:
+		case WindowClass::Endscreen:
+			return false;
+
+		default:
+			return true;
+	}
 }
 
 /**
@@ -141,6 +154,35 @@ ThemeTextScope::~ThemeTextScope()
 }
 
 /**
+ * Make a colour, such as that of a company, light enough to be read on the dark theme.
+ * @param colour The palette entry.
+ * @return The palette entry, or that of a lighter shade of the same colour.
+ */
+static PixelColour GetReadableColour(PixelColour colour)
+{
+	/* Text on a light background is dark on purpose. */
+	if (colour.p == to_underlying(ThemeColour::OnGold)) return colour;
+
+	auto is_dark = [](PixelColour c) {
+		const Colour rgb = _cur_palette.palette[c.p];
+		return rgb.r * 299 + rgb.g * 587 + rgb.b * 114 < 110 * 1000;
+	};
+	if (!is_dark(colour)) return colour;
+
+	for (Colours c = Colours::Begin; c != Colours::End; c++) {
+		for (uint i = 0; i < to_underlying(Shade::End); i++) {
+			if (GetColourGradient(c, static_cast<Shade>(i)).p != colour.p) continue;
+			for (; i < to_underlying(Shade::End); i++) {
+				const PixelColour lighter = GetColourGradient(c, static_cast<Shade>(i));
+				if (!is_dark(lighter)) return lighter;
+			}
+			return GetColourGradient(c, Shade::Lighterest);
+		}
+	}
+	return colour;
+}
+
+/**
  * Get the colour to draw text with, as the colours made for light windows cannot be read on the dark theme.
  * @param colour The colour for light windows.
  * @return The colour for the window being drawn.
@@ -151,7 +193,10 @@ ExtendedTextColour GetThemeTextColour(ExtendedTextColour colour)
 
 	/* No shadow, as that is as dark as the background. */
 	colour.flags.Set(ExtendedTextColourFlag::NoShade);
-	if (colour.flags.Test(ExtendedTextColourFlag::IsPaletteColour)) return colour;
+	if (colour.flags.Test(ExtendedTextColourFlag::IsPaletteColour)) {
+		colour.colour = static_cast<TextColour>(GetReadableColour(PixelColour{to_underlying(colour.colour)}).p);
+		return colour;
+	}
 
 	const auto themed = [&](ThemeColour c) { return ExtendedTextColour{GetThemeColour(c), colour.flags}; };
 	switch (colour.colour) {
@@ -175,6 +220,9 @@ ExtendedTextColour GetThemeTextColour(ExtendedTextColour colour)
 
 		case TextColour::Red:
 			return themed(ThemeColour::Negative);
+
+		case TextColour::DarkGreen:
+			return {TextColour::Green, colour.flags};
 
 		default:
 			return colour;
@@ -454,9 +502,9 @@ void DrawThemeWindowBackground(const Window *w)
 {
 	if (!_dark_theme) return;
 
-		const Rect r{0, 0, w->width - 1, w->height - 1};
+	const Rect r{0, 0, w->width - 1, w->height - 1};
 	const int border = WidgetDimensions::scaled.bevel.left;
-	const ThemeColour line = w->flags.Test(WindowFlag::WhiteBorder) ? ThemeColour::Secondary : IsPopupWindow(w) ? ThemeColour::ButtonLine : ThemeColour::WindowLine;
+	const ThemeColour line = w->flags.Test(WindowFlag::WhiteBorder) ? ThemeColour::Secondary : w->window_class == WindowClass::ErrorMessage ? ThemeColour::Negative : IsPopupWindow(w) ? ThemeColour::ButtonLine : ThemeColour::WindowLine;
 	if (IsSeeThroughWindow(w)) {
 		const uint alpha = 256 - _settings_client.gui.window_transparency * 256 / 100;
 		BlendRoundedRect(r, ScaleGUITrad(WINDOW_RADIUS), border, _cur_palette.palette[to_underlying(line)], _cur_palette.palette[_theme_background.p], alpha);
@@ -497,6 +545,33 @@ void DrawThemeTab(const Rect &r, bool selected)
 }
 
 /**
+ * Is there a symbol which replaces a sprite in the dark theme?
+ * @param sprite The sprite.
+ * @return True iff #DrawThemeSymbol draws something for the sprite.
+ */
+bool HasThemeSymbol(SpriteID sprite)
+{
+	switch (sprite) {
+		case SPR_ARROW_UP:
+		case SPR_ARROW_DOWN:
+		case SPR_ARROW_LEFT:
+		case SPR_ARROW_RIGHT:
+		case SPR_WINDOW_DEFSIZE:
+		case SPR_WINDOW_RESIZE_LEFT:
+		case SPR_WINDOW_RESIZE_RIGHT:
+		case SPR_WINDOW_SHADE:
+		case SPR_WINDOW_UNSHADE:
+		case SPR_PIN_UP:
+		case SPR_PIN_DOWN:
+		case SPR_WINDOW_DEBUG:
+			return true;
+
+		default:
+			return false;
+	}
+}
+
+/**
  * Draw a symbol in the dark theme, as the sprites of arrows and the like are too dark for that.
  * @param sprite The sprite which would be drawn otherwise.
  * @param r Area to draw the symbol in the middle of.
@@ -524,7 +599,43 @@ bool DrawThemeSymbol(SpriteID sprite, const Rect &r)
 		}
 		return true;
 	}
-	if (sprite != SPR_ARROW_UP && sprite != SPR_ARROW_DOWN && sprite != SPR_ARROW_LEFT && sprite != SPR_ARROW_RIGHT) return false;
+	if (!HasThemeSymbol(sprite)) return false;
+
+	/* Draw a part of a symbol of 9 by 9 units in the middle. */
+	const int unit_left = CentreBounds(r.left, r.right, ScaleGUITrad(9));
+	const int unit_top = CentreBounds(r.top, r.bottom, ScaleGUITrad(9));
+	const auto part = [&](int x, int y, int width, int height, ThemeColour colour) {
+		GfxFillRect(unit_left + ScaleGUITrad(x), unit_top + ScaleGUITrad(y), unit_left + ScaleGUITrad(x + width) - 1, unit_top + ScaleGUITrad(y + height) - 1, GetThemeColour(colour));
+	};
+	switch (sprite) {
+		case SPR_WINDOW_SHADE: // Only the title bar is shown.
+			part(0, 1, 9, 2, ThemeColour::GoldText);
+			return true;
+
+		case SPR_WINDOW_UNSHADE:
+			part(0, 1, 9, 2, ThemeColour::Secondary);
+			part(0, 5, 9, 1, ThemeColour::Secondary);
+			part(0, 7, 9, 1, ThemeColour::Secondary);
+			return true;
+
+		case SPR_PIN_UP: // The window is kept open.
+		case SPR_PIN_DOWN: {
+			const ThemeColour colour = sprite == SPR_PIN_UP ? ThemeColour::GoldText : ThemeColour::Secondary;
+			part(2, 0, 5, 1, colour);
+			part(3, 1, 3, 3, colour);
+			part(1, 4, 7, 1, colour);
+			part(4, 5, 1, 4, colour);
+			return true;
+		}
+
+		case SPR_WINDOW_DEBUG:
+			part(3, 0, 3, 2, ThemeColour::Secondary);
+			part(3, 3, 3, 6, ThemeColour::Secondary);
+			return true;
+
+		default:
+			break;
+	}
 
 	const int size = ScaleGUITrad(4);
 	const bool vertical = sprite == SPR_ARROW_UP || sprite == SPR_ARROW_DOWN;
@@ -564,6 +675,9 @@ static void DrawThemeFrameRect(const Rect &r, FrameFlags flags)
 			line = ThemeColour::ButtonLine;
 		} else if (_theme_button == ThemeButton::Primary) {
 			fill = line = _hovered || lowered ? ThemeColour::GoldText : ThemeColour::GoldFill;
+		} else if (_theme_button == ThemeButton::Icon) {
+			fill = _hovered ? ThemeColour::ButtonLine : ThemeColour::IconButton;
+			if (_hovered && !lowered) line = ThemeColour::Secondary;
 		} else if (_theme_button == ThemeButton::Entry) {
 			if (!_hovered) fill = ThemeColour::Card;
 			if (!lowered) line = ThemeColour::CardLine;

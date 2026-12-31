@@ -8,6 +8,7 @@
 /** @file music_gui.cpp GUI for the music playback. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include <vector>
 #include "openttd.h"
 #include "base_media_base.h"
@@ -575,7 +576,7 @@ struct MusicTrackSelectionWindow : public Window {
 	{
 		switch (widget) {
 			case WID_MTS_LIST_LEFT: {
-				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), PC_BLACK);
+				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				for (const auto &song : _music.music_set) {
@@ -586,7 +587,7 @@ struct MusicTrackSelectionWindow : public Window {
 			}
 
 			case WID_MTS_LIST_RIGHT: {
-				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), PC_BLACK);
+				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				for (const auto &song : _music.active_playlist) {
@@ -762,7 +763,7 @@ struct MusicWindow : public Window {
 	{
 		switch (widget) {
 			case WID_M_TRACK_NR: {
-				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), PC_BLACK);
+				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_BLACK, ThemeColour::Window));
 				if (BaseMusic::GetUsedSet()->num_available == 0) {
 					break;
 				}
@@ -776,7 +777,7 @@ struct MusicWindow : public Window {
 			}
 
 			case WID_M_TRACK_NAME: {
-				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), PC_BLACK);
+				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(PC_BLACK, ThemeColour::Window));
 				Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
 
 				MusicSystem::PlaylistEntry entry(_music.GetCurrentSong());

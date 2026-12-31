@@ -8,6 +8,7 @@
 /** @file toolbar_gui.cpp Code related to the (main) toolbar. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "external_city.h"
 #include "core/geometry_func.hpp"
 #include "gui.h"
@@ -1765,8 +1766,10 @@ public:
 	{
 		/* Draw brown-red toolbar bg. */
 		const Rect r = this->GetCurrentRect();
-		GfxFillRect(r, PC_VERY_DARK_RED);
-		GfxFillRect(r, PC_DARK_RED, FillRectMode::Checker);
+		if (!IsDrawingDarkTheme()) {
+			GfxFillRect(r, PC_VERY_DARK_RED);
+			GfxFillRect(r, PC_DARK_RED, FillRectMode::Checker);
+		}
 
 		this->NWidgetContainer::Draw(w);
 	}

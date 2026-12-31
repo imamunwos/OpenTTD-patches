@@ -8,6 +8,7 @@
 /** @file tbtr_template_gui_main.cpp Template-based train replacement: main GUI. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "autoreplace_func.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -808,7 +809,7 @@ public:
 
 			/* Fill the background of the current cell in a darker tone for the currently selected template */
 			if (this->selected_template_index == (int32_t) i) {
-				GfxFillRect(r.left + 1, y, r.right, y + this->bottom_matrix_item_size, GetColourGradient(Colours::Grey, Shade::Dark));
+				GfxFillRect(r.left + 1, y, r.right, y + this->bottom_matrix_item_size, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Dark), ThemeColour::WindowLine));
 			}
 
 			/* Draw the template */

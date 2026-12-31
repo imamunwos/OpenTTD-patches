@@ -8,6 +8,7 @@
 /** @file picker_gui.cpp %File for dealing with picker windows. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "core/backup_type.hpp"
 #include "company_func.h"
 #include "dropdown_func.h"
@@ -474,7 +475,7 @@ void PickerWindow::DrawWidget(const Rect &r, WidgetID widget) const
 			}
 
 			if (!this->callbacks.IsTypeAvailable(item.class_index, item.index)) {
-				GfxFillRect(ir, GetColourGradient(Colours::Grey, Shade::Darker), FillRectMode::Checker);
+				GfxFillRect(ir, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Darker), ThemeColour::Window), FillRectMode::Checker);
 			}
 			break;
 		}

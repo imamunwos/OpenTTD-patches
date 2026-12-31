@@ -498,7 +498,7 @@ public:
 				for (int32_t i = this->vscroll->GetPosition(); this->vscroll->IsVisible(i) && i < this->vscroll->GetCount(); i++) {
 					Plan *p = Plan::Get(list[i].plan_id);
 
-					if (i == this->selected) GfxFillRect(r.left + 1, y, r.right, y + this->resize.step_height, PC_DARK_GREY);
+					if (i == this->selected) GfxFillRect(r.left + 1, y, r.right, y + this->resize.step_height, GetThemedColour(PC_DARK_GREY, ThemeColour::WindowLine));
 
 					if (list[i].is_plan) {
 						if (Company::IsValidID(p->owner)) DrawCompanyIcon(p->owner, icon_left, y + (this->resize.step_height - this->company_icon_spr_dim.height) / 2);

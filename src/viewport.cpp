@@ -4839,6 +4839,8 @@ static void ViewportDoDrawRenderJob(Viewport *vp, ViewportDrawerDynamic *vdd);
 /* This is run in the main thread */
 void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWidgetDisplayFlags display_flags)
 {
+	const WindowThemeScope no_theme(nullptr); // The text on the map is not part of the window.
+
 	if (_spare_viewport_drawers.empty()) {
 		_vdd.reset(new ViewportDrawerDynamic());
 	} else {
@@ -5027,6 +5029,7 @@ void ViewportDoDrawProcessAllPending()
 {
 	if (_viewport_drawer_jobs == 0) return;
 
+	const WindowThemeScope no_theme(nullptr);
 	PerformanceAccumulator framerate(PerformanceElement::ViewportDrawing);
 
 	std::unique_lock<std::mutex> lk(_viewport_drawer_return_lock);

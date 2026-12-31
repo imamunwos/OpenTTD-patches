@@ -8,6 +8,7 @@
 /** @file departures_gui.cpp Scheduled departures from a station. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "debug.h"
 #include "gui.h"
 #include "textbuf_gui.h"
@@ -1235,7 +1236,7 @@ void DeparturesWindow::DrawDeparturesListItems(const Rect &r) const
 	const int small_font_size = _settings_client.gui.departure_larger_font ? GetCharacterHeight(FontSize::Normal) : GetCharacterHeight(FontSize::Small);
 
 	/* Draw the black background. */
-	GfxFillRect(r.left + 1, r.top, r.right - 1, r.bottom, PC_BLACK);
+	GfxFillRect(r.left + 1, r.top, r.right - 1, r.bottom, GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 	/* Nothing selected? Then display the information text. */
 	bool no_vehs_selected = true;

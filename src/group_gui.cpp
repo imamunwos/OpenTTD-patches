@@ -8,6 +8,7 @@
 /** @file group_gui.cpp GUI for the group window. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "textbuf_gui.h"
 #include "command_func.h"
 #include "vehicle_gui.h"
@@ -379,7 +380,7 @@ private:
 	{
 		/* Highlight the group if a vehicle is dragged over it */
 		if (g_id == this->group_over) {
-			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Grey, Shade::Lightest));
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::CardLine));
 		}
 
 		if (g_id == NEW_GROUP) return;
@@ -779,7 +780,7 @@ public:
 					for (auto it = first; it != last; ++it) {
 						const Vehicle *v = it->GetSingleVehicle();
 						if (v->group_id != this->vli.ToGroupID()) {
-							GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Grey, Shade::Dark), FillRectMode::Checker);
+							GfxFillRect(mr.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Dark), ThemeColour::Window), FillRectMode::Checker);
 						}
 						mr = mr.Translate(0, this->resize.step_height);
 					}

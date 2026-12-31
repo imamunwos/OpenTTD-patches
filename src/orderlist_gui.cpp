@@ -446,7 +446,7 @@ public:
 
 			case WID_OL_ALL: {
 				/* Highlighted like a list row while it is the drop target. */
-				if (this->drag_root) GfxFillRect(r.left + 1, r.top, r.right, r.bottom, PC_LIGHT_BLUE);
+				if (this->drag_root) GfxFillRect(r.left + 1, r.top, r.right, r.bottom, GetThemedColour(PC_LIGHT_BLUE, ThemeColour::ButtonLine));
 				const Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
 				DrawString(ir.left, ir.right, ir.top + (r.Height() - GetCharacterHeight(FontSize::Normal)) / 2, STR_ORDER_LIST_ALL_SCHEDULES, TextColour::White);
 				break;
@@ -469,7 +469,7 @@ public:
 				for (int32_t i = this->vscroll->GetPosition(); this->vscroll->IsVisible(i) && i < this->vscroll->GetCount(); i++) {
 					OrderListID id = this->list[i];
 
-					if (i == this->selected || id == this->drag_target) GfxFillRect(r.left + 1, y, r.right, y + this->resize.step_height, id == this->drag_target ? PC_LIGHT_BLUE : PC_DARK_GREY);
+					if (i == this->selected || id == this->drag_target) GfxFillRect(r.left + 1, y, r.right, y + this->resize.step_height, id == this->drag_target ? GetThemedColour(PC_LIGHT_BLUE, ThemeColour::ButtonLine) : GetThemedColour(PC_DARK_GREY, ThemeColour::WindowLine));
 
 					if (OrderList::IsValidID(id)) {
 						const OrderList *ol = OrderList::Get(id);

@@ -1130,13 +1130,15 @@ static void DrawOverlappedWindow(Window *w, Window *from, int left, int top, int
  * @param top Top edge of the rectangle that should be repainted
  * @param right Right edge of the rectangle that should be repainted
  * @param bottom Bottom edge of the rectangle that should be repainted
+ * @param layers Which windows to draw
  */
-void DrawOverlappedWindowForAll(int left, int top, int right, int bottom)
+void DrawOverlappedWindowForAll(int left, int top, int right, int bottom, WindowLayers layers)
 {
 	DrawPixelInfo bk;
 	AutoRestoreBackup dpi_backup(_cur_dpi, &bk);
 
 	for (Window *w : Window::IterateFromBack()) {
+		if (layers != WindowLayers::All && (layers == WindowLayers::Main) != (w->window_class == WindowClass::MainWindow)) continue;
 		if (MayBeShown(w) &&
 				right > w->left &&
 				bottom > w->top &&

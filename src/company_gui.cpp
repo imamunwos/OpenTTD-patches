@@ -8,6 +8,7 @@
 /** @file company_gui.cpp %Company related GUIs. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "currency_func.h"
 #include "order_func.h"
 #include "slider_func.h"
@@ -306,7 +307,7 @@ struct PassengerTariffWindow : Window {
 		for (T::Field f : TariffFields()) {
 			const Rect row = r.WithY(y, y + h - 1);
 			const auto [label, slider, number] = GetColumns(row, this->label_width, this->value_width);
-			if (f == this->field) GfxFillRect(row, GetColourGradient(Colours::Grey, Shade::Lighter));
+			if (f == this->field) GfxFillRect(row, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lighter), ThemeColour::CardLine));
 			DrawString(label.Shrink(gap, vgap), STR_FARE_MEDIUM_PRICE, TextColour::Black);
 			DrawSliderWidget(slider, Colours::Green, Colours::Grey, TextColour::Black, 0, this->SliderMax(f), 0, this->Effective(f), nullptr);
 			DrawString(number.Shrink(gap, vgap), this->FormatValue(f, this->Effective(f)), TextColour::Black);
@@ -666,7 +667,7 @@ static Money DrawYearCategory(const Rect &r, int start_y, const ExpensesList &li
 	}
 
 	/* Draw the total at the bottom of the category. */
-	GfxFillRect(r.left, y, r.right, y + WidgetDimensions::scaled.bevel.top - 1, PC_BLACK);
+	GfxFillRect(r.left, y, r.right, y + WidgetDimensions::scaled.bevel.top - 1, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
 	y += WidgetDimensions::scaled.vsep_normal;
 	if (sum != 0) DrawPrice(sum, r.left, r.right, y, TextColour::White);
 
@@ -700,7 +701,7 @@ static void DrawYearColumn(const Rect &r, int year, const Expenses &tbl)
 	}
 
 	/* Total income. */
-	GfxFillRect(r.left, y, r.right, y + WidgetDimensions::scaled.bevel.top - 1, PC_BLACK);
+	GfxFillRect(r.left, y, r.right, y + WidgetDimensions::scaled.bevel.top - 1, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
 	y += WidgetDimensions::scaled.vsep_normal;
 	DrawPrice(sum, r.left, r.right, y, TextColour::White);
 }
@@ -864,7 +865,7 @@ struct CompanyFinancesWindow : Window {
 			}
 
 			case WID_CF_BALANCE_LINE:
-				GfxFillRect(r.left, r.top, r.right, r.top + WidgetDimensions::scaled.bevel.top - 1, PC_BLACK);
+				GfxFillRect(r.left, r.top, r.right, r.top + WidgetDimensions::scaled.bevel.top - 1, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
 				break;
 		}
 	}
@@ -2352,7 +2353,7 @@ struct CompanyInfrastructureWindow : Window
 				if (_settings_game.economy.infrastructure_maintenance) {
 					y += GetCharacterHeight(FontSize::Normal) + WidgetDimensions::scaled.vsep_sparse;
 					int left = _current_text_dir == TD_RTL ? width - this->total_width : 0;
-					GfxFillRect(left, y, left + this->total_width, y + WidgetDimensions::scaled.bevel.top - 1, PC_WHITE);
+					GfxFillRect(left, y, left + this->total_width, y + WidgetDimensions::scaled.bevel.top - 1, GetThemedColour(PC_WHITE, ThemeColour::ButtonLine));
 					y += WidgetDimensions::scaled.vsep_normal;
 					DrawString(left, left + this->total_width, y,
 							GetString(EconTime::UsingWallclockUnits() ? STR_COMPANY_INFRASTRUCTURE_VIEW_TOTAL_PERIOD : STR_COMPANY_INFRASTRUCTURE_VIEW_TOTAL_YEAR, this->GetTotalMaintenanceCost() * 12),

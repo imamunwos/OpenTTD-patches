@@ -8,6 +8,7 @@
 /** @file graph_gui.cpp GUI that shows performance graphs. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include <ranges>
 #include "misc/history_func.hpp"
 #include "graph_gui.h"
@@ -461,11 +462,11 @@ protected:
 		x_axis_offset = (int)((r.bottom - r.top) * (double)interval.highest / (double)interval_size);
 
 		/* Draw the background of the graph itself. */
-		GfxFillRect(r.left, r.top, r.right, r.bottom, GRAPH_BASE_COLOUR);
+		GfxFillRect(r.left, r.top, r.right, r.bottom, GetThemedColour(GRAPH_BASE_COLOUR, ThemeColour::Card));
 
 		/* Draw the grid lines. */
 		int gridline_width = WidgetDimensions::scaled.bevel.top;
-		PixelColour grid_colour = GRAPH_GRID_COLOUR;
+		PixelColour grid_colour = GetThemedColour(GRAPH_GRID_COLOUR, ThemeColour::CardLine);
 
 		/* Don't draw the first line, as that's where the axis will be. */
 		if (rtl) {
@@ -489,20 +490,20 @@ protected:
 
 		for (int i = 0; i < (num_hori_lines + 1); i++) {
 			if (rtl) {
-				GfxFillRect(r.right + 1, y, r.right + ScaleGUITrad(3), y + gridline_width - 1, GRAPH_AXIS_LINE_COLOUR);
+				GfxFillRect(r.right + 1, y, r.right + ScaleGUITrad(3), y + gridline_width - 1, GetThemedColour(GRAPH_AXIS_LINE_COLOUR, ThemeColour::ButtonLine));
 			} else {
-				GfxFillRect(r.left - ScaleGUITrad(3), y, r.left - 1, y + gridline_width - 1, GRAPH_AXIS_LINE_COLOUR);
+				GfxFillRect(r.left - ScaleGUITrad(3), y, r.left - 1, y + gridline_width - 1, GetThemedColour(GRAPH_AXIS_LINE_COLOUR, ThemeColour::ButtonLine));
 			}
-			GfxFillRect(r.left, y, r.right + gridline_width - 1, y + gridline_width - 1, GRAPH_GRID_COLOUR);
+			GfxFillRect(r.left, y, r.right + gridline_width - 1, y + gridline_width - 1, GetThemedColour(GRAPH_GRID_COLOUR, ThemeColour::CardLine));
 			y -= y_sep;
 		}
 
 		/* Draw the y axis. */
-		GfxFillRect(r.left, r.top, r.left + gridline_width - 1, r.bottom + gridline_width - 1, GRAPH_AXIS_LINE_COLOUR);
+		GfxFillRect(r.left, r.top, r.left + gridline_width - 1, r.bottom + gridline_width - 1, GetThemedColour(GRAPH_AXIS_LINE_COLOUR, ThemeColour::ButtonLine));
 
 		/* Draw the x axis. */
 		y = x_axis_offset + r.top;
-		GfxFillRect(r.left, y, r.right + gridline_width - 1, y + gridline_width - 1, GRAPH_ZERO_LINE_COLOUR);
+		GfxFillRect(r.left, y, r.right + gridline_width - 1, y + gridline_width - 1, GetThemedColour(GRAPH_ZERO_LINE_COLOUR, ThemeColour::Secondary));
 
 		/* Find the largest value that will be drawn. */
 		if (this->num_on_x_axis == 0) return;
@@ -557,7 +558,7 @@ protected:
 					yr++;
 
 					/* Draw a lighter grid line between years. Top and bottom adjustments ensure we don't draw over top and bottom horizontal grid lines. */
-					GfxFillRect(x + x_sep, r.top + gridline_width, x + x_sep + gridline_width - 1, r.bottom - 1, GRAPH_YEAR_LINE_COLOUR);
+					GfxFillRect(x + x_sep, r.top + gridline_width, x + x_sep + gridline_width - 1, r.bottom - 1, GetThemedColour(GRAPH_YEAR_LINE_COLOUR, ThemeColour::ButtonLine));
 				}
 				x += x_sep;
 			}
@@ -780,7 +781,7 @@ public:
 					DrawString(text, label, (this->highlight_state && this->highlight_range == index) ? TextColour::White : TextColour::Black, {AlignmentH::Centre, AlignmentV::Middle}, false, FontSize::Small);
 
 					if (HasBit(this->masked_range, index)) {
-						GfxFillRect(line.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Brown, Shade::Darker), FillRectMode::Checker);
+						GfxFillRect(line.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Brown, Shade::Darker), ThemeColour::Window), FillRectMode::Checker);
 					}
 
 					line = line.Translate(0, line_height);

@@ -870,7 +870,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 		switch (widget) {
 			case WID_NS_FILE_LIST: {
 				const Rect br = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(br, PC_BLACK);
+				GfxFillRect(br, GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				uint step_height = this->GetWidget<NWidgetBase>(WID_NS_FILE_LIST)->resize_y;
@@ -894,13 +894,13 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 						PaletteID pal = this->GetPalette(*c);
 
 						if (h) {
-							GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, PC_DARK_BLUE);
+							GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 						} else if (i == this->active_over) {
 							/* Get index of current selection. */
 							int active_sel_pos = this->GetCurrentActivePosition();
 							if (active_sel_pos != this->active_over) {
 								uint top = (active_sel_pos < 0 || this->active_over < active_sel_pos) ? tr.top + 1 : tr.top + step_height - 2;
-								GfxFillRect(tr.left, top - 1, tr.right, top + 1, PC_GREY);
+								GfxFillRect(tr.left, top - 1, tr.right, top + 1, GetThemedColour(PC_GREY, ThemeColour::GoldLine));
 							}
 						}
 						DrawSprite(SPR_SQUARE, pal, square_left, tr.top + square_offset_y);
@@ -912,14 +912,14 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 					i++;
 				}
 				if (i == this->active_over && this->vscroll->IsVisible(i)) { // Highlight is after the last GRF entry.
-					GfxFillRect(tr.left, tr.top, tr.right, tr.top + 2, PC_GREY);
+					GfxFillRect(tr.left, tr.top, tr.right, tr.top + 2, GetThemedColour(PC_GREY, ThemeColour::GoldLine));
 				}
 				break;
 			}
 
 			case WID_NS_AVAIL_LIST: {
 				const Rect br = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(br, this->active_over == -2 ? PC_DARK_GREY : PC_BLACK);
+				GfxFillRect(br, this->active_over == -2 ? GetThemedColour(PC_DARK_GREY, ThemeColour::Button) : GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 				uint step_height = this->GetWidget<NWidgetBase>(WID_NS_AVAIL_LIST)->resize_y;
@@ -931,7 +931,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 					bool h = (c == this->avail_sel);
 					std::string_view text = c->GetName();
 
-					if (h) GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, PC_DARK_BLUE);
+					if (h) GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 					DrawString(tr.left, tr.right, tr.top + offset_y, std::move(text), h ? TextColour::White : TextColour::Silver);
 					tr.top += step_height;
 				}
@@ -940,7 +940,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 			case WID_NS_NEWGRF_INFO_TITLE: {
 				/* Create the nice darker rectangle at the details top. */
-				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(Colours::Mauve, Shade::Normal));
+				GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetThemedColour(GetColourGradient(Colours::Mauve, Shade::Normal), ThemeColour::Button));
 				DrawString(r.left, r.right, CentreBounds(r.top, r.bottom, GetCharacterHeight(FontSize::Normal)), STR_NEWGRF_SETTINGS_INFO_TITLE, TextColour::FromString, AlignmentH::Centre);
 				break;
 			}
@@ -2169,7 +2169,7 @@ struct SavePresetWindow : public Window {
 		switch (widget) {
 			case WID_SVP_PRESET_LIST: {
 				const Rect br = r.Shrink(WidgetDimensions::scaled.bevel);
-				GfxFillRect(br, PC_BLACK);
+				GfxFillRect(br, GetThemedColour(PC_BLACK, ThemeColour::Window));
 
 				uint step_height = this->GetWidget<NWidgetBase>(WID_SVP_PRESET_LIST)->resize_y;
 				int offset_y = (step_height - GetCharacterHeight(FontSize::Normal)) / 2;
@@ -2178,7 +2178,7 @@ struct SavePresetWindow : public Window {
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->presets);
 				for (auto it = first; it != last; ++it) {
 					int row = static_cast<int>(std::distance(std::begin(this->presets), it));
-					if (row == this->selected) GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, PC_DARK_BLUE);
+					if (row == this->selected) GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, GetThemedColour(PC_DARK_BLUE, ThemeColour::WindowLine));
 
 					DrawString(tr.left, tr.right, tr.top + offset_y, *it, (row == this->selected) ? TextColour::White : TextColour::Silver);
 					tr.top += step_height;

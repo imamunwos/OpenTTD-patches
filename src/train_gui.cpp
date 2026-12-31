@@ -8,6 +8,7 @@
 /** @file train_gui.cpp GUI for trains. */
 
 #include "stdafx.h"
+#include "widget_style.h"
 #include "window_gui.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -95,7 +96,7 @@ static int HighlightDragPosition(int px, int max_width, int y, VehicleID selecti
 		int top = y - height / 2;
 		Rect r = {drag_hlight_left, top, drag_hlight_right, top + height - 1};
 		/* Sprite-scaling is used here as the area is from sprite size */
-		GfxFillRect(r.Shrink(ScaleSpriteTrad(1)), GetColourGradient(Colours::Grey, Shade::Lightest));
+		GfxFillRect(r.Shrink(ScaleSpriteTrad(1)), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::WindowLine));
 	}
 
 	return drag_hlight_width;
@@ -741,7 +742,7 @@ void DrawTrainDetails(const Train *v, const Rect &r, int vscroll_pos, uint16_t v
 				if (vscroll_pos <= 0 && vscroll_pos > -vscroll_cap) {
 					int py = r.top - line_height * vscroll_pos + text_y_offset;
 					if (i > 0 || separate_sprite_row) {
-						if (vscroll_pos != 0) GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetColourGradient(Colours::Grey, Shade::Light));
+						if (vscroll_pos != 0) GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Light), ThemeColour::CardLine));
 					}
 					switch (det_tab) {
 						case TDW_TAB_CARGO:
@@ -785,7 +786,7 @@ void DrawTrainDetails(const Train *v, const Rect &r, int vscroll_pos, uint16_t v
 				const int line = first_line - vscroll_pos;
 				if (vscroll_pos <= 0 && vscroll_pos > -vscroll_cap) {
 					const int py = r.top - line_height * vscroll_pos + text_y_offset;
-					GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetColourGradient(Colours::Grey, Shade::Light));
+					GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Light), ThemeColour::CardLine));
 					DrawString(dr.left + WidgetDimensions::scaled.framerect.left, dr.right, py, TrainDetailsCarriedVehicleLine(carried[i]));
 				}
 				SetTrainCarriedRowLayout(line, v->index, static_cast<uint8_t>(i));
@@ -806,7 +807,7 @@ void DrawTrainDetails(const Train *v, const Rect &r, int vscroll_pos, uint16_t v
 			for (const Vehicle *rv : carried) {
 				if (vscroll_pos <= 0 && vscroll_pos > -vscroll_cap) {
 					const int py = r.top - line_height * vscroll_pos + text_y_offset;
-					GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetColourGradient(Colours::Grey, Shade::Light));
+					GfxFillRect(r.WithY(py - WidgetDimensions::scaled.matrix.top - 1, py - WidgetDimensions::scaled.matrix.top), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Light), ThemeColour::CardLine));
 					DrawString(r.left + WidgetDimensions::scaled.framerect.left, r.right, py, TrainDetailsCarriedVehicleLine(rv));
 				}
 				vscroll_pos--;

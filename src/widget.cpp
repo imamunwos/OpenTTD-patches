@@ -466,7 +466,9 @@ static inline void DrawImageButtons(const Rect &r, WidgetType type, Colours colo
 			DrawThemeTitleLine(r);
 		}
 	} else {
+		if (!HasThemeSymbol(img)) SetThemeButton(ThemeButton::Icon);
 		DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
+		SetThemeButton(ThemeButton::Normal);
 	}
 
 	if ((type & WWT_MASK) == WWT_IMGBTN_2 && clicked) img++; // Show different image when clicked for #WWT_IMGBTN_2.
@@ -583,7 +585,8 @@ static inline void DrawMatrix(const Rect &r, Colours colour, bool clicked, uint3
 		row_height = r.Height() / num_rows;
 	}
 
-	PixelColour col = GetColourGradient(colour, UseFlatWidgets() ? Shade::Light : Shade::Lighter);
+	/* The dark theme has a single line between the rows. */
+	PixelColour col = GetThemedColour(GetColourGradient(colour, UseFlatWidgets() ? Shade::Light : Shade::Lighter), ThemeColour::CardLine);
 
 	int x = r.left;
 	for (int ctr = num_columns; ctr > 1; ctr--) {
@@ -597,6 +600,7 @@ static inline void DrawMatrix(const Rect &r, Colours colour, bool clicked, uint3
 		GfxFillRect(r.left + WidgetDimensions::scaled.bevel.left, x, r.right - WidgetDimensions::scaled.bevel.right, x + WidgetDimensions::scaled.bevel.top - 1, col);
 	}
 
+	if (IsDrawingDarkTheme()) return;
 	col = GetColourGradient(colour, Shade::Normal);
 
 	x = r.left - 1;
@@ -869,6 +873,7 @@ void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_col
 
 	Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
 	if (IsDrawingDarkTheme()) {
+		if (company_owned) GfxFillRect(r.Shrink(0, WidgetDimensions::scaled.bevel.top, 0, 0), GetColourGradient(_company_colours[owner], Shade::Dark));
 		DrawThemeTitleLine(r);
 	} else if (UseFlatWidgets()) {
 		GfxFillRect(r, GetColourGradient(company_owned ? _company_colours[owner] : colour, Shade::Normal));
@@ -1139,6 +1144,11 @@ void NWidgetBase::ApplyAspectRatio()
 void NWidgetBase::AdjustPaddingForZoom()
 {
 	this->padding = ScaleGUITrad(this->uz_padding);
+	/* The declarations of windows contain the padding of the original look. */
+	const RectPadding &frame = WidgetDimensions::unscaled.framerect;
+	if (UseFlatWidgets() && this->uz_padding.left == frame.left && this->uz_padding.right == frame.right && this->uz_padding.top == frame.top && this->uz_padding.bottom == frame.bottom) {
+		this->padding = WidgetDimensions::scaled.framerect;
+	}
 }
 
 /**

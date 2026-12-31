@@ -25,6 +25,7 @@ RoundedCornerWeights GetRoundedCornerWeights(int x, int y, int radius, int borde
 /** Colours of the dark theme, black with gold. The values are the entries of the palette. */
 enum class ThemeColour : uint8_t {
 	OnGold = 1, ///< Text on a golden area.
+	IconButton = 4, ///< Background of a button with an icon, as many icons are too dark for #Button.
 	Negative = 166, ///< Text for amounts below zero and warnings.
 	Window = 216, ///< Background of a window.
 	Card, ///< Background of a group of widgets.
@@ -43,6 +44,7 @@ enum class ThemeColour : uint8_t {
 enum class ThemeButton : uint8_t {
 	Normal, ///< Normal button.
 	Entry, ///< Entry of a menu.
+	Icon, ///< Button with an icon.
 	Primary, ///< The most important button of a window.
 };
 
@@ -58,6 +60,18 @@ constexpr PixelColour GetThemeColour(ThemeColour colour)
 
 bool IsDarkThemeWindow(const Window *w);
 bool IsDrawingDarkTheme();
+
+/**
+ * Choose a colour for the look of the window being drawn.
+ * @param light Palette entry for the light look.
+ * @param dark Colour for the dark theme.
+ * @return The palette entry to use.
+ */
+inline PixelColour GetThemedColour(PixelColour light, ThemeColour dark)
+{
+	return IsDrawingDarkTheme() ? GetThemeColour(dark) : light;
+}
+
 ExtendedTextColour GetThemeTextColour(ExtendedTextColour colour);
 
 /** While this exists, everything is drawn in the look of the given window. */
@@ -90,6 +104,7 @@ void DrawThemeTitleLine(const Rect &r);
 void DrawThemeRoundedRect(const Rect &r, int radius, ThemeColour line, ThemeColour fill);
 void DrawThemeCard(const Rect &r);
 void DrawThemeTab(const Rect &r, bool selected);
+bool HasThemeSymbol(SpriteID sprite);
 bool DrawThemeSymbol(SpriteID sprite, const Rect &r);
 
 bool UseFlatWidgets();

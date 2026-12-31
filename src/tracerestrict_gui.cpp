@@ -5055,7 +5055,7 @@ private:
 	{
 		/* Highlight the slot if a vehicle is dragged over it */
 		if (item.item == this->slot_over) {
-			GfxFillRect(draw_area, GetColourGradient(Colours::Grey, Shade::Lightest));
+			GfxFillRect(draw_area, GetThemedColour(GetColourGradient(Colours::Grey, Shade::Lightest), ThemeColour::CardLine));
 		}
 
 		const bool rtl = _current_text_dir == TD_RTL;

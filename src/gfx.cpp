@@ -1584,6 +1584,29 @@ void RedrawScreenRect(int left, int top, int right, int bottom)
 	VideoDriverBase::GetInstance()->MakeDirty(left, top, right - left, bottom - top);
 }
 
+/**
+ * Redraw all the areas in #_dirty_blocks.
+ *
+ * The map is drawn first in all of the areas, as windows can only be blended over it once it is complete.
+ * That way the threads which draw the map have to be waited for only once.
+ */
+static void RedrawDirtyBlocks()
+{
+	if (_dirty_blocks.empty()) return;
+
+	if (_cursor.visible) UndrawMouseCursor();
+	if (_networking) NetworkUndrawChatMessage();
+
+	for (const Rect &r : _dirty_blocks) {
+		assert(r.right <= _screen.width && r.bottom <= _screen.height);
+		DrawOverlappedWindowForAll(r.left, r.top, r.right, r.bottom, WindowLayers::Main);
+	}
+	for (const Rect &r : _dirty_blocks) {
+		DrawOverlappedWindowForAll(r.left, r.top, r.right, r.bottom, WindowLayers::Others);
+		VideoDriverBase::GetInstance()->MakeDirty(r.left, r.top, r.right - r.left, r.bottom - r.top);
+	}
+}
+
 /** Something which hides a part of the viewport being drawn. */
 struct ViewportOcclusion : Rect {
 	bool see_through; ///< Whether the viewport can still be seen, so all windows here are to be redrawn.
@@ -1877,9 +1900,7 @@ void DrawDirtyBlocks()
 
 		dpi_backup.Restore();
 
-		for (const Rect &r : _dirty_blocks) {
-			RedrawScreenRect(r.left, r.top, r.right, r.bottom);
-		}
+		RedrawDirtyBlocks();
 		if (unlikely(HasBit(_gfx_debug_flags, GDF_SHOW_RECT_DIRTY))) {
 			ViewportDoDrawProcessAllPending();
 			for (const Rect &r : _dirty_blocks) {
@@ -1894,9 +1915,7 @@ void DrawDirtyBlocks()
 			SetDirtyBlocks(r.left, r.top, r.right, r.bottom);
 		}
 		_pending_dirty_blocks.clear();
-		for (const Rect &r : _dirty_blocks) {
-			RedrawScreenRect(r.left, r.top, r.right, r.bottom);
-		}
+		RedrawDirtyBlocks();
 		_dirty_blocks.clear();
 	}
 	ViewportDoDrawProcessAllPending();

@@ -290,7 +290,7 @@ static void StationsWndShowStationRating(int left, int right, int y, CargoType c
 	int padding = ScaleGUITrad(1);
 	int width = right - left;
 	PixelColour colour = cs->rating_colour;
-	TextColour tc = GetContrastColour(colour);
+	ExtendedTextColour tc = GetContrastColour(colour);
 	uint w = std::min(amount + 5, units_full) * width / units_full;
 
 	int height = GetCharacterHeight(FontSize::Small) + padding - 1;
@@ -3649,10 +3649,10 @@ public:
 	void DrawWidget(const Rect &r, WidgetID widget) const override
 	{
 		/* draw widget outlines */
-		GfxFillRect(r.left, r.top, r.right, r.top + WidgetDimensions::scaled.bevel.top - 1, PC_BLACK);
-		GfxFillRect(r.left, r.bottom - WidgetDimensions::scaled.bevel.bottom + 1, r.right, r.bottom, PC_BLACK);
-		GfxFillRect(r.left, r.top, r.left + WidgetDimensions::scaled.bevel.left - 1,  r.bottom, PC_BLACK);
-		GfxFillRect(r.right - WidgetDimensions::scaled.bevel.right + 1, r.top, r.right, r.bottom, PC_BLACK);
+		GfxFillRect(r.left, r.top, r.right, r.top + WidgetDimensions::scaled.bevel.top - 1, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
+		GfxFillRect(r.left, r.bottom - WidgetDimensions::scaled.bevel.bottom + 1, r.right, r.bottom, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
+		GfxFillRect(r.left, r.top, r.left + WidgetDimensions::scaled.bevel.left - 1,  r.bottom, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
+		GfxFillRect(r.right - WidgetDimensions::scaled.bevel.right + 1, r.top, r.right, r.bottom, GetThemedColour(PC_BLACK, ThemeColour::ButtonLine));
 
 		int y = r.top + WidgetDimensions::scaled.framerect.top + 1;
 		const int left0 = r.left + WidgetDimensions::scaled.framerect.left + 1;
@@ -4147,40 +4147,40 @@ struct TicketQueryWindow : Window {
 					area.left + area.Width() * bounds[col + 1] / 100 - pad, y, value,
 					ExtendedTextColour{colour, {ExtendedTextColourFlag::NoShade}});
 		};
-		GfxFillRect(area, GREY_SCALE(14));
-		GfxFillRect(area.WithHeight(HeaderHeight()), Shade(Shade::Dark));
+		GfxFillRect(area, GetThemedColour(GREY_SCALE(14), ThemeColour::Window));
+		GfxFillRect(area.WithHeight(HeaderHeight()), GetThemedColour(Shade(Shade::Dark), ThemeColour::Button));
 		constexpr StringID headers[] = {STR_TQ_SERVICE, STR_TQ_STATIONS, STR_TQ_TIMES, STR_TQ_ELAPSED, STR_TQ_STOCK, STR_TQ_FARE};
 		for (size_t col = 0; col < std::size(headers); ++col) cell(col, area.top + ScaleGUITrad(2), GetString(headers[col]), PC_WHITE);
 
 		int y = area.top + HeaderHeight();
-		if (lines.empty() && (searched || query_pending || query != nullptr)) DrawString(area.left + pad, area.right, y + pad, QueryStatus(), PC_BLACK);
+		if (lines.empty() && (searched || query_pending || query != nullptr)) DrawString(area.left + pad, area.right, y + pad, QueryStatus(), GetThemedColour(PC_BLACK, ThemeColour::Text));
 		for (size_t i = scroll->GetPosition(); i < lines.size() && y + RowHeight() <= area.bottom + 1; ++i, y += RowHeight()) {
 			const auto &line = lines[i];
 			const auto &o = offers[line.offer];
 			const Rect row = area.WithY(y, y + RowHeight() - 1);
 			if (line.detail != 0) {
-				GfxFillRect(row, Shade(Shade::Lighterest));
+				GfxFillRect(row, GetThemedColour(Shade(Shade::Lighterest), ThemeColour::Button));
 				const auto &detail = o.detail[line.detail - 1];
 				int text_left = row.left + 3 * pad;
 				const int title_y = y + (detail.journey.empty() ? (RowHeight() - line_height) / 2 : ScaleGUITrad(2));
 				if (Vehicle::IsValidID(detail.vehicle)) text_left += DrawVehicleTypeIcon(detail.vehicle, text_left, row.right - pad, title_y) + pad;
-				const ExtendedTextColour ink{PC_BLACK, {ExtendedTextColourFlag::NoShade}};
+				const ExtendedTextColour ink{GetThemedColour(PC_BLACK, ThemeColour::Text), {ExtendedTextColourFlag::NoShade}};
 				DrawString(text_left, row.right - pad, title_y, detail.title, ink);
 				if (!detail.journey.empty()) DrawString(row.left + 3 * pad, row.right - pad, title_y + line_height, detail.journey, ink);
 				continue;
 			}
-			GfxFillRect(row.WithY(row.bottom, row.bottom), GetColourGradient(Colours::Grey, Shade::Light));
+			GfxFillRect(row.WithY(row.bottom, row.bottom), GetThemedColour(GetColourGradient(Colours::Grey, Shade::Light), ThemeColour::CardLine));
 			const int top = y + ScaleGUITrad(2);
 			const int bottom = top + line_height;
-			cell(0, top, (o.open ? "− " : "+ ") + o.summary, PC_BLACK);
-			cell(0, bottom, o.kind, PC_BLACK);
-			cell(1, top, origin_name, PC_BLACK);
-			cell(1, bottom, destination_name, PC_BLACK);
-			cell(2, top, o.departure, PC_BLACK);
-			cell(2, bottom, o.arrival_time, PC_BLACK);
-			cell(3, top, o.duration, PC_BLACK);
-			cell(4, top, o.availability, o.available ? GetColourGradient(Colours::DarkGreen, Shade::Darker) : PC_BLACK);
-			cell(5, top, o.price, PC_VERY_DARK_BROWN);
+			cell(0, top, (o.open ? "− " : "+ ") + o.summary, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(0, bottom, o.kind, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(1, top, origin_name, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(1, bottom, destination_name, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(2, top, o.departure, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(2, bottom, o.arrival_time, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(3, top, o.duration, GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(4, top, o.availability, o.available ? (IsDrawingDarkTheme() ? GetColourGradient(Colours::Green, Shade::Lightest) : GetColourGradient(Colours::DarkGreen, Shade::Darker)) : GetThemedColour(PC_BLACK, ThemeColour::Text));
+			cell(5, top, o.price, GetThemedColour(PC_VERY_DARK_BROWN, ThemeColour::GoldText));
 		}
 	}
 	void OnResize() override

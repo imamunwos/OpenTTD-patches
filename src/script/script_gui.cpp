@@ -8,6 +8,7 @@
 /** @file script_gui.cpp %Window for configuring the Scripts. */
 
 #include "../stdafx.h"
+#include "../widget_style.h"
 #include "../table/sprites.h"
 #include "../error.h"
 #include "../settings_gui.h"
@@ -914,7 +915,7 @@ struct ScriptDebugWindow : public Window {
 			/* Check if the current line should be highlighted */
 			if (std::distance(std::begin(log), it) == this->highlight_row) {
 				fr.bottom = fr.top + this->resize.step_height - 1;
-				GfxFillRect(fr, PC_BLACK);
+				GfxFillRect(fr, GetThemedColour(PC_BLACK, ThemeColour::WindowLine));
 				if (colour == TextColour::Black) colour = TextColour::White; // Make black text readable by inverting it to white.
 			}
 
