@@ -1052,6 +1052,14 @@ CommandCost CmdBuildRoad(DoCommandFlags flags, TileIndex tile, RoadBits pieces, 
 	if (!ValParamRoadType(rt)) return CMD_ERROR;
 	if (flags.Test(DoCommandFlag::Town) && !MayTownModifyRoad(tile)) return CMD_ERROR;
 
+	/* A road that leads to the flat head of a bridge would turn the head into a ramp again, and cut off
+	 * the elevated road that it joins. Towns in particular like to continue the road of a bridge. */
+	for (DiagDirection dir : EnumRange(DiagDirection::End)) {
+		if (!pieces.Any(DiagDirToRoadBits(dir))) continue;
+		const TileIndex head = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+		if (IsValidTile(head) && IsRaisedBridgeHead(head) && GetTunnelBridgeDirection(head) == dir) return CommandCost(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
+	}
+
 	Slope tileh = GetTileSlope(tile);
 	RoadTramType rtt = GetRoadTramType(rt);
 

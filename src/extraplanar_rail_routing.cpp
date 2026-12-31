@@ -285,13 +285,16 @@ static UndergroundConnections SearchUnderground(TileIndex entrance, TileIndex de
 			}
 			/* An exit immediately backed by an entrance is a portal-to-portal
 			 * link, not a surface outlet. Continue on the extraplanar rail beyond
-			 * the entrance; otherwise the search would stop at a bare portal. */
+			 * the entrance; otherwise the search would stop at a bare portal.
+			 * The track on either side may be a slope or a curve, as where a line
+			 * runs from a deck straight into the ground: the ordinary step of this
+			 * search decides which way it can be followed. */
 			const TileIndex link_tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(travel));
 			const TileIndex prev_tile = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(ReverseDiagDir(travel)));
 			const TileIndex after_tile = IsValidTile(link_tile) ? AddTileIndexDiffCWrap(link_tile, TileIndexDiffCByDiagDir(travel)) : INVALID_TILE;
-			const auto *prev_rail = IsValidTile(prev_tile) ? GetExtraplanarRailPieceExact(level, prev_tile) : nullptr;
+			const auto *prev_rail = IsValidTile(prev_tile) ? FindExtraplanarRailPieceConst(level, prev_tile) : nullptr;
 			const auto link_portal = GetExtraplanarPortalInfo(link_tile);
-			const auto *after_rail = (IsValidTile(after_tile) && link_portal.has_value()) ? GetExtraplanarRailPieceExact(link_portal->level, after_tile) : nullptr;
+			const auto *after_rail = (IsValidTile(after_tile) && link_portal.has_value()) ? FindExtraplanarRailPieceConst(link_portal->level, after_tile) : nullptr;
 			const bool link_ok = route == nullptr || tile != destination;
 			if (link_ok && link_portal.has_value() && link_portal->surface_level == exit_portal->surface_level &&
 					link_portal->inward_dir == travel &&
@@ -299,9 +302,8 @@ static UndergroundConnections SearchUnderground(TileIndex entrance, TileIndex de
 					(train != nullptr ? IsInfraUsageAllowed(VehicleType::Train, train->owner, link_portal->owner) : link_portal->owner == owner) &&
 					prev_rail != nullptr && after_rail != nullptr &&
 					can_use_rail(*prev_rail) && can_use_rail(*after_rail) &&
-					prev_rail->uphill == DiagDirection::Invalid && after_rail->uphill == DiagDirection::Invalid &&
-					HasBit(prev_rail->bits, DiagDirToDiagTrack(travel)) &&
-					HasBit(after_rail->bits, DiagDirToDiagTrack(travel)) &&
+					(prev_rail->bits & DiagdirReachesTracks(ReverseDiagDir(travel))) != TRACK_BIT_NONE &&
+					(after_rail->bits & DiagdirReachesTracks(travel)) != TRACK_BIT_NONE &&
 					(allow_step == nullptr || (*allow_step)(MakeExtraplanarPortalStep(*link_portal, false)))) {
 				const auto link_type = GetRailTypeByLabel(UnflattenNewGRFLabel<RailTypeLabel>(after_rail->label));
 				const Trackdir link_td = DiagDirToDiagTrackdir(travel);
@@ -891,6 +893,22 @@ static bool IsBuriedBufferEnd(const ExtraplanarRouteStep &step)
 	return !IsValidTile(beyond) || !HasExtraplanarRailPiece(step.exit_level, beyond);
 }
 
+/** Is the workshop that a train is ordered to out of reach from both of its ends? It then
+ * takes two turnarounds, for example from one platform to the workshop behind the next. */
+bool IsOrderedBuriedDepotUnreachable(const Train *train)
+{
+	const auto target = GetBuriedRouteTarget(train);
+	const auto head = GetTrainBuriedPosition(train->GetMovingFront());
+	const auto tail = GetTrainBuriedPosition(train->GetMovingBack());
+	if (target.depot == DepotID::Invalid() || !head.has_value() || !tail.has_value()) return false;
+	for (const auto &from : {*head, ReverseBuriedStep(*tail)}) {
+		std::vector<UndergroundRouteStep> route;
+		FindBuriedFacilityRoute(train, from.tile, target, &from, route);
+		if (!route.empty() || PlanUndergroundExitFrom(train, from.tile, route, &from) != INVALID_TILE) return false;
+	}
+	return true;
+}
+
 /** Reverse at a stop only when a route towards the actual order is available behind us. */
 bool ShouldReverseAtBuriedDeadEnd(const Train *train)
 {
@@ -910,6 +928,9 @@ bool ShouldReverseAtBuriedDeadEnd(const Train *train)
 		FindUnassignedWorkshopRoute(train, back.tile, &back, route);
 		return !route.empty();
 	}
+	/* A workshop on this layer is reached without any outlet, for example the
+	 * one at the other end of a line for a train that stands at a platform. */
+	if (GetOrderedBuriedRailDepot(train->current_order) != nullptr) return ShouldReverseForBuriedStation(train);
 	if (PlanUndergroundExitFrom(train, head->tile, route, &*head) != INVALID_TILE) return false;
 	const auto reversed = ReverseBuriedStep(*tail);
 	return PlanUndergroundExitFrom(train, reversed.tile, route, &reversed) != INVALID_TILE;

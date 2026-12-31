@@ -223,6 +223,8 @@ static TrackdirBits GetBuriedRoadTrackdirs(const BuriedRoad &piece, const RoadVe
 	}
 	RoadBits bits = static_cast<RoadBits>(piece.bits & ROAD_ALL.base());
 	if (piece.uphill != DiagDirection::Invalid) bits &= AxisToRoadBits(DiagDirToAxis(piece.uphill));
+	/* Older games can have a drive-through stop on a junction. Vehicles only go straight through it. */
+	if (piece.stop_kind == 1) bits &= AxisToRoadBits(static_cast<Axis>(piece.stop_axis));
 	const uint multiplier = (piece.one_way.Test(DisallowedRoadDirection::Southbound) ? 0 : 1) |
 			(piece.one_way.Test(DisallowedRoadDirection::Northbound) ? 0 : 0x100);
 	return static_cast<TrackdirBits>(static_cast<uint>(_road_trackbits[bits.base()]) * multiplier);
@@ -1280,6 +1282,10 @@ static CommandCost BuriedRoadStationAt(DoCommandFlags flags, TileIndex tile, int
 		if (auto site = CheckElevatedPlatformSite(level, tile, false); site.Failed()) return site;
 	}
 	const RoadBits stop_bits = kind == 2 ? DiagDirToRoadBits(dir) : AxisToRoadBits(DiagDirToAxis(dir));
+	/* A drive-through stop is straight, as on the surface: a vehicle cannot turn off on it. */
+	if (kind == 1 && road != _buried_roads.end() && (static_cast<RoadBits>(road->second.bits & ROAD_ALL.base()) & ~stop_bits).Any()) {
+		return CommandCost(STR_ERROR_DRIVE_THROUGH_CORNER);
+	}
 	if (kind == 2 && road != _buried_roads.end() && road->second.one_way.Any()) return CommandCost(STR_ERROR_CROSSING_ON_ONEWAY_ROAD);
 	if (road == _buried_roads.end() || !(static_cast<RoadBits>(road->second.bits) & stop_bits).All(stop_bits)) {
 		if (road != _buried_roads.end()) {
@@ -1436,6 +1442,20 @@ CommandCost CmdBuriedRoadStation(DoCommandFlags flags, TileIndex end, TileIndex 
 	if (!any) return first_error;
 	if (flags.Test(DoCommandFlag::Execute)) NotifyBuriedRoadLayoutChange();
 	return cost;
+}
+
+RoadType RoadVehicle::GetTrackRoadType() const
+{
+	const RoadTramType rtt = GetRoadTramType(this->roadtype);
+	RoadType rt = INVALID_ROADTYPE;
+	if (this->buried_level != INT16_MIN) {
+		/* The map tile belongs to something else, for example water below a deck. */
+		const auto road = FindBuriedRoadTile(this->buried_level, this->tile);
+		if (road != _buried_roads.end()) rt = static_cast<RoadType>(road->second.roadtype);
+	} else if (MayHaveRoad(this->tile)) {
+		rt = GetRoadType(this->tile, rtt);
+	}
+	return rt < ROADTYPE_END && GetRoadTramType(rt) == rtt ? rt : this->roadtype;
 }
 
 /** The road stop object serving a buried tile, or nullptr. */

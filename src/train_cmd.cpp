@@ -151,6 +151,7 @@ static void CheckIfTrainNeedsService(Train *v);
 static void CheckNextTrainTile(Train *moving_front);
 static bool IsHoldingForCouple(const Train *train);
 static void TrainEnterStation(Train *v, StationID station);
+static std::optional<int> LayeredStationStopDistance(const Train *front);
 static void ReverseTrainDirection(Train *consist, bool during_split = false);
 static void UnreserveBridgeTunnelTile(TileIndex tile);
 static bool CheckTrainStayInWormHolePathReserve(Train *consist, Train *moving_front, TileIndex tile, bool approaching = false);
@@ -2028,6 +2029,30 @@ static bool FinishBuriedWaypointRunoutAtBoundary(Train *train)
 	return true;
 }
 
+static FindDepotData FindClosestTrainDepot(const Train *v, int max_distance);
+static DepotID GetFoundTrainDepotID(const FindDepotData &result);
+
+/** A train can end up at a dead end from which the workshop it was sent to is only reachable by turning
+ * round twice. Send it to the closest one it can reach instead of leaving it there. */
+static bool RedirectFromUnreachableBuriedDepot(Train *train)
+{
+	if (!train->current_order.IsType(OT_GOTO_DEPOT) || train->current_order.GetDepotOrderType().Test(OrderDepotTypeFlag::PartOfOrders) ||
+			!IsOrderedBuriedDepotUnreachable(train)) return false;
+	const FindDepotData found = FindClosestTrainDepot(train, 0);
+	if (found.best_length == UINT_MAX) return false;
+	const DepotID depot = GetFoundTrainDepotID(found);
+	if (train->current_order.GetDestination() == depot) return false;
+	train->current_order.SetDestination(depot);
+	train->dest_tile = found.tile;
+	SetWindowWidgetDirty(WindowClass::VehicleView, train->index, WID_VV_START_STOP);
+	if (found.reverse) {
+		ReverseTrainDirection(train);
+	} else {
+		ReplanBuriedSuffix(train);
+	}
+	return true;
+}
+
 /** Build the next underground block on simulation ticks, even when a train
  * is at rest at its last reserved pixel. Speed/UI queries remain read-only. */
 static bool WaitAtBuriedSignal(Train *train)
@@ -2077,6 +2102,7 @@ static bool WaitAtBuriedSignal(Train *train)
 		}
 		bool needs_following_block = false;
 		bool found_front = false;
+		bool physical_at_end = false;
 		{
 			const auto &path = claims.at(train->index);
 			const auto end = path.route.begin() + path.end;
@@ -2087,6 +2113,7 @@ static bool WaitAtBuriedSignal(Train *train)
 			const auto physical = FindTrainBuriedStep(front, begin, end);
 			if (physical != end) {
 				found_front = true;
+				physical_at_end = physical + 1 == end;
 				int distance = std::max(0, GetTileMarginInFrontOfTrain(front));
 				for (auto step = std::next(physical); step != end; ++step) distance += BuriedTrackLength(*step);
 				needs_following_block = !train->UsingRealisticBraking() || distance <= retry_distance;
@@ -2105,6 +2132,13 @@ static bool WaitAtBuriedSignal(Train *train)
 							return true;
 						}
 					}
+				}
+				/* A train that turned around on the platform, for example after a cancelled
+				 * depot visit, can start beyond the stopping point and never pass it. */
+				if (train->cur_speed == 0 && train->reverse_distance == 0 && physical + 1 == end && path.end == path.route.size() &&
+						train->current_order.IsType(OT_GOTO_STATION) && LayeredStationStopDistance(front).value_or(1) <= 0) {
+					TrainEnterStation(train, train->current_order.GetDestination().ToStationID());
+					return true;
 				}
 				const auto exit = std::find_if(physical, end, IsBuriedPortalExit);
 				if (exit != end && !IsChainedBuriedPortalExit(path.route, exit - path.route.begin())) ReserveBuriedExitAhead(train, &*physical, &*exit);
@@ -2130,7 +2164,10 @@ static bool WaitAtBuriedSignal(Train *train)
 				const auto *workshop = depot ? GetOrderedBuriedRailDepot(train->current_order) : nullptr;
 				const bool at_workshop = workshop != nullptr && last.tile == workshop->xy &&
 						last.entry_level == workshop->buried_level && last.exit_level == workshop->buried_level;
-				if (!at_workshop && (couple || depot || (suffix_retry && unassigned) || !GetBuriedPlatformPosition(last, target.base()).has_value() || train->last_station_visited == target)) {
+				/* A train that turned around on the platform, for example after a cancelled depot
+				 * visit, only holds the track it stands on. That can end before the stopping point. */
+				const bool short_of_stop = train->cur_speed == 0 && physical_at_end && LayeredStationStopDistance(front).value_or(0) > 0;
+				if (!at_workshop && (couple || depot || (suffix_retry && unassigned) || short_of_stop || !GetBuriedPlatformPosition(last, target.base()).has_value() || train->last_station_visited == target)) {
 					ReplanBuriedSuffix(train);
 				}
 			}
@@ -2149,6 +2186,7 @@ static bool WaitAtBuriedSignal(Train *train)
 							train->flags.Test(VehicleRailFlag::Reversed) != was_reversed) ReplanBuriedSuffix(train);
 					return true;
 				}
+				if (RedirectFromUnreachableBuriedDepot(train)) return true;
 			}
 		}
 	}
@@ -16203,7 +16241,8 @@ static bool TrainLocoHandler(Train *consist, bool mode, bool &depot_departure_ti
 		DiagDirection dir = VehicleExitDir(moving_front->GetMovingDirection(), moving_front->track);
 		if (IsRailDepotTile(moving_front->tile) || IsTileType(moving_front->tile, TileType::TunnelBridge)) dir = DiagDirection::Invalid;
 
-		if (!IsHoldingForCouple(consist) && (UpdateSignalsOnSegment(moving_front->tile, dir, consist->owner) == SigSegState::Path || _settings_game.pf.reserve_paths)) {
+		/* On a deck or underground, the map tile belongs to something else, for example a road bridge. */
+		if (!IsHoldingForCouple(consist) && (IsTrainOnBuriedRail(moving_front) || UpdateSignalsOnSegment(moving_front->tile, dir, consist->owner) == SigSegState::Path || _settings_game.pf.reserve_paths)) {
 			TryPathReserve(consist, true, true);
 		}
 		consist->flags.Reset(VehicleRailFlag::LeavingStation);

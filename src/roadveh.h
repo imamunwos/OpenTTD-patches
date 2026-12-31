@@ -186,6 +186,8 @@ struct RoadVehicle final : public GroundVehicle<RoadVehicle, VehicleType::Road> 
 	Money GetRunningCost() const override;
 	int GetDisplayImageWidth(Point *offset = nullptr) const;
 	bool IsInDepot() const override { return this->state == RVSB_IN_DEPOT; }
+	/** Get the type of the road under the wheels, on whichever level this vehicle is. */
+	RoadType GetTrackRoadType() const;
 	bool Tick() override;
 	void OnNewDay() override;
 	void OnPeriodic() override;
@@ -377,7 +379,7 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint16_t GetMaxTrackSpeed() const
 	{
-		return GetRoadTypeInfo(GetRoadType(this->tile, GetRoadTramType(this->roadtype)))->max_speed;
+		return GetRoadTypeInfo(this->GetTrackRoadType())->max_speed;
 	}
 
 	/**
