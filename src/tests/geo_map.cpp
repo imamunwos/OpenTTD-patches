@@ -295,7 +295,7 @@ TEST_CASE("GeoMap - rivers that end near other ones")
 		for (uint col = 0; col < 8; col++) map.levels[row * 64 + col] = 0;
 	}
 	/* The first one ends before there is anything to flow into. */
-	const std::vector<GeoWater> rivers = {MakeWater(settings, {{40, 5}, {40, 45}}), MakeWater(settings, {{60, 50}, {2, 50}})};
+	const std::vector<GeoWater> rivers = {MakeWater(settings, {{40.5, 5}, {40.5, 45}}), MakeWater(settings, {{60, 50.5}, {2, 50.5}})};
 	AddGeoMapWater(settings, {}, rivers, map);
 
 	std::vector<std::pair<int, int>> todo{{20, 40}};
