@@ -463,6 +463,7 @@ static_assert(std::size(_num_inds) == to_underlying(IndustryDensity::End));
 
 struct GenerateLandscapeWindow : public Window {
 	bool geo_map = false; ///< Whether this is a heightmap of a real place, which has its own towns.
+	bool geo_water = false; ///< Whether this is a heightmap of a real place, which has its own lakes and rivers.
 	WidgetID widget_id{};
 	uint x = 0;
 	uint y = 0;
@@ -494,6 +495,14 @@ struct GenerateLandscapeWindow : public Window {
 		if (this->geo_map) {
 			/* The positions of the towns only match when the map has the same shape and orientation. */
 			this->SetWidgetsDisabledState(true, WID_GL_MAPSIZE_X_PULLDOWN, WID_GL_MAPSIZE_Y_PULLDOWN, WID_GL_HEIGHTMAP_ROTATION_PULLDOWN);
+			_settings_newgame.game_creation.heightmap_rotation = HM_CLOCKWISE;
+			if (auto info = GetGeoMapInfo(_file_to_saveload.name); info.has_value()) {
+				this->geo_water = true;
+				_settings_newgame.game_creation.map_x = FindFirstBit(info->rows);
+				_settings_newgame.game_creation.map_y = FindFirstBit(info->cols);
+				_settings_newgame.game_creation.heightmap_height = info->height_levels;
+				this->SetWidgetsDisabledState(true, WID_GL_HEIGHTMAP_HEIGHT_TEXT, WID_GL_RIVER_PULLDOWN);
+			}
 		}
 		this->SetWidgetDisabledState(WID_GL_INDUSTRY_PULLDOWN, _game_mode == GameMode::Editor);
 
@@ -562,7 +571,7 @@ struct GenerateLandscapeWindow : public Window {
 				return GetString(_sea_lakes[_settings_newgame.difficulty.quantity_sea_lakes]);
 
 			case WID_GL_HEIGHTMAP_NAME_TEXT: return this->name.GetDecodedString();
-			case WID_GL_RIVER_PULLDOWN:      return GetString(_rivers[_settings_newgame.game_creation.amount_of_rivers]);
+			case WID_GL_RIVER_PULLDOWN:      return this->geo_water ? GetString(STR_GEO_MAP_RIVERS) : GetString(_rivers[_settings_newgame.game_creation.amount_of_rivers]);
 			case WID_GL_SMOOTHNESS_PULLDOWN: return GetString(_smoothness[_settings_newgame.game_creation.tgen_smoothness]);
 			case WID_GL_VARIETY_PULLDOWN:    return GetString(_variety[_settings_newgame.game_creation.variety]);
 			case WID_GL_AVERAGE_HEIGHT_PULLDOWN: return GetString(_average_height[to_underlying(_settings_newgame.game_creation.average_height)]);
@@ -648,8 +657,8 @@ struct GenerateLandscapeWindow : public Window {
 
 		/* Update availability of decreasing / increasing start date and snow level */
 		if (mode == GLWM_HEIGHTMAP) {
-			this->SetWidgetDisabledState(WID_GL_HEIGHTMAP_HEIGHT_DOWN, _settings_newgame.game_creation.heightmap_height <= MIN_HEIGHTMAP_HEIGHT);
-			this->SetWidgetDisabledState(WID_GL_HEIGHTMAP_HEIGHT_UP, _settings_newgame.game_creation.heightmap_height >= GetMapHeightLimit());
+			this->SetWidgetDisabledState(WID_GL_HEIGHTMAP_HEIGHT_DOWN, this->geo_water || _settings_newgame.game_creation.heightmap_height <= MIN_HEIGHTMAP_HEIGHT);
+			this->SetWidgetDisabledState(WID_GL_HEIGHTMAP_HEIGHT_UP, this->geo_water || _settings_newgame.game_creation.heightmap_height >= GetMapHeightLimit());
 		}
 		this->SetWidgetDisabledState(WID_GL_START_DATE_DOWN, _settings_newgame.game_creation.starting_year <= CalTime::MIN_YEAR);
 		this->SetWidgetDisabledState(WID_GL_START_DATE_UP,   _settings_newgame.game_creation.starting_year >= CalTime::MAX_YEAR);

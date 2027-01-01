@@ -185,6 +185,143 @@ TEST_CASE("GeoMap - errors of the elevation")
 	CHECK(tile->elevation == expected);
 }
 
+/** Get a lake or river with points in map tiles. @return The lake or river. */
+static GeoWater MakeWater(const GeoMapSettings &settings, std::initializer_list<std::pair<double, double>> points)
+{
+	GeoWater water;
+	water.importance = 10000;
+	water.min = {1, 1};
+	for (auto [col, row] : points) {
+		const GeoPoint p{settings.centre.x + settings.GetWidth() * ((col + 0.5) / settings.cols - 0.5), settings.centre.y + settings.GetHeight() * ((row + 0.5) / settings.rows - 0.5)};
+		water.points.push_back(p);
+		water.min = {std::min(water.min.x, p.x), std::min(water.min.y, p.y)};
+		water.max = {std::max(water.max.x, p.x), std::max(water.max.y, p.y)};
+	}
+	return water;
+}
+
+TEST_CASE("GeoMap - limiting slopes")
+{
+	std::vector<uint8_t> levels(25, 9);
+	levels[12] = 2;
+	LimitGeoMapSlopes(levels, 5, 5);
+	CHECK(levels == std::vector<uint8_t>{6, 5, 4, 5, 6, 5, 4, 3, 4, 5, 4, 3, 2, 3, 4, 5, 4, 3, 4, 5, 6, 5, 4, 5, 6});
+}
+
+TEST_CASE("GeoMap - lakes and rivers")
+{
+	GeoMapSettings settings;
+	settings.centre = GeoProject(35.6, 139.6);
+	settings.rows = settings.cols = 64;
+	settings.width_km = 64;
+
+	GeoMap map;
+	map.rows = map.cols = 64;
+	map.levels.resize(64 * 64);
+	/* Sea in the west, and hills that rise to the east, with bumps. */
+	for (uint row = 0; row < 64; row++) {
+		for (uint col = 8; col < 64; col++) map.levels[row * 64 + col] = 1 + (col - 8) / 4 + (row * 7 + col * 3) % 5 / 4;
+	}
+	const std::vector<GeoWater> lakes = {MakeWater(settings, {{40, 20}, {50, 20}, {50, 30}, {40, 30}})};
+	/* One river diagonally through the lake to the sea, and one that flows into it. */
+	const std::vector<GeoWater> rivers = {MakeWater(settings, {{60, 12}, {45, 25}, {4, 50}}), MakeWater(settings, {{58, 55}, {30, 34.1}})};
+	AddGeoMapWater(settings, lakes, rivers, map);
+
+	/* The game does not have to change any slope. */
+	auto limited = map.levels;
+	LimitGeoMapSlopes(limited, 64, 64);
+	CHECK(limited == map.levels);
+
+	uint lake_tiles = 0;
+	uint river_tiles = 0;
+	uint unusable = 0;
+	const uint lake_level = map.levels[25 * 64 + 45];
+	bool lake_flat = true;
+	for (uint row = 0; row < 63; row++) {
+		for (uint col = 0; col < 63; col++) {
+			const auto type = static_cast<GeoWaterType>(map.water[row * 64 + col]);
+			if (type == GeoWaterType::None) continue;
+			if (!IsGeoRiverSlope(map.levels, 64, row, col)) unusable++;
+			if (type == GeoWaterType::River) river_tiles++;
+			if (type != GeoWaterType::Lake) continue;
+			lake_tiles++;
+			for (uint pos : {row * 64 + col, row * 64 + col + 1, row * 64 + col + 64, row * 64 + col + 65}) {
+				if (map.levels[pos] != lake_level) lake_flat = false;
+			}
+		}
+	}
+	CHECK(unusable == 0);
+	CHECK(lake_tiles == 100);
+	CHECK(lake_flat);
+	CHECK(lake_level > 5);
+	CHECK(river_tiles > 80);
+
+	/* From the source of the second river, the water reaches the sea without gaps, and never goes up. */
+	auto is_water = [&](int row, int col) { return map.water[row * 64 + col] != 0 || map.levels[row * 64 + col] == 0; };
+	std::vector<std::pair<int, int>> todo;
+	std::vector<bool> seen(64 * 64);
+	for (int row = 50; row < 60; row++) {
+		for (int col = 54; col < 62; col++) {
+			if (todo.empty() && is_water(row, col)) todo.emplace_back(row, col);
+		}
+	}
+	REQUIRE(!todo.empty());
+	bool sea = false;
+	for (size_t i = 0; i < todo.size(); i++) {
+		const auto [row, col] = todo[i];
+		if (map.levels[row * 64 + col] == 0) sea = true;
+		for (auto [dr, dc] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+			const int r = row + dr;
+			const int c = col + dc;
+			if (r < 0 || c < 0 || r >= 63 || c >= 63 || seen[r * 64 + c] || !is_water(r, c)) continue;
+			seen[r * 64 + c] = true;
+			todo.emplace_back(r, c);
+		}
+	}
+	CHECK(sea);
+}
+
+TEST_CASE("GeoMap - rivers that end near other ones")
+{
+	GeoMapSettings settings;
+	settings.centre = GeoProject(35.6, 139.6);
+	settings.rows = settings.cols = 64;
+	settings.width_km = 64;
+
+	GeoMap map;
+	map.rows = map.cols = 64;
+	map.levels.assign(64 * 64, 3);
+	for (uint row = 0; row < 64; row++) {
+		for (uint col = 0; col < 8; col++) map.levels[row * 64 + col] = 0;
+	}
+	/* The first one ends before there is anything to flow into. */
+	const std::vector<GeoWater> rivers = {MakeWater(settings, {{40.5, 5}, {40.5, 45}}), MakeWater(settings, {{60, 50.5}, {2, 50.5}})};
+	AddGeoMapWater(settings, {}, rivers, map);
+
+	std::vector<std::pair<int, int>> todo{{20, 40}};
+	REQUIRE(map.water[20 * 64 + 40] != 0);
+	std::vector<bool> seen(64 * 64);
+	uint unusable = 0;
+	bool other = false;
+	for (size_t i = 0; i < todo.size(); i++) {
+		const auto [row, col] = todo[i];
+		if (!IsGeoRiverSlope(map.levels, 64, row, col)) unusable++;
+		if (row == 50) other = true;
+		for (auto [dr, dc] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) {
+			const int pos = (row + dr) * 64 + col + dc;
+			if (seen[pos] || map.water[pos] == 0) continue;
+			seen[pos] = true;
+			todo.emplace_back(row + dr, col + dc);
+		}
+	}
+	CHECK(unusable == 0);
+	CHECK(other);
+
+	auto limited = map.levels;
+	LimitGeoMapSlopes(limited, 64, 64);
+	CHECK(limited == map.levels);
+}
+
 TEST_CASE("GeoMap - town data of other heightmaps")
 {
 	CHECK_FALSE(GetGeoMapTownFile("").has_value());
