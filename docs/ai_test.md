@@ -12,6 +12,8 @@ make ai-test ARGS="--maps 2 --years 4"    # 短く
 make ai-test ARGS="--seed 31 --breakdowns --focus 2"
 ```
 
+どの変更のときに実行するかは [test_policy.md](test_policy.md) で決めます。
+
 Docker を使わない場合は、`python3 utils/ai_test/run.py --openttd <ビルドした openttd>` です。画像セット(OpenGFX)が要ります。
 
 結果は画面と `build/ai-test/report.md` に出ます。各地図のログとセーブは `build/ai-test/seed-<種>/` にあり、セーブはゲームでそのまま開けます。問題が1件でもあれば終了コードは 1 です。
