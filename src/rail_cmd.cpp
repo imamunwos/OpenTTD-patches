@@ -4362,6 +4362,7 @@ static uint GetSignalPosOfTrackdir(Trackdir td)
 		0,  // TRACKDIR_RVREV_NW
 	};
 
+	if (td >= TRACKDIR_END) NOT_REACHED();
 	return trackdir_to_pos[td];
 }
 

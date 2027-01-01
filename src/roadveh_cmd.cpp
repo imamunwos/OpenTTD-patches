@@ -2279,7 +2279,7 @@ again:
 					GetBuriedRoadStopKind(tile, tile_level) == 1 && !IsReversingRoadTrackdir(dir)) {
 				/* The same for a drive-through stop: masking the state of a bend can give
 				 * the opposite or the crossing direction. */
-				v->state = RVSB_IN_DT_ROAD_STOP | (dir & RVSB_ROAD_STOP_TRACKDIR_MASK);
+				v->state = RVSB_IN_DT_ROAD_STOP | (to_underlying(dir) & RVSB_ROAD_STOP_TRACKDIR_MASK);
 			}
 			v->frame = start_frame;
 			v->buried_level = tile_level;
