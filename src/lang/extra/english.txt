@@ -3492,3 +3492,26 @@ STR_INDUSTRY_PARTNERS_SHARE                                     :{BLACK}{COMMA}%
 STR_INDUSTRY_PARTNERS_AMOUNT                                    :{BLACK}{COMMA}
 STR_INDUSTRY_PARTNERS_NONE                                      :{BLACK}No partners
 STR_INDUSTRY_PARTNERS_SUMMARY                                   :{BLACK}Meant for partners without a service last month: {ORANGE}{COMMA}
+
+# Notification settings window
+STR_NEWS_MENU_NOTIFICATION_SETTINGS                             :Notification settings
+STR_NOTIFICATION_SETTINGS_CAPTION                               :{WHITE}Notification Settings
+STR_NOTIFICATION_SETTINGS_GROUP_BUSINESS                        :Business
+STR_NOTIFICATION_SETTINGS_GROUP_NEWS                            :Alerts: news
+STR_NOTIFICATION_SETTINGS_GROUP_VEHICLES                        :Alerts: vehicles
+STR_NOTIFICATION_SETTINGS_SHOW_ALL                              :{BLACK}Show all
+STR_NOTIFICATION_SETTINGS_HIDE_ALL                              :{BLACK}Hide all
+STR_NOTIFICATION_SETTINGS_SHOW_ALL_TOOLTIP                      :Turn on everything in this group that is off. What is on already keeps its way of showing
+STR_NOTIFICATION_SETTINGS_HIDE_ALL_TOOLTIP                      :Turn off everything in this group
+STR_CONFIG_SETTING_WARN_STUCK_TRAIN                             :Warn if a train is stuck: {STRING2}
+STR_CONFIG_SETTING_WARN_STUCK_TRAIN_HELPTEXT                    :Trigger messages about trains that wait a long time at a path signal because no path is free
+STR_CONFIG_SETTING_WARN_AUTORENEW_FAILED                        :Warn if renewing or replacing a vehicle fails: {STRING2}
+STR_CONFIG_SETTING_WARN_AUTORENEW_FAILED_HELPTEXT               :Trigger messages about vehicles that could not be renewed or replaced automatically, for example for lack of money
+STR_CONFIG_SETTING_WARN_REFIT_FAILED                            :Warn if an ordered refit fails: {STRING2}
+STR_CONFIG_SETTING_WARN_REFIT_FAILED_HELPTEXT                   :Trigger messages about vehicles that stopped because the refit in their orders failed
+STR_CONFIG_SETTING_WARN_DEPOT_WAIT                              :Tell if a vehicle is waiting in a depot: {STRING2}
+STR_CONFIG_SETTING_WARN_DEPOT_WAIT_HELPTEXT                     :Trigger messages about vehicles that arrived in a depot and stopped there
+STR_CONFIG_SETTING_WARN_AIRCRAFT_RANGE                          :Warn if the destination of an aircraft is out of reach: {STRING2}
+STR_CONFIG_SETTING_WARN_AIRCRAFT_RANGE_HELPTEXT                 :Trigger messages about aircraft that cannot reach or land at their next destination
+STR_CONFIG_SETTING_ENGINE_PREVIEW_OFFER                         :Offers to try new vehicles first: {STRING2}
+STR_CONFIG_SETTING_ENGINE_PREVIEW_OFFER_HELPTEXT                :Show the window in which a manufacturer offers the exclusive use of a new vehicle before it is available to everyone. When disabled you do not get to see the offers, and they expire

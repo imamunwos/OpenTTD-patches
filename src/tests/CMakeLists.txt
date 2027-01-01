@@ -16,6 +16,7 @@ add_test_files(
     landscape_partial_pixel_z.cpp
     linkgraph_incremental_mcf.cpp
     math_func.cpp
+    news_advice.cpp
     orderlist_groups.cpp
     mock_environment.h
     mock_fontcache.h

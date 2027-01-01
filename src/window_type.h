@@ -32,6 +32,7 @@ enum class GameOptionsWindowNumber : uint8_t {
 	GameOptions, ///< Game options.
 	Presets, ///< Settings presets.
 	GeoMap, ///< Map of a real place.
+	Notifications, ///< Notification settings.
 };
 DECLARE_CONVERTIBLE_TO_WINDOW_NUMBER(GameOptionsWindowNumber)
 

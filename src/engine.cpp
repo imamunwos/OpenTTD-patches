@@ -1080,7 +1080,7 @@ void EnginesDailyLoop()
 				 * the line below is just to make AIs not notice that they have a preview if they
 				 * cannot build the vehicle. */
 				if (!IsVehicleTypeDisabled(e->type, true)) AI::NewEvent(e->preview_company, new ScriptEventEnginePreview(i));
-				if (IsInteractiveCompany(e->preview_company)) ShowEnginePreviewWindow(i);
+				if (IsInteractiveCompany(e->preview_company) && _settings_client.gui.engine_preview_offer) ShowEnginePreviewWindow(i);
 			}
 		}
 	}

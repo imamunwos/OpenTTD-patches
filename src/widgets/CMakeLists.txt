@@ -39,6 +39,7 @@ add_files(
     newgrf_debug_widget.h
     newgrf_widget.h
     news_widget.h
+    notification_settings_widget.h
     object_widget.h
     order_widget.h
     orderlist_widget.h

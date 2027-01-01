@@ -905,6 +905,7 @@ SettingsContainer &GetSettingsTree()
 			advisors->Add(new SettingEntry("gui.coloured_news_year"));
 			advisors->Add(new SettingEntry("news_display.general"));
 			advisors->Add(new SettingEntry("news_display.new_vehicles"));
+			advisors->Add(new SettingEntry("gui.engine_preview_offer"));
 			advisors->Add(new SettingEntry("news_display.accident"));
 			advisors->Add(new SettingEntry("news_display.accident_other"));
 			advisors->Add(new SettingEntry("news_display.company_info"));
@@ -917,7 +918,12 @@ SettingsContainer &GetSettingsTree()
 			advisors->Add(new SettingEntry("gui.no_depot_order_warn"));
 			advisors->Add(new SettingEntry("gui.vehicle_income_warn"));
 			advisors->Add(new SettingEntry("gui.lost_vehicle_warn"));
+			advisors->Add(new SettingEntry("gui.stuck_train_warn"));
 			advisors->Add(new SettingEntry("gui.old_vehicle_warn"));
+			advisors->Add(new SettingEntry("gui.autorenew_failed_warn"));
+			advisors->Add(new SettingEntry("gui.refit_failed_warn"));
+			advisors->Add(new SettingEntry("gui.depot_wait_warn"));
+			advisors->Add(new SettingEntry("gui.aircraft_range_warn"));
 			advisors->Add(new SettingEntry("gui.restriction_wait_vehicle_warn"));
 			advisors->Add(new SettingEntry("gui.show_finances"));
 			advisors->Add(new SettingEntry("news_display.economy"));

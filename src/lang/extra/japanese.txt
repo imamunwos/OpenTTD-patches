@@ -2952,3 +2952,26 @@ STR_INDUSTRY_PARTNERS_SHARE                                     :{BLACK}{COMMA}%
 STR_INDUSTRY_PARTNERS_AMOUNT                                    :{BLACK}{COMMA}
 STR_INDUSTRY_PARTNERS_NONE                                      :{BLACK}取引先はありません
 STR_INDUSTRY_PARTNERS_SUMMARY                                   :{BLACK}路線がない取引先の分（先月）: {ORANGE}{COMMA}
+
+# Notification settings window
+STR_NEWS_MENU_NOTIFICATION_SETTINGS                             :通知の設定
+STR_NOTIFICATION_SETTINGS_CAPTION                               :{WHITE}通知の設定
+STR_NOTIFICATION_SETTINGS_GROUP_BUSINESS                        :経営状況
+STR_NOTIFICATION_SETTINGS_GROUP_NEWS                            :アラート（ニュース）
+STR_NOTIFICATION_SETTINGS_GROUP_VEHICLES                        :アラート（自社の輸送機器）
+STR_NOTIFICATION_SETTINGS_SHOW_ALL                              :{BLACK}すべて表示
+STR_NOTIFICATION_SETTINGS_HIDE_ALL                              :{BLACK}すべて非表示
+STR_NOTIFICATION_SETTINGS_SHOW_ALL_TOOLTIP                      :この分類で切になっている通知をすべて表示します。すでに表示しているものの出し方は変わりません
+STR_NOTIFICATION_SETTINGS_HIDE_ALL_TOOLTIP                      :この分類の通知をすべて切にします
+STR_CONFIG_SETTING_WARN_STUCK_TRAIN                             :列車の立ち往生を警告: {STRING}
+STR_CONFIG_SETTING_WARN_STUCK_TRAIN_HELPTEXT                    :空いた経路がなく、経路信号で長時間待っている列車があるときに通知します
+STR_CONFIG_SETTING_WARN_AUTORENEW_FAILED                        :自動更新・自動交換の失敗を警告: {STRING}
+STR_CONFIG_SETTING_WARN_AUTORENEW_FAILED_HELPTEXT               :資金不足などで輸送機器の自動更新や自動交換ができなかったときに通知します
+STR_CONFIG_SETTING_WARN_REFIT_FAILED                            :指令による改造の失敗を警告: {STRING}
+STR_CONFIG_SETTING_WARN_REFIT_FAILED_HELPTEXT                   :指令にある改造ができず、輸送機器が停止したときに通知します
+STR_CONFIG_SETTING_WARN_DEPOT_WAIT                              :車庫で待機中の輸送機器を通知: {STRING}
+STR_CONFIG_SETTING_WARN_DEPOT_WAIT_HELPTEXT                     :輸送機器が車庫に着いて停止したときに通知します
+STR_CONFIG_SETTING_WARN_AIRCRAFT_RANGE                          :航空機の航続距離の不足を警告: {STRING}
+STR_CONFIG_SETTING_WARN_AIRCRAFT_RANGE_HELPTEXT                 :航空機が次の目的地に届かない、または着陸できないときに通知します
+STR_CONFIG_SETTING_ENGINE_PREVIEW_OFFER                         :新型車両の先行使用の提案: {STRING}
+STR_CONFIG_SETTING_ENGINE_PREVIEW_OFFER_HELPTEXT                :メーカーが新型車両の先行使用を提案する窓を表示します。切にすると提案は表示されず、そのまま期限切れになります

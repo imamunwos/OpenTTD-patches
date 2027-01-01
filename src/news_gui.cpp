@@ -912,6 +912,23 @@ std::string NewsItem::GetStatusText() const
 }
 
 /**
+ * Does the player want to get vehicle advice of the given type?
+ * The types that are not listed are checked where the advice is made.
+ * @param advice_type The type of the advice.
+ * @return True iff the advice should be added to the news.
+ */
+static bool IsAdviceWanted(AdviceType advice_type)
+{
+	switch (advice_type) {
+		case AdviceType::AircraftDestinationTooFar: return _settings_client.gui.aircraft_range_warn;
+		case AdviceType::AutorenewFailed: return _settings_client.gui.autorenew_failed_warn;
+		case AdviceType::RefitFailed: return _settings_client.gui.refit_failed_warn;
+		case AdviceType::VehicleWaiting: return _settings_client.gui.depot_wait_warn;
+		default: return true;
+	}
+}
+
+/**
  * Add a new newsitem to be shown.
  * @param headline The headline of the news.
  * @param type news category
@@ -927,6 +944,7 @@ std::string NewsItem::GetStatusText() const
 void AddNewsItem(EncodedString &&headline, NewsType type, NewsStyle style, NewsFlags flags, NewsReference ref1, NewsReference ref2, std::unique_ptr<NewsAllocatedData> &&data, AdviceType advice_type)
 {
 	if (_game_mode == GameMode::Menu) return;
+	if (!IsAdviceWanted(advice_type)) return;
 
 	/* Create new news item node */
 	_news.emplace_front(std::move(headline), type, style, flags, ref1, ref2, std::move(data), advice_type);

@@ -14,6 +14,7 @@
 
 void ShowLastNewsMessage();
 void ShowMessageHistory();
+void ShowNotificationSettingsWindow();
 bool HideActiveNewsMessage();
 
 const NewsContainer &GetNews();
