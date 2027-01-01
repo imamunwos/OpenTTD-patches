@@ -48,6 +48,7 @@
 #include "signs_cmd.h"
 #include "road_cmd.h"
 #include "scope.h"
+#include "plans_base.h"
 
 #include "table/strings.h"
 
@@ -59,6 +60,30 @@ void GenerateIndustries();
 void GenerateObjects();
 void GenerateTrees();
 void GenerateGeoMapLandUse(std::span<const GeoLandUse> land_use);
+void GenerateGeoMapRoads(std::span<const std::vector<TileIndex>> roads);
+void GenerateGeoMapIndustries(const std::array<std::vector<TileIndex>, to_underlying(GeoIndustryKind::End)> &places, std::span<const GeoLandUse> land_use);
+
+/**
+ * Draw the railways of a map of a real place as plans, which everyone can see and take over.
+ * @param railways The lines of the main railways, and of the other ones.
+ */
+static void GenerateGeoMapRailwayPlans(const std::array<std::vector<std::vector<TileIndex>>, 2> &railways)
+{
+	static constexpr std::array<std::pair<StringID, Colours>, 2> PLANS = {{{STR_GEO_MAP_PLAN_MAIN, Colours::Red}, {STR_GEO_MAP_PLAN_OTHER, Colours::Orange}}};
+	for (size_t i = 0; i < railways.size(); i++) {
+		if (railways[i].empty() || !Plan::CanAllocateItem()) continue;
+		Plan *plan = Plan::Create(INVALID_OWNER);
+		plan->name = GetString(PLANS[i].first);
+		plan->colour = PLANS[i].second;
+		plan->visible_by_all = true;
+		for (const std::vector<TileIndex> &tiles : railways[i]) {
+			PlanLine &line = plan->NewLine();
+			line.tiles = tiles;
+			line.UpdateVisualExtents();
+		}
+		plan->SetVisibility(true);
+	}
+}
 extern void GeneratePublicRoads(PublicRoadsConstruction build_mode, RoadType road_type = GetTownRoadType());
 
 void StartupEconomy();
@@ -184,12 +209,20 @@ static void _GenerateWorld()
 					HandleGeneratingWorldAbortion(true);
 					return;
 				}
-				GenerateIndustries();
-				GenerateObjects();
+				GeoMapFeatures features;
 				std::vector<GeoLandUse> land_use;
 				if (GenWorldInfo::mode == GWM_HEIGHTMAP) {
 					if (auto file = GetGeoMapLandFile(_file_to_saveload.name); file.has_value()) land_use = LoadGeoMapLandUse(*file);
+					features = LoadGeoMapFeatures(_file_to_saveload.name);
 				}
+				GenerateGeoMapRoads(features.roads);
+				if (features.industries.has_value()) {
+					GenerateGeoMapIndustries(*features.industries, land_use);
+				} else {
+					GenerateIndustries();
+				}
+				GenerateObjects();
+				GenerateGeoMapRailwayPlans(features.railways);
 				if (land_use.empty()) {
 					GenerateTrees();
 				} else {

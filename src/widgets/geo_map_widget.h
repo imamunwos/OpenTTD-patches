@@ -24,6 +24,9 @@ enum GeoMapWidgets : WidgetID {
 	WID_GEO_RELIEF,     ///< Exaggeration of the height.
 	WID_GEO_DENSITY,    ///< Number of towns.
 	WID_GEO_POPULATION, ///< Population of the largest towns.
+	WID_GEO_ROADS,      ///< The real roads to build.
+	WID_GEO_INDUSTRIES, ///< Whether industries are close to real ones.
+	WID_GEO_RAILWAYS,   ///< Whether to draw the real railways.
 	WID_GEO_INFO,       ///< Information about the area.
 	WID_GEO_PREVIEW,    ///< Show the preview, or go back to choosing the area.
 	WID_GEO_START,      ///< Use this map.

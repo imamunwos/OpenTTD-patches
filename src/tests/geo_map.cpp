@@ -350,6 +350,52 @@ TEST_CASE("GeoMap - fields without a farm")
 	CHECK_FALSE(IsPermanentField(permanent));
 }
 
+TEST_CASE("GeoMap - choosing roads and railways")
+{
+	GeoMapSettings settings;
+	settings.centre = GeoProject(35.6, 139.6);
+	settings.rows = settings.cols = 64;
+	settings.width_km = 64;
+
+	GeoMap map;
+	map.rows = map.cols = 64;
+	map.levels.assign(64 * 64, 1);
+	map.water.assign(64 * 64, 0);
+	auto make = [&](uint importance, std::initializer_list<std::pair<double, double>> points) {
+		GeoWater road = MakeWater(settings, points);
+		road.importance = importance;
+		return road;
+	};
+	/* The second one is next to the first one, the third one ends at it, and the last one is not important. */
+	const std::vector<GeoWater> roads = {make(1, {{5.5, 20.5}, {55.5, 20.5}}), make(1, {{5.5, 22.5}, {55.5, 22.5}}), make(2, {{30.5, 20.5}, {30.5, 50.5}}), make(3, {{45.5, 20.5}, {45.5, 50.5}})};
+	settings.roads = GeoRoads::None;
+	CHECK(SelectGeoMapRoads(settings, roads, map).empty());
+	settings.roads = GeoRoads::Many;
+	CHECK(SelectGeoMapRoads(settings, roads, map).size() == 3);
+	settings.roads = GeoRoads::Main;
+	const auto result = SelectGeoMapRoads(settings, roads, map);
+	REQUIRE(result.size() == 2);
+	CHECK(result[0].size() == 51);
+	CHECK(result[1].front() == 20 * 64 + 30);
+	CHECK(result[1].back() == 50 * 64 + 30);
+	for (const auto &road : result) {
+		for (size_t i = 1; i < road.size(); i++) {
+			const uint32_t step = std::max(road[i], road[i - 1]) - std::min(road[i], road[i - 1]);
+			CHECK((step == 1 || step == 64));
+		}
+	}
+
+	/* A railway that leaves the map is split. */
+	const std::vector<GeoWater> railways = {make(1, {{20.5, 30.5}, {20.5, -20}, {40.5, -20}, {40.5, 30.5}}), make(2, {{5.5, 5.5}, {5.5, 30.5}})};
+	const auto lines = SelectGeoMapRailways(settings, railways);
+	REQUIRE(lines.size() == 2);
+	CHECK(lines[0].main);
+	CHECK(lines[0].tiles.front() == 30 * 64 + 20);
+	CHECK(lines[1].tiles.back() == 30 * 64 + 40);
+	settings.width_km = 30;
+	CHECK(SelectGeoMapRailways(settings, railways).size() >= 1);
+}
+
 TEST_CASE("GeoMap - town data of other heightmaps")
 {
 	CHECK_FALSE(GetGeoMapTownFile("").has_value());

@@ -58,7 +58,12 @@
 #include "table/industry_land.h"
 #include "table/build_industry.h"
 
+#include "geo_map.h"
 #include "safeguards.h"
+
+class RealIndustries;
+static const RealIndustries *_real_industries = nullptr; ///< The places for industries, or \c nullptr when they are random.
+static bool _placing_real_industry = false; ///< Whether an industry is built where a real one is.
 
 IndustryPool _industry_pool("Industry");
 INSTANTIATE_POOL_METHODS(Industry)
@@ -1367,6 +1372,7 @@ static bool CheckScaledDistanceFromEdge(TileIndex tile, uint maxdist)
  */
 static CommandCost CheckNewIndustry_OilRefinery(TileIndex tile)
 {
+	if (_placing_real_industry) return CommandCost();
 	if (_game_mode == GameMode::Editor) return CommandCost();
 
 	if (CheckScaledDistanceFromEdge(TileAddXY(tile, 1, 1), _settings_game.game_creation.oil_refinery_limit)) return CommandCost();
@@ -2500,6 +2506,98 @@ static uint GetNumberOfIndustries()
 	return std::min<uint>(IndustryPool::MAX_SIZE, Map::ScaleBySize(numof_industry_table[to_underlying(density)]));
 }
 
+/** The places for industries on a map of a real place. */
+class RealIndustries {
+	static constexpr uint MAX_TRIES = 400; ///< Number of times to look for a place.
+	static constexpr uint MAX_DISTANCE = 6; ///< Largest distance to the real industry, in both directions.
+
+	std::array<std::vector<TileIndex>, to_underlying(GeoIndustryKind::End)> places; ///< Real industries of each kind.
+	std::array<std::vector<TileIndex>, to_underlying(GeoLandUse::End)> land; ///< Some tiles with each use of the land.
+
+	/** Check whether one of the cargoes has a label. @param cargoes The cargoes. @param labels The labels. @return True iff there is one. */
+	static bool HasCargo(std::span<const CargoType> cargoes, std::initializer_list<CargoLabel> labels)
+	{
+		return std::ranges::any_of(cargoes, [&](CargoType cargo) {
+			return IsValidCargoType(cargo) && std::ranges::find(labels, CargoSpec::Get(cargo)->label) != labels.end();
+		});
+	}
+
+	/** Get the places that fit to a type of industry. @param type The type. @return The places; empty when it can be anywhere. */
+	std::span<const TileIndex> GetPlaces(IndustryType type) const
+	{
+		const IndustrySpec *spec = GetIndustrySpec(type);
+		auto get = [&](GeoIndustryKind kind) { return std::span<const TileIndex>(this->places[to_underlying(kind)]); };
+		if (spec->behaviour.Test(IndustryBehaviour::BuiltOnWater) || spec->behaviour.Test(IndustryBehaviour::Town1200More) || spec->behaviour.Test(IndustryBehaviour::OnlyInTown)) return {};
+		if (spec->life_type.Test(IndustryLifeType::Organic)) {
+			return this->land[to_underlying(HasCargo(spec->produced_cargo, {CT_WOOD}) ? GeoLandUse::Forest : GeoLandUse::Farmland)];
+		}
+		if (spec->life_type.Test(IndustryLifeType::Extractive)) {
+			/* There are no data about oil wells. */
+			if (HasCargo(spec->produced_cargo, {CT_OIL, CT_WATER})) return {};
+			return get(GeoIndustryKind::Mine);
+		}
+		if (HasCargo(spec->accepts_cargo, {CT_OIL})) return get(GeoIndustryKind::Refinery);
+		if (HasCargo(spec->accepts_cargo, {CT_IRON_ORE})) return get(GeoIndustryKind::SteelMill);
+		if (HasCargo(spec->produced_cargo, {CT_PAPER})) return get(GeoIndustryKind::PaperMill);
+		if (HasCargo(spec->accepts_cargo, {CT_WOOD})) return get(GeoIndustryKind::Sawmill);
+		if (HasCargo(spec->accepts_cargo, {CT_COAL})) return get(GeoIndustryKind::PowerStation);
+		if (spec->life_type.Test(IndustryLifeType::Processing)) return get(GeoIndustryKind::Factory);
+		return {};
+	}
+
+public:
+	/**
+	 * Prepare the places.
+	 * @param places The real industries of each kind.
+	 * @param land_use The use of each tile; may be empty.
+	 */
+	RealIndustries(const std::array<std::vector<TileIndex>, to_underlying(GeoIndustryKind::End)> &places, std::span<const GeoLandUse> land_use) : places(places)
+	{
+		static constexpr size_t MAX_LAND_TILES = 4000; ///< Number of tiles for each use of the land.
+		if (land_use.size() != Map::Size()) return;
+		for (size_t i = 0; i < MAX_LAND_TILES * 10; i++) {
+			const TileIndex tile = RandomTile();
+			auto &tiles = this->land[to_underlying(land_use[tile.base()])];
+			if (tiles.size() < MAX_LAND_TILES) tiles.push_back(tile);
+		}
+	}
+
+	/**
+	 * Try to build an industry close to a real one.
+	 * @param type The type of the industry.
+	 * @return The industry, or \c nullptr when there is no place.
+	 */
+	Industry *Place(IndustryType type) const
+	{
+		AutoRestoreBackup backup(_placing_real_industry, true);
+		if (Industry *ind = Place(type, this->GetPlaces(type)); ind != nullptr) return ind;
+
+		/* There may be less real ones than wanted. An industrial area is the next best place. */
+		const IndustrySpec *spec = GetIndustrySpec(type);
+		if (!spec->life_type.Test(IndustryLifeType::Processing) && !HasCargo(spec->accepts_cargo, {CT_COAL})) return nullptr;
+		if (spec->behaviour.Test(IndustryBehaviour::Town1200More) || spec->behaviour.Test(IndustryBehaviour::OnlyInTown)) return nullptr;
+		return Place(type, this->places[to_underlying(GeoIndustryKind::Factory)]);
+	}
+
+private:
+	/** Try to build an industry close to some places. @param type The type of the industry. @param tiles The places. @return The industry, or \c nullptr when there is no place. */
+	static Industry *Place(IndustryType type, std::span<const TileIndex> tiles)
+	{
+		if (tiles.empty()) return nullptr;
+		for (uint i = 0; i < MAX_TRIES; i++) {
+			const TileIndex middle = tiles[RandomRange(static_cast<uint32_t>(tiles.size()))];
+			/* Further away after some failures. */
+			const int distance = std::min(MAX_DISTANCE, 1 + i * MAX_DISTANCE / (MAX_TRIES / 2));
+			const int dx = static_cast<int>(RandomRange(distance * 2 + 1)) - distance;
+			const int dy = static_cast<int>(RandomRange(distance * 2 + 1)) - distance;
+			const TileIndex tile = TileAddWrap(middle, dx, dy);
+			if (tile == INVALID_TILE) continue;
+			if (Industry *ind = CreateNewIndustry(tile, type, IndustryAvailabilityCallType::MapGeneration); ind != nullptr) return ind;
+		}
+		return nullptr;
+	}
+};
+
 /**
  * Try to place the industry in the game.
  * Since there is no feedback why placement fails, there is no other option
@@ -2511,6 +2609,10 @@ static uint GetNumberOfIndustries()
  */
 static Industry *PlaceIndustry(IndustryType type, IndustryAvailabilityCallType creation_type, bool try_hard)
 {
+	if (_real_industries != nullptr && creation_type == IndustryAvailabilityCallType::MapGeneration) {
+		if (Industry *ind = _real_industries->Place(type); ind != nullptr) return ind;
+	}
+
 	uint tries = try_hard ? 10000u : 2000u;
 	for (; tries > 0; tries--) {
 		Industry *ind = CreateNewIndustry(RandomTile(), type, creation_type);
@@ -2665,6 +2767,18 @@ void GenerateIndustries()
 	}
 
 	_industry_builder.Reset();
+}
+
+/**
+ * Create industries during game creation, close to the real ones if possible.
+ * @param places The real industries of each kind.
+ * @param land_use The use of each tile; may be empty.
+ */
+void GenerateGeoMapIndustries(const std::array<std::vector<TileIndex>, to_underlying(GeoIndustryKind::End)> &places, std::span<const GeoLandUse> land_use)
+{
+	const RealIndustries real_industries(places, land_use);
+	AutoRestoreBackup backup(_real_industries, &real_industries);
+	GenerateIndustries();
 }
 
 template <>

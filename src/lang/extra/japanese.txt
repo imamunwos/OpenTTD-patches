@@ -2249,9 +2249,24 @@ STR_GEO_MAP_DENSITY_TOOLTIP                                     :{BLACK}マッ�
 STR_GEO_MAP_DENSITY_FEW                                         :{BLACK}少なめ
 STR_GEO_MAP_DENSITY_NORMAL                                      :{BLACK}標準
 STR_GEO_MAP_DENSITY_MANY                                        :{BLACK}多め
-STR_GEO_MAP_POPULATION_LABEL                                    :{BLACK}いちばん大きい町の人口:
+STR_GEO_MAP_POPULATION_LABEL                                    :{BLACK}最大の町の人口:
 STR_GEO_MAP_POPULATION                                          :{BLACK}{COMMA}人
 STR_GEO_MAP_POPULATION_TOOLTIP                                  :{BLACK}ゲーム開始時の、いちばん大きい町の人口を選びます。ほかの町は、実際の人口に応じて小さくなります
+STR_GEO_MAP_ROADS_LABEL                                         :{BLACK}主要道路:
+STR_GEO_MAP_ROADS_TOOLTIP                                       :{BLACK}ゲームの開始時に作っておく実際の道路を選びます。道路は、どの会社も使えます
+STR_GEO_MAP_ROADS_NONE                                          :{BLACK}作らない
+STR_GEO_MAP_ROADS_MAIN                                          :{BLACK}高速道路と国道
+STR_GEO_MAP_ROADS_MANY                                          :{BLACK}地方道も作る
+STR_GEO_MAP_INDUSTRIES_LABEL                                    :{BLACK}産業:
+STR_GEO_MAP_INDUSTRIES_TOOLTIP                                  :{BLACK}発電所、工場、鉱山、農場などを、実際の場所の近くに置くかどうかを選びます。産業の数は、次の画面で選びます
+STR_GEO_MAP_INDUSTRIES_RANDOM                                   :{BLACK}ランダム
+STR_GEO_MAP_INDUSTRIES_REAL                                     :{BLACK}実際の場所
+STR_GEO_MAP_RAILWAYS_LABEL                                      :{BLACK}鉄道:
+STR_GEO_MAP_RAILWAYS_TOOLTIP                                    :{BLACK}実際の路線の位置を、線路を敷くときの下書きとして、マップに線で表示します。線は、地図メニューの「計画一覧表」で消したり出したりできます
+STR_GEO_MAP_RAILWAYS_NONE                                       :{BLACK}表示しない
+STR_GEO_MAP_RAILWAYS_PLAN                                       :{BLACK}下書きの線
+STR_GEO_MAP_PLAN_MAIN                                           :実際の鉄道(幹線)
+STR_GEO_MAP_PLAN_OTHER                                          :実際の鉄道(そのほか)
 STR_GEO_MAP_INFO_SCALE                                          :{BLACK}1マスは約{NUM}m{}東西{NUM}km、南北{NUM}km{}{}
 STR_GEO_MAP_INFO_HELP                                           :{BLACK}黄色い枠をドラッグして範囲を選びます。枠の角で大きさを変え、ホイールで地図を拡大、縮小できます
 STR_GEO_MAP_INFO_DOWNLOADING                                    :{BLACK}標高をダウンロード中: {NUM} / {NUM}
@@ -2265,7 +2280,7 @@ STR_GEO_MAP_START_TOOLTIP                                       :{BLACK}マッ�
 STR_GEO_MAP_TITLE                                               :実際の地図(東西{NUM}km)
 STR_GEO_MAP_TOWNS                                               :{BLACK}実際の地図の町
 STR_GEO_MAP_RIVERS                                              :{BLACK}実際の地図の川
-STR_GEO_MAP_SOURCES                                             :標高: Terrain Tiles(Mapzen、SRTM、GMTED2010、ETOPO1 ほか)。町: デジタル庁、国土交通省、GeoNames のデータを加工。土地利用: © ESA WorldCover project 2021(Copernicus Sentinel のデータを加工)。湖と川: © OpenStreetMap contributors、Overture Maps Foundation
+STR_GEO_MAP_SOURCES                                             :標高: Terrain Tiles(Mapzen、SRTM、GMTED2010、ETOPO1 ほか)。町: デジタル庁、国土交通省、GeoNames のデータを加工。土地利用: © ESA WorldCover project 2021(Copernicus Sentinel のデータを加工)。湖、川、道路、鉄道、産業: © OpenStreetMap contributors、Overture Maps Foundation、Natural Earth
 STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}標高をダウンロードできませんでした。接続を確認して、もう一度試してください
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}マップのファイルを保存できませんでした
 

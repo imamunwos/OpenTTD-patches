@@ -2731,9 +2731,24 @@ STR_GEO_MAP_DENSITY_TOOLTIP                                     :{BLACK}How many
 STR_GEO_MAP_DENSITY_FEW                                         :{BLACK}Few
 STR_GEO_MAP_DENSITY_NORMAL                                      :{BLACK}Normal
 STR_GEO_MAP_DENSITY_MANY                                        :{BLACK}Many
-STR_GEO_MAP_POPULATION_LABEL                                    :{BLACK}Population of the largest town:
+STR_GEO_MAP_POPULATION_LABEL                                    :{BLACK}Largest town:
 STR_GEO_MAP_POPULATION                                          :{BLACK}{COMMA}
 STR_GEO_MAP_POPULATION_TOOLTIP                                  :{BLACK}Population of the largest towns at the start of the game. The other towns are smaller, depending on their real population
+STR_GEO_MAP_ROADS_LABEL                                         :{BLACK}Main roads:
+STR_GEO_MAP_ROADS_TOOLTIP                                       :{BLACK}Choose which real roads are built at the start of the game. Everyone can use them
+STR_GEO_MAP_ROADS_NONE                                          :{BLACK}None
+STR_GEO_MAP_ROADS_MAIN                                          :{BLACK}National roads
+STR_GEO_MAP_ROADS_MANY                                          :{BLACK}Regional roads
+STR_GEO_MAP_INDUSTRIES_LABEL                                    :{BLACK}Industries:
+STR_GEO_MAP_INDUSTRIES_TOOLTIP                                  :{BLACK}Choose whether power stations, factories, mines, farms and so on are close to the places of real ones. The number of industries is set in the next window
+STR_GEO_MAP_INDUSTRIES_RANDOM                                   :{BLACK}Random
+STR_GEO_MAP_INDUSTRIES_REAL                                     :{BLACK}Real places
+STR_GEO_MAP_RAILWAYS_LABEL                                      :{BLACK}Railways:
+STR_GEO_MAP_RAILWAYS_TOOLTIP                                    :{BLACK}Draw the lines of the real railways on the map, as a guide to build tracks. They can be shown or hidden in the plan list of the map menu
+STR_GEO_MAP_RAILWAYS_NONE                                       :{BLACK}None
+STR_GEO_MAP_RAILWAYS_PLAN                                       :{BLACK}Guide lines
+STR_GEO_MAP_PLAN_MAIN                                           :Real railways (main lines)
+STR_GEO_MAP_PLAN_OTHER                                          :Real railways (other lines)
 STR_GEO_MAP_INFO_SCALE                                          :{BLACK}1 map tile is about {NUM} m{}{NUM} km x {NUM} km{}{}
 STR_GEO_MAP_INFO_HELP                                           :{BLACK}Drag the yellow frame to choose the area. Drag its corners to change the size, and use the mouse wheel to zoom
 STR_GEO_MAP_INFO_DOWNLOADING                                    :{BLACK}Downloading elevation: {NUM} of {NUM}
@@ -2747,7 +2762,7 @@ STR_GEO_MAP_START_TOOLTIP                                       :{BLACK}Make the
 STR_GEO_MAP_TITLE                                               :Real place, {NUM} km wide
 STR_GEO_MAP_TOWNS                                               :{BLACK}From the real map
 STR_GEO_MAP_RIVERS                                              :{BLACK}From the real map
-STR_GEO_MAP_SOURCES                                             :Elevation: Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1 and others). Towns: Digital Agency of Japan, MLIT, GeoNames (processed). Land use: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021). Lakes and rivers: © OpenStreetMap contributors, Overture Maps Foundation
+STR_GEO_MAP_SOURCES                                             :Elevation: Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1 and others). Towns: Digital Agency of Japan, MLIT, GeoNames (processed). Land use: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021). Lakes, rivers, roads, railways and industries: © OpenStreetMap contributors, Overture Maps Foundation, Natural Earth
 STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}Could not download the elevation...
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}Could not store the map...
 
