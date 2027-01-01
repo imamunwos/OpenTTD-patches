@@ -3,7 +3,7 @@
 
 使い方(リポジトリの中で):
   python3 utils/test_scope/select_tests.py             # px-patch との分岐点から作業ツリーまで
-  python3 utils/test_scope/select_tests.py --merge     # マージの前
+  python3 utils/test_scope/select_tests.py --merge     # 完了時の確認のあとで px-patch が進み、取り込んだとき
   python3 utils/test_scope/select_tests.py --commit X  # 1つのコミット
   python3 utils/test_scope/select_tests.py --all       # 元のリポジトリの更新を取り込んだとき、リリースの前
 """
@@ -183,7 +183,7 @@ def main():
     parser.add_argument('--build-dir', default='build', help='ビルド先のフォルダ')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--commit', help='このコミット(マージなら取り込んだ分)だけを対象にする')
-    mode.add_argument('--merge', action='store_true', help='マージの前。自動の確認をすべて選ぶ')
+    mode.add_argument('--merge', action='store_true', help='px-patch の更新を取り込んだあと、マージの前に使う。自動の確認をすべて選ぶ(px-patch が進んでいなければ不要)')
     mode.add_argument('--all', action='store_true', help='差分に関係なく、全部を選ぶ')
     args = parser.parse_args()
     try:
