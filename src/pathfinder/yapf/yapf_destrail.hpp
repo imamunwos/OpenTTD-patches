@@ -203,8 +203,12 @@ public:
 		}
 		if (this->dest_depot_id != DepotID::Invalid()) {
 			const auto *depot = Depot::GetIfValid(this->dest_depot_id);
-			return depot != nullptr && depot->IsBuried() &&
-					BuriedRailRouteVisitsDepot(n.underground_entrance, n.underground_exit, depot->index, Yapf().GetVehicle());
+			if (depot == nullptr || !depot->IsBuried()) return false;
+			/* As for stations, the depot can be behind a second portal after this tunnel. */
+			const auto *ordered = GetOrderedBuriedRailDepot(order);
+			if (ordered != nullptr && ordered->index == depot->index &&
+					!UndergroundStationApproach(train, n.GetLastTile(), n.GetLastTrackdir()).empty()) return true;
+			return BuriedRailRouteVisitsDepot(n.underground_entrance, n.underground_exit, depot->index, Yapf().GetVehicle());
 		}
 		if (expected_station != StationID::Invalid()) {
 			const auto *st = BaseStation::GetIfValid(expected_station);
