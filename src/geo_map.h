@@ -18,6 +18,8 @@
 
 #include "string_type.h"
 
+#include "tile_type.h"
+
 #include <array>
 #include <compare>
 #include <memory>
@@ -100,6 +102,17 @@ struct GeoTown {
 const std::vector<GeoPlace> &GetGeoPlaces();
 const std::vector<GeoTown> &GetGeoTowns();
 
+/** A lake or river in the lists that come with the game. */
+struct GeoWater {
+	uint importance = 0; ///< Length of a river in km, or size of a lake in 0.01 square km.
+	std::vector<GeoPoint> points; ///< The shore of a lake, or the course of a river from the source to the mouth.
+	GeoPoint min; ///< North west corner of the smallest rectangle around the points.
+	GeoPoint max; ///< South east corner of the smallest rectangle around the points.
+};
+
+const std::vector<GeoWater> &GetGeoLakes();
+const std::vector<GeoWater> &GetGeoRivers();
+
 /** How many towns to put on the map. */
 enum class GeoTownDensity : uint8_t {
 	Few, ///< Only large towns.
@@ -144,6 +157,13 @@ struct GeoMapTown {
 	double y = 0; ///< Position from north to south, 0..1.
 };
 
+/** What water is on a map tile. */
+enum class GeoWaterType : uint8_t {
+	None, ///< Land or sea.
+	Lake, ///< A lake.
+	River, ///< A river.
+};
+
 /** A map of a real place. */
 struct GeoMap {
 	uint rows = 0; ///< Number of map tiles from north to south.
@@ -151,16 +171,32 @@ struct GeoMap {
 	uint height_levels = 1; ///< Height level of the highest place.
 	float highest = 0; ///< Real elevation of the highest place in metres.
 	std::vector<uint8_t> levels; ///< Height levels, by row; 0 is sea.
+	std::vector<uint8_t> water; ///< Lakes and rivers, by row; a #GeoWaterType.
 	std::vector<GeoMapTown> towns; ///< The towns.
 };
 
 void FillGeoMapPuddles(std::span<uint8_t> levels, uint rows, uint cols, uint max_size);
 std::vector<GeoMapTown> SelectGeoMapTowns(const GeoMapSettings &settings, std::span<const GeoTown> towns);
 std::optional<GeoMap> BuildGeoMap(const GeoMapSettings &settings);
+double GetGeoRiverLength(double metres_per_tile);
+void LimitGeoMapSlopes(std::span<uint8_t> levels, uint rows, uint cols);
+bool IsGeoRiverSlope(std::span<const uint8_t> levels, uint cols, uint row, uint col);
+void AddGeoMapWater(const GeoMapSettings &settings, std::span<const GeoWater> lakes, std::span<const GeoWater> rivers, GeoMap &map);
 uint8_t GeoLevelToGrey(uint level, uint height_levels);
 std::optional<std::string> SaveGeoMap(const GeoMapSettings &settings, const GeoMap &map);
 
 std::optional<std::string> GetGeoMapTownFile(std::string_view heightmap);
+std::optional<std::string> GetGeoMapWaterFile(std::string_view heightmap);
+
+/** How a heightmap of a real place has to be loaded, as the towns and the water do not match otherwise. */
+struct GeoMapInfo {
+	uint rows = 0; ///< Number of map tiles from north to south.
+	uint cols = 0; ///< Number of map tiles from west to east.
+	uint height_levels = 0; ///< Height level of the highest place.
+};
+
+std::optional<GeoMapInfo> GetGeoMapInfo(std::string_view heightmap);
+std::vector<TileIndex> LoadGeoMapWater(const std::string &filename);
 
 void ShowGeoMapWindow();
 

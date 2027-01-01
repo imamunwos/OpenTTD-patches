@@ -2264,7 +2264,8 @@ STR_GEO_MAP_START                                               :{BLACK}この�
 STR_GEO_MAP_START_TOOLTIP                                       :{BLACK}マップを作り、気候や開始年などの設定に進みます
 STR_GEO_MAP_TITLE                                               :実際の地図(東西{NUM}km)
 STR_GEO_MAP_TOWNS                                               :{BLACK}実際の地図の町
-STR_GEO_MAP_SOURCES                                             :標高: Terrain Tiles(Mapzen、SRTM、GMTED2010、ETOPO1 ほか)。町: デジタル庁、国土交通省、GeoNames のデータを加工
+STR_GEO_MAP_RIVERS                                              :{BLACK}実際の地図の川
+STR_GEO_MAP_SOURCES                                             :標高: Terrain Tiles(Mapzen、SRTM、GMTED2010、ETOPO1 ほか)。町: デジタル庁、国土交通省、GeoNames のデータを加工。湖と川: © OpenStreetMap contributors、Overture Maps Foundation
 STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}標高をダウンロードできませんでした。接続を確認して、もう一度試してください
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}マップのファイルを保存できませんでした
 

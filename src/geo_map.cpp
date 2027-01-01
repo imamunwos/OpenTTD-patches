@@ -11,6 +11,7 @@
 #include "geo_map.h"
 #include "core/math_func.hpp"
 #include "debug.h"
+#include "map_func.h"
 #include "fileio_func.h"
 #include "network/core/http.h"
 #include "network/network.h"
@@ -21,6 +22,9 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <ranges>
+#include <set>
 #include <unordered_set>
 
 #ifdef WITH_PNG
@@ -35,6 +39,7 @@ static constexpr uint GEO_MAX_MAP_TILES = 300; ///< Maximum number of elevation 
 static constexpr uint GEO_MAX_REQUESTS = 8; ///< Maximum number of simultaneous downloads.
 static constexpr double GEO_FINE_METRES_PER_TILE = 60; ///< Scale from which the wards of large cities are separate towns.
 static const std::string_view GEO_TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"; ///< Where to get the elevation from.
+static const std::string GEO_WATER_EXTENSION = ".water"; ///< Extension of the lakes and rivers of a heightmap.
 static const std::string_view GEO_MAP_PREFIX = "geo_"; ///< Start of the name of the heightmaps made here.
 
 /**
@@ -409,6 +414,65 @@ const std::vector<GeoTown> &GetGeoTowns()
 	return towns;
 }
 
+/**
+ * Read a list of lakes or rivers. See utils/geodata/make_water.py for the format.
+ * @param filename Name of the file in the geodata directory.
+ * @return The lakes or rivers, the most important first.
+ */
+static std::vector<GeoWater> ReadGeoWater(const std::string &filename)
+{
+	static constexpr double UNITS = 1 << 21; ///< Size of the projection in the file.
+
+	std::vector<GeoWater> result;
+	const std::vector<uint8_t> data = ReadGeoFile(filename, Subdirectory::Geodata);
+	if (data.empty()) Debug(misc, 0, "Could not read {}", filename);
+
+	size_t pos = 0;
+	auto read = [&]() {
+		uint32_t value = 0;
+		for (uint shift = 0; pos < data.size() && shift < 32; shift += 7) {
+			const uint8_t byte = data[pos++];
+			value |= static_cast<uint32_t>(byte & 0x7F) << shift;
+			if (byte < 0x80) break;
+		}
+		return value;
+	};
+	auto read_signed = [&]() {
+		const uint32_t value = read();
+		return (value & 1) != 0 ? -static_cast<int32_t>(value >> 1) - 1 : static_cast<int32_t>(value >> 1);
+	};
+	while (pos < data.size()) {
+		GeoWater &water = result.emplace_back();
+		water.importance = read();
+		const uint count = read();
+		int32_t x = 0;
+		int32_t y = 0;
+		water.min = {1, 1};
+		for (uint i = 0; i < count && pos < data.size(); i++) {
+			x += read_signed();
+			y += read_signed();
+			const GeoPoint &point = water.points.emplace_back(GeoPoint{x / UNITS, y / UNITS});
+			water.min = {std::min(water.min.x, point.x), std::min(water.min.y, point.y)};
+			water.max = {std::max(water.max.x, point.x), std::max(water.max.y, point.y)};
+		}
+	}
+	return result;
+}
+
+/** Get all known lakes. @return The lakes, the largest first. */
+const std::vector<GeoWater> &GetGeoLakes()
+{
+	static const std::vector<GeoWater> lakes = ReadGeoWater("lakes.dat");
+	return lakes;
+}
+
+/** Get all known rivers. @return The rivers, the longest first. */
+const std::vector<GeoWater> &GetGeoRivers()
+{
+	static const std::vector<GeoWater> rivers = ReadGeoWater("rivers.dat");
+	return rivers;
+}
+
 /** A row of adjacent pixels that are land, though the elevation is not above the sea. */
 struct GeoLowlandRun {
 	uint32_t y; ///< Row of the pixels.
@@ -528,6 +592,616 @@ void FillGeoMapPuddles(std::span<uint8_t> levels, uint rows, uint cols, uint max
 		}
 		if (edge || area.size() > max_size) continue;
 		for (size_t pos : area) levels[pos] = 1;
+	}
+}
+
+/**
+ * Lower the land where it is too steep: adjacent heights differ by at most 1, like FixSlopes() does in the game.
+ * @param levels The height levels.
+ * @param rows Number of rows.
+ * @param cols Number of columns.
+ */
+void LimitGeoMapSlopes(std::span<uint8_t> levels, uint rows, uint cols)
+{
+	auto limit = [&](size_t pos, size_t other) { levels[pos] = std::min<uint>(levels[pos], levels[other] + 1); };
+	for (size_t pos = 0; pos < levels.size(); pos++) {
+		if (pos >= cols) limit(pos, pos - cols);
+		if (pos % cols != 0) limit(pos, pos - 1);
+	}
+	for (size_t pos = levels.size(); pos-- > 0;) {
+		if (pos + cols < static_cast<size_t>(rows) * cols) limit(pos, pos + cols);
+		if (pos % cols != cols - 1) limit(pos, pos + 1);
+	}
+}
+
+/**
+ * Check whether a river can be on a map tile: it has to be flat, or to go down in the direction of one of its edges.
+ * @param levels The height levels of the northern corners of the map tiles.
+ * @param cols Number of columns.
+ * @param row Row of the map tile; not the last one.
+ * @param col Column of the map tile; not the last one.
+ * @return True iff a river is possible.
+ */
+bool IsGeoRiverSlope(std::span<const uint8_t> levels, uint cols, uint row, uint col)
+{
+	const size_t pos = static_cast<size_t>(row) * cols + col;
+	const int a = levels[pos];
+	const int b = levels[pos + 1];
+	const int c = levels[pos + cols];
+	const int d = levels[pos + cols + 1];
+	return (a == b && c == d && std::abs(a - c) <= 1) || (a == c && b == d && std::abs(a - b) <= 1);
+}
+
+/** Puts lakes and rivers on a map, and changes the height such that they are possible. */
+class GeoWaterBuilder {
+	/** A map tile. */
+	struct Cell {
+		int row; ///< Row of the map tile.
+		int col; ///< Column of the map tile.
+
+		auto operator<=>(const Cell &) const = default;
+		Cell operator+(const Cell &o) const { return {this->row + o.row, this->col + o.col}; }
+		Cell operator-(const Cell &o) const { return {this->row - o.row, this->col - o.col}; }
+	};
+
+	static constexpr Cell SIDES[] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}}; ///< The adjacent map tiles.
+
+	const GeoMapSettings &settings; ///< The map.
+	const int rows; ///< Number of rows.
+	const int cols; ///< Number of columns.
+	std::vector<uint8_t> low; ///< Lowest height levels that are possible with the water so far.
+	std::vector<uint8_t> high; ///< Highest height levels that are possible with the water so far.
+	std::vector<uint8_t> &water; ///< The result, a #GeoWaterType for each map tile.
+	std::vector<size_t> queue; ///< Heights to handle, for Place().
+
+	size_t Index(const Cell &cell) const { return static_cast<size_t>(cell.row) * this->cols + cell.col; }
+	GeoWaterType GetWater(const Cell &cell) const { return static_cast<GeoWaterType>(this->water[this->Index(cell)]); }
+
+	/** Check whether a map tile is inside the map, as the tiles at the edges do not have all corners. @param cell The map tile. @return True iff it is. */
+	bool IsInside(const Cell &cell) const { return cell.row >= 1 && cell.col >= 1 && cell.row < this->rows - 2 && cell.col < this->cols - 2; }
+
+	/** Get the corners of a map tile. @param cell The map tile. @return The positions of the heights. */
+	std::array<size_t, 4> GetCorners(const Cell &cell) const
+	{
+		const size_t pos = this->Index(cell);
+		return {pos, pos + 1, pos + this->cols, pos + this->cols + 1};
+	}
+
+	/** Get the corners between two adjacent map tiles. @param a One map tile. @param b The other one. @return The positions of the heights. */
+	std::array<size_t, 2> GetEdge(const Cell &a, const Cell &b) const
+	{
+		const size_t pos = this->Index({std::max(a.row, b.row), std::max(a.col, b.col)});
+		return {pos, pos + (a.row != b.row ? 1 : this->cols)};
+	}
+
+	/** Get the highest level a map tile can have when it is flat. @param cell The map tile. @return The height level. */
+	int GetHighest(const Cell &cell) const
+	{
+		const auto corners = this->GetCorners(cell);
+		return std::ranges::min(corners | std::views::transform([&](size_t pos) { return this->high[pos]; }));
+	}
+
+	bool IsSea(const Cell &cell) const
+	{
+		return std::ranges::all_of(this->GetCorners(cell), [&](size_t pos) { return this->high[pos] == 0; });
+	}
+
+	bool IsWater(const Cell &cell) const { return this->GetWater(cell) != GeoWaterType::None || this->IsSea(cell); }
+
+	/** Check whether heights can get a level. @param corners The positions of the heights. @param level The level. @return True iff they can. */
+	bool CanPlace(std::span<const size_t> corners, int level) const
+	{
+		return std::ranges::all_of(corners, [&](size_t pos) { return this->low[pos] <= level && level <= this->high[pos]; });
+	}
+
+	/** Set the level of heights, and limit the levels around them accordingly. @param corners The positions of the heights. @param level The level. */
+	void Place(std::span<const size_t> corners, int level)
+	{
+		/* A height that is further away can differ more. */
+		auto spread = [&](std::vector<uint8_t> &limits, auto better, int step) {
+			this->queue.assign(corners.begin(), corners.end());
+			for (size_t pos : corners) limits[pos] = level;
+			for (size_t i = 0; i < this->queue.size(); i++) {
+				const size_t pos = this->queue[i];
+				const int next = limits[pos] + step;
+				if (next < 0) continue;
+				auto visit = [&](bool valid, size_t other) {
+					if (!valid || !better(next, static_cast<int>(limits[other]))) return;
+					limits[other] = next;
+					this->queue.push_back(other);
+				};
+				visit(pos >= static_cast<size_t>(this->cols), pos - this->cols);
+				visit(pos + this->cols < limits.size(), pos + this->cols);
+				visit(pos % this->cols != 0, pos - 1);
+				visit(pos % this->cols != static_cast<size_t>(this->cols) - 1, pos + 1);
+			}
+		};
+		spread(this->low, std::greater{}, -1);
+		spread(this->high, std::less{}, 1);
+	}
+
+	/** Get the position of a point on the map, in map tiles. The corner of a map tile is in the middle of the pixel of the heightmap. */
+	GeoPoint GetMapPosition(const GeoPoint &point) const
+	{
+		return {((point.x - this->settings.centre.x) / this->settings.GetWidth() + 0.5) * this->cols - 0.5,
+				((point.y - this->settings.centre.y) / this->settings.GetHeight() + 0.5) * this->rows - 0.5};
+	}
+
+	/** Check whether any part of a lake or river may be on the map. */
+	bool IsNear(const GeoWater &item) const
+	{
+		const GeoPoint min = this->GetMapPosition(item.min);
+		const GeoPoint max = this->GetMapPosition(item.max);
+		return max.x >= 0 && max.y >= 0 && min.x < this->cols && min.y < this->rows;
+	}
+
+	/** Get the map tiles that are at least half covered by a lake. */
+	std::vector<Cell> GetLakeCells(const GeoWater &lake) const
+	{
+		static constexpr int SAMPLES = 4; ///< Number of samples in both directions for each map tile.
+		std::vector<GeoPoint> points;
+		for (const GeoPoint &point : lake.points) points.push_back(this->GetMapPosition(point));
+		const auto [first, last] = std::ranges::minmax(points | std::views::transform(&GeoPoint::y));
+
+		std::vector<Cell> cells;
+		std::vector<uint8_t> covered(this->cols);
+		std::vector<double> crossings;
+		for (int row = std::max(1, static_cast<int>(std::max(first, 0.0))); row <= last && row < this->rows - 2; row++) {
+			std::ranges::fill(covered, 0);
+			for (int i = 0; i < SAMPLES; i++) {
+				const double y = row + (i + 0.5) / SAMPLES;
+				crossings.clear();
+				for (size_t j = 0; j < points.size(); j++) {
+					const GeoPoint &a = points[j];
+					const GeoPoint &b = points[(j + 1) % points.size()];
+					if ((a.y <= y) != (b.y <= y)) crossings.push_back(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x));
+				}
+				std::ranges::sort(crossings);
+				for (size_t j = 0; j + 1 < crossings.size(); j += 2) {
+					/* Samples with the middle between the crossings. */
+					const int begin = static_cast<int>(std::ceil(Clamp(crossings[j], 0.0, static_cast<double>(this->cols)) * SAMPLES - 0.5));
+					const int end = static_cast<int>(std::ceil(Clamp(crossings[j + 1], 0.0, static_cast<double>(this->cols)) * SAMPLES - 0.5));
+					for (int k = std::max(begin, 0); k < end && k < this->cols * SAMPLES; k++) covered[k / SAMPLES]++;
+				}
+			}
+			for (int col = 1; col < this->cols - 2; col++) {
+				if (covered[col] * 2 >= SAMPLES * SAMPLES) cells.push_back({row, col});
+			}
+		}
+
+		/* A narrow lake may fall apart. Leave out the crumbs, where there is often a river anyway. */
+		static constexpr size_t MIN_SIZE = 4; ///< Least number of adjacent map tiles.
+		std::set<Cell> left(cells.begin(), cells.end());
+		cells.clear();
+		while (!left.empty()) {
+			const size_t begin = cells.size();
+			cells.push_back(*left.begin());
+			left.erase(left.begin());
+			for (size_t i = begin; i < cells.size(); i++) {
+				for (const Cell &side : SIDES) {
+					if (const Cell next = cells[i] + side; left.erase(next) != 0) cells.push_back(next);
+				}
+			}
+			if (cells.size() - begin < MIN_SIZE) cells.resize(begin);
+		}
+		return cells;
+	}
+
+	/**
+	 * Get the map tiles of a river. Each one is adjacent to the next one, and no map tile is used twice.
+	 * @param river The river.
+	 * @return The parts of the river that are inside the map, from the source to the mouth.
+	 */
+	std::vector<std::vector<Cell>> GetRiverCells(const GeoWater &river) const
+	{
+		std::vector<std::vector<Cell>> parts(1);
+		std::map<Cell, size_t> seen;
+		auto add = [&](const Cell &cell) {
+			if (!this->IsInside(cell)) {
+				if (!parts.back().empty()) parts.emplace_back();
+				seen.clear();
+				return;
+			}
+			auto [it, inserted] = seen.try_emplace(cell, parts.back().size());
+			if (inserted) {
+				parts.back().push_back(cell);
+				return;
+			}
+			/* Cut off the loop. */
+			while (parts.back().size() > it->second + 1) {
+				seen.erase(parts.back().back());
+				parts.back().pop_back();
+			}
+		};
+
+		auto get_cell = [](const GeoPoint &p) { return Cell{static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.x))}; };
+		GeoPoint from = this->GetMapPosition(river.points.front());
+		add(get_cell(from));
+		for (size_t i = 1; i < river.points.size(); i++) {
+			const GeoPoint to = this->GetMapPosition(river.points[i]);
+			if (std::max(from.x, to.x) < 0 || std::max(from.y, to.y) < 0 || std::min(from.x, to.x) > this->cols || std::min(from.y, to.y) > this->rows) {
+				add({-1, -1});
+				from = to;
+				continue;
+			}
+			Cell cell = get_cell(from);
+			const Cell end = get_cell(to);
+			add(cell);
+			/* Go to whichever side of the map tile comes first. */
+			const int step_col = to.x > from.x ? 1 : -1;
+			const int step_row = to.y > from.y ? 1 : -1;
+			while (cell != end) {
+				const double x = cell.col == end.col ? 2 : (cell.col + (step_col > 0 ? 1 : 0) - from.x) / (to.x - from.x);
+				const double y = cell.row == end.row ? 2 : (cell.row + (step_row > 0 ? 1 : 0) - from.y) / (to.y - from.y);
+				if (x < y) {
+					cell.col += step_col;
+				} else {
+					cell.row += step_row;
+				}
+				add(cell);
+			}
+			from = to;
+		}
+		return parts;
+	}
+
+	/** Check whether both corners between two adjacent map tiles are at the same height. @param a One map tile. @param b The other one. @return True iff they are. */
+	bool IsLevelEdge(const Cell &a, const Cell &b) const
+	{
+		const auto edge = this->GetEdge(a, b);
+		return this->high[edge[0]] == this->high[edge[1]];
+	}
+
+	/**
+	 * Check whether water can flow from a map tile into water next to it, which needs the same height at both corners between them.
+	 * @param cell The map tile.
+	 * @param other The map tile with water.
+	 * @return True iff that is possible.
+	 */
+	bool CanFlowInto(const Cell &cell, const Cell &other) const
+	{
+		return this->IsWater(other) && this->IsLevelEdge(cell, other) && this->CanPlace(this->GetCorners(cell), this->high[this->GetEdge(cell, other)[0]]);
+	}
+
+	/**
+	 * Extend a river to the closest water it can flow into.
+	 * @param cells The river, without water at its end.
+	 * @return True iff there is such water.
+	 */
+	bool ConnectRiver(std::vector<Cell> &cells) const
+	{
+		static constexpr int MAX_DISTANCE = 8; ///< Distance to search.
+		std::vector<std::pair<Cell, size_t>> todo{{cells.back(), 0}}; // With the index of the previous one.
+		std::set<Cell> seen(cells.begin(), cells.end());
+		for (size_t i = 0; i < todo.size(); i++) {
+			const Cell cell = todo[i].first;
+			for (const Cell &side : SIDES) {
+				const Cell next = cell + side;
+				if (!this->IsInside(next)) continue;
+				if (this->CanFlowInto(cell, next)) {
+					std::vector<Cell> path{next};
+					for (size_t k = i; k != 0; k = todo[k].second) path.push_back(todo[k].first);
+					cells.insert(cells.end(), path.rbegin(), path.rend());
+					return true;
+				}
+				const Cell offset = next - cells.back();
+				if (std::abs(offset.row) + std::abs(offset.col) > MAX_DISTANCE || this->IsWater(next) || !seen.insert(next).second) continue;
+				/* There has to be a height that is possible for the whole map tile. */
+				const auto corners = this->GetCorners(next);
+				if (std::ranges::max(corners | std::views::transform([&](size_t pos) { return this->low[pos]; })) > this->GetHighest(next)) continue;
+				todo.emplace_back(next, i);
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Put a part of a river on the map.
+	 * @param cells The map tiles from the source to the mouth.
+	 * @param connect Whether the river ends here, so not at the edge of the map.
+	 */
+	void BuildRiver(std::vector<Cell> cells, bool connect)
+	{
+		static constexpr size_t MIN_LENGTH = 5; ///< Shorter rivers look like ponds.
+		static constexpr size_t MIN_LENGTH_ALONE = 20; ///< The same for rivers that do not reach any water.
+
+		/* The river ends at the first river or sea. Lakes have an outflow. */
+		auto ends = [&](const Cell &cell) { return this->GetWater(cell) == GeoWaterType::River || this->IsSea(cell); };
+		cells.erase(cells.begin(), std::ranges::find_if_not(cells, ends));
+		if (auto it = std::ranges::find_if(cells, ends); it != cells.end()) {
+			cells.erase(it + 1, cells.end());
+			connect = true;
+		}
+		if (cells.size() < MIN_LENGTH) return;
+		if (connect && !(this->IsWater(cells.back()) && this->CanFlowInto(cells[cells.size() - 2], cells.back()))) {
+			while (!cells.empty() && this->IsWater(cells.back())) cells.pop_back();
+			if (cells.size() < MIN_LENGTH) return;
+			if (!this->ConnectRiver(cells) && cells.size() < MIN_LENGTH_ALONE) return;
+		}
+
+		/* The water never goes up. */
+		std::vector<int> targets;
+		for (const Cell &cell : cells) {
+			const int highest = this->GetHighest(cell);
+			targets.push_back(targets.empty() ? highest : std::min(highest, targets.back()));
+		}
+
+		/* Go from the mouth to the source, and up as soon as possible. */
+		for (size_t i = cells.size(); i-- > 0;) {
+			if (this->IsWater(cells[i])) continue;
+
+			const bool has_exit = i + 1 < cells.size() && this->IsWater(cells[i + 1]);
+			int level = targets[i];
+			if (has_exit) {
+				const auto exit = this->GetEdge(cells[i], cells[i + 1]);
+				/* Water that flows into the side of a slope leaves a gap. */
+				if (this->high[exit[0]] == this->high[exit[1]]) level = this->high[exit[0]];
+
+				if (i > 0 && targets[i] > level && this->CanPlace(exit, level)) {
+					/* A slope has to be straight. In a zigzag the order of two steps can be changed. */
+					const Cell step = cells[i] - cells[i + 1];
+					if (cells[i - 1] - cells[i] != step && i > 1 && cells[i - 2] - cells[i - 1] == step) {
+						const Cell other = cells[i] + step;
+						if (this->IsInside(other) && !this->IsWater(other) && !this->IsWater(cells[i - 1])) cells[i - 1] = other;
+					}
+					if (cells[i - 1] - cells[i] == step) {
+						const auto entry = this->GetEdge(cells[i], cells[i - 1]);
+						if (this->CanPlace(entry, level + 1)) {
+							this->Place(exit, level);
+							this->Place(entry, level + 1);
+							this->water[this->Index(cells[i])] = to_underlying(GeoWaterType::River);
+							continue;
+						}
+					}
+				}
+			}
+			const auto corners = this->GetCorners(cells[i]);
+			if (!this->CanPlace(corners, level)) {
+				/* Other water is in the way. The part from here to the source finds another way. */
+				cells.resize(i);
+				this->BuildRiver(std::move(cells), true);
+				return;
+			}
+			this->Place(corners, level);
+			/* At level 0 this is an inlet of the sea. */
+			if (level > 0) this->water[this->Index(cells[i])] = to_underlying(GeoWaterType::River);
+		}
+	}
+
+	/** A place where water leaves a map tile, for ConnectParts(). */
+	struct Exit {
+		Cell cell; ///< The map tile.
+		int side; ///< Index in #SIDES of the side where the water leaves.
+		int level; ///< Height level of both corners at that side.
+
+		auto operator<=>(const Exit &) const = default;
+	};
+
+	/**
+	 * Connect a part of the rivers to the closest other water.
+	 * @param part The map tiles with water.
+	 * @param is_target Whether a map tile is other water.
+	 * @return The map tile that it is connected to now, if any.
+	 */
+	std::optional<Cell> ConnectPart(std::span<const Cell> part, auto is_target)
+	{
+		static constexpr int MAX_DISTANCE = 10; ///< Most map tiles to add.
+		struct Step {
+			Exit exit; ///< Where the water is.
+			size_t previous; ///< Index of the step before this one.
+			int distance; ///< Number of map tiles that are added.
+		};
+		std::vector<Step> todo;
+		std::set<Exit> seen;
+		auto visit = [&](const Exit &exit, size_t previous, int distance) {
+			if (seen.insert(exit).second) todo.push_back({exit, previous, distance});
+		};
+		for (const Cell &cell : part) {
+			for (int side = 0; side < 4; side++) {
+				const Cell next = cell + SIDES[side];
+				if (this->IsWater(next) || !this->IsLevelEdge(cell, next)) continue;
+				visit({cell, side, this->high[this->GetEdge(cell, next)[0]]}, 0, 0);
+			}
+		}
+
+		for (size_t i = 0; i < todo.size(); i++) {
+			const Step step = todo[i];
+			const Cell cell = step.exit.cell + SIDES[step.exit.side];
+			if (is_target(cell)) {
+				std::vector<Exit> path;
+				for (size_t k = i; todo[k].distance > 0; k = todo[k].previous) path.push_back(todo[k].exit);
+				for (const Exit &exit : path | std::views::reverse) {
+					const Cell back = exit.cell - SIDES[exit.side];
+					const auto corners = this->GetEdge(exit.cell, exit.cell + SIDES[exit.side]);
+					/* The other side is there already. It is a slope when the level differs, and flat otherwise. */
+					const bool flat = this->high[this->GetEdge(exit.cell, back)[0]] == exit.level || !this->IsLevelEdge(exit.cell, back);
+					const auto all = this->GetCorners(exit.cell);
+					const std::span<const size_t> positions = flat ? std::span<const size_t>(all) : std::span<const size_t>(corners);
+					if (!this->CanPlace(positions, exit.level)) return std::nullopt;
+					this->Place(positions, exit.level);
+					if (exit.level > 0 || !flat) this->water[this->Index(exit.cell)] = to_underlying(GeoWaterType::River);
+				}
+				return cell;
+			}
+			if (step.distance == MAX_DISTANCE || !this->IsInside(cell) || this->IsWater(cell)) continue;
+			if (this->CanPlace(this->GetCorners(cell), step.exit.level)) {
+				for (int side = 0; side < 4; side++) {
+					if (side != (step.exit.side + 2) % 4) visit({cell, side, step.exit.level}, i, step.distance + 1);
+				}
+			}
+			for (int level : {step.exit.level - 1, step.exit.level + 1}) {
+				if (this->CanPlace(this->GetEdge(cell, cell + SIDES[step.exit.side]), level)) visit({cell, step.exit.side, level}, i, step.distance + 1);
+			}
+		}
+		return std::nullopt;
+	}
+
+	/** Connect rivers that do not reach the sea or the edge of the map to other water that is close. */
+	void ConnectParts()
+	{
+		/* Find what is connected. Number 0 is no water, and 1 is the sea. */
+		std::vector<uint32_t> numbers(this->water.size(), 0);
+		std::vector<std::vector<Cell>> parts(2);
+		std::vector<bool> ends(2, true);
+		for (int row = 1; row < this->rows - 2; row++) {
+			for (int col = 1; col < this->cols - 2; col++) {
+				if (numbers[this->Index({row, col})] != 0 || this->GetWater({row, col}) == GeoWaterType::None) continue;
+				const uint32_t number = static_cast<uint32_t>(parts.size());
+				std::vector<Cell> part{{row, col}};
+				numbers[this->Index(part[0])] = number;
+				bool end = false;
+				bool river = false;
+				for (size_t i = 0; i < part.size(); i++) {
+					const Cell cell = part[i];
+					river |= this->GetWater(cell) == GeoWaterType::River;
+					for (const Cell &side : SIDES) {
+						const Cell next = cell + side;
+						if (!this->IsInside(next) || this->IsSea(next)) {
+							end = true;
+						} else if (this->GetWater(next) != GeoWaterType::None && numbers[this->Index(next)] == 0) {
+							numbers[this->Index(next)] = number;
+							part.push_back(next);
+						}
+					}
+				}
+				/* A lake without river can stay alone. */
+				ends.push_back(end || !river);
+				parts.push_back(std::move(part));
+			}
+		}
+
+		for (uint32_t number = 2; number < parts.size(); number++) {
+			if (ends[number]) continue;
+			/* The new map tiles have no number, but they are not needed to get further. */
+			auto is_target = [&](const Cell &cell) {
+				if (!this->IsInside(cell)) return false;
+				const uint32_t other = numbers[this->Index(cell)];
+				return other != number && (other != 0 || this->IsSea(cell));
+			};
+			std::optional<Cell> target = this->ConnectPart(parts[number], is_target);
+			if (!target.has_value()) continue;
+			const uint32_t other = numbers[this->Index(*target)];
+			if (other == 0 || ends[other]) continue;
+			/* Look for the way from both together. */
+			for (const Cell &cell : parts[number]) numbers[this->Index(cell)] = other;
+			parts[other].insert(parts[other].end(), parts[number].begin(), parts[number].end());
+			if (other < number) {
+				for (const Cell &cell : parts[other]) numbers[this->Index(cell)] = number;
+				parts[number] = std::move(parts[other]);
+				number--;
+			}
+		}
+	}
+
+public:
+	GeoWaterBuilder(const GeoMapSettings &settings, std::vector<uint8_t> &water) :
+		settings(settings), rows(settings.rows), cols(settings.cols), water(water)
+	{
+		const size_t size = static_cast<size_t>(this->rows) * this->cols;
+		this->water.assign(size, to_underlying(GeoWaterType::None));
+		this->low.assign(size, 0);
+		this->high.assign(size, UINT8_MAX);
+	}
+
+	/**
+	 * Put the lakes on the map.
+	 * @param lakes The lakes, the largest first.
+	 * @param[in,out] levels The height levels.
+	 */
+	void BuildLakes(std::span<const GeoWater> lakes, std::vector<uint8_t> &levels)
+	{
+		/* The sea stays where it is. */
+		for (size_t i = 0; i < levels.size(); i++) {
+			if (levels[i] == 0) this->high[i] = 0;
+		}
+		LimitGeoMapSlopes(this->high, this->rows, this->cols);
+
+		const double tile_size = std::pow(this->settings.GetMetresPerTile() / 1000, 2) * 100; // In units of GeoWater::importance.
+		std::vector<uint8_t> shore;
+		for (const GeoWater &lake : lakes) {
+			if (lake.importance < tile_size) break;
+			if (lake.points.size() < 3 || !this->IsNear(lake)) continue;
+
+			std::vector<Cell> cells = this->GetLakeCells(lake);
+			if (cells.empty()) continue;
+			shore.clear();
+			for (const Cell &cell : cells) {
+				for (size_t pos : this->GetCorners(cell)) shore.push_back(levels[pos]);
+			}
+			auto middle = shore.begin() + shore.size() / 2;
+			std::ranges::nth_element(shore, middle);
+			int level = *middle;
+			if (level == 0) continue;
+
+			/* Water close to the lake limits the level. */
+			int lowest = 0;
+			int highest = UINT8_MAX;
+			for (const Cell &cell : cells) {
+				for (size_t pos : this->GetCorners(cell)) {
+					lowest = std::max<int>(lowest, this->low[pos]);
+					highest = std::min<int>(highest, this->high[pos]);
+				}
+			}
+			level = std::max(1, std::min(std::max(level, lowest), highest));
+			for (const Cell &cell : cells) {
+				const auto corners = this->GetCorners(cell);
+				if (this->GetWater(cell) != GeoWaterType::None || !this->CanPlace(corners, level)) continue;
+				this->Place(corners, level);
+				this->water[this->Index(cell)] = to_underlying(GeoWaterType::Lake);
+			}
+		}
+
+		for (size_t i = 0; i < levels.size(); i++) levels[i] = Clamp(levels[i], this->low[i], this->high[i]);
+		LimitGeoMapSlopes(levels, this->rows, this->cols);
+		this->high = levels;
+	}
+
+	/**
+	 * Put the rivers on the map.
+	 * @param rivers The rivers, the longest first.
+	 * @param[in,out] levels The height levels.
+	 */
+	void BuildRivers(std::span<const GeoWater> rivers, std::vector<uint8_t> &levels)
+	{
+		const double min_length = GetGeoRiverLength(this->settings.GetMetresPerTile());
+		for (const GeoWater &river : rivers) {
+			if (river.points.size() < 2 || river.importance < min_length || !this->IsNear(river)) continue;
+			std::vector<std::vector<Cell>> parts = this->GetRiverCells(river);
+			/* From the mouth to the source, as the lower part determines the height of the other ones. */
+			for (size_t i = parts.size(); i-- > 0;) {
+				if (!parts[i].empty()) this->BuildRiver(std::move(parts[i]), i == parts.size() - 1);
+			}
+		}
+		this->ConnectParts();
+		levels = this->high;
+	}
+};
+
+/** Get the length from which rivers are on a map. @param metres_per_tile Scale of the map. @return The length in km. */
+double GetGeoRiverLength(double metres_per_tile)
+{
+	static constexpr double MIN_TILES = 60; ///< Length on the map.
+	return std::clamp(metres_per_tile * MIN_TILES / 1000, 5.0, 1000.0);
+}
+
+/**
+ * Put the lakes and rivers on a map. This changes the height, as a lake is flat and a river goes down.
+ * @param settings What to make a map of.
+ * @param lakes All lakes, the largest first.
+ * @param rivers All rivers, the longest first.
+ * @param map The map to change.
+ */
+void AddGeoMapWater(const GeoMapSettings &settings, std::span<const GeoWater> lakes, std::span<const GeoWater> rivers, GeoMap &map)
+{
+	GeoWaterBuilder builder(settings, map.water);
+	builder.BuildLakes(lakes, map.levels);
+	builder.BuildRivers(rivers, map.levels);
+
+	/* At places where water of different heights meets there may be unusable slopes. */
+	for (uint row = 0; row + 1 < map.rows; row++) {
+		for (uint col = 0; col + 1 < map.cols; col++) {
+			if (!IsGeoRiverSlope(map.levels, map.cols, row, col)) map.water[static_cast<size_t>(row) * map.cols + col] = to_underlying(GeoWaterType::None);
+		}
 	}
 }
 
@@ -672,6 +1346,7 @@ std::optional<GeoMap> BuildGeoMap(const GeoMapSettings &settings)
 		map.levels[i] = static_cast<uint8_t>(1 + static_cast<uint>((map.height_levels - 1) * std::pow(part, 0.6f)));
 	}
 	FillGeoMapPuddles(map.levels, map.rows, map.cols, 8);
+	AddGeoMapWater(settings, GetGeoLakes(), GetGeoRivers(), map);
 
 	map.towns = SelectGeoMapTowns(settings, GetGeoTowns());
 	return map;
@@ -723,6 +1398,18 @@ std::optional<std::string> SaveGeoMap([[maybe_unused]] const GeoMapSettings &set
 	}
 	const std::string json = towns.dump(1, '\t');
 
+	/* The water, as pairs of the number of map tiles without and with water. */
+	nlohmann::json water = nlohmann::json::array();
+	for (auto it = map.water.begin(); it != map.water.end();) {
+		auto begin = std::ranges::find_if(it, map.water.end(), [](uint8_t type) { return type != 0; });
+		auto end = std::ranges::find(begin, map.water.end(), 0);
+		water.push_back(begin - it);
+		water.push_back(end - begin);
+		it = end;
+	}
+	const std::string water_json = nlohmann::json{{"rows", map.rows}, {"cols", map.cols}, {"height_levels", map.height_levels}, {"runs", std::move(water)}}.dump();
+	if (!WriteGeoFile(base + GEO_WATER_EXTENSION, std::span(reinterpret_cast<const uint8_t *>(water_json.data()), water_json.size()))) return std::nullopt;
+
 	const std::string heightmap = base + ".png";
 	if (!WriteGeoFile(base + ".json", std::span(reinterpret_cast<const uint8_t *>(json.data()), json.size()))) return std::nullopt;
 	if (!WriteGeoFile(heightmap, png)) return std::nullopt;
@@ -733,16 +1420,97 @@ std::optional<std::string> SaveGeoMap([[maybe_unused]] const GeoMapSettings &set
 }
 
 /**
+ * Get a file that belongs to a heightmap of a real place.
+ * @param heightmap Full path of the heightmap.
+ * @param extension Extension of the file.
+ * @return Full path of the file, or \c std::nullopt when the heightmap is another one, or the file does not exist.
+ */
+static std::optional<std::string> GetGeoMapFile(std::string_view heightmap, std::string_view extension)
+{
+	const size_t separator = heightmap.find_last_of("/\\");
+	const std::string_view name = separator == std::string_view::npos ? heightmap : heightmap.substr(separator + 1);
+	if (!name.starts_with(GEO_MAP_PREFIX) || !name.ends_with(".png")) return std::nullopt;
+	std::string file = fmt::format("{}{}", heightmap.substr(0, heightmap.size() - 4), extension);
+	if (!FileExists(file)) return std::nullopt;
+	return file;
+}
+
+/**
  * Get the town data that belongs to a heightmap of a real place.
  * @param heightmap Full path of the heightmap.
  * @return Full path of the town data, or \c std::nullopt when the heightmap is another one.
  */
 std::optional<std::string> GetGeoMapTownFile(std::string_view heightmap)
 {
-	const size_t separator = heightmap.find_last_of("/\\");
-	const std::string_view name = separator == std::string_view::npos ? heightmap : heightmap.substr(separator + 1);
-	if (!name.starts_with(GEO_MAP_PREFIX) || !name.ends_with(".png")) return std::nullopt;
-	std::string towns = fmt::format("{}.json", heightmap.substr(0, heightmap.size() - 4));
-	if (!FileExists(towns)) return std::nullopt;
-	return towns;
+	return GetGeoMapFile(heightmap, ".json");
+}
+
+/**
+ * Get the lakes and rivers that belong to a heightmap of a real place.
+ * @param heightmap Full path of the heightmap.
+ * @return Full path of the file, or \c std::nullopt when the heightmap is another one.
+ */
+std::optional<std::string> GetGeoMapWaterFile(std::string_view heightmap)
+{
+	return GetGeoMapFile(heightmap, GEO_WATER_EXTENSION);
+}
+
+/**
+ * Read the file with the lakes and rivers of a heightmap.
+ * @param filename Full path of the file.
+ * @return The content; not an object when it is not valid.
+ */
+static nlohmann::json ReadGeoWaterFile(const std::string &filename)
+{
+	const std::vector<uint8_t> data = ReadGeoFile(filename, Subdirectory::None);
+	nlohmann::json json = nlohmann::json::parse(data.begin(), data.end(), nullptr, false);
+	if (!json.is_object() || !json.contains("runs") || !json["runs"].is_array()) return {};
+	for (const char *key : {"rows", "cols", "height_levels"}) {
+		if (!json.contains(key) || !json[key].is_number_unsigned()) return {};
+	}
+	return json;
+}
+
+/**
+ * Get how a heightmap of a real place has to be loaded.
+ * @param heightmap Full path of the heightmap.
+ * @return The size and height, or \c std::nullopt when they are not known.
+ */
+std::optional<GeoMapInfo> GetGeoMapInfo(std::string_view heightmap)
+{
+	auto filename = GetGeoMapWaterFile(heightmap);
+	if (!filename.has_value()) return std::nullopt;
+	const nlohmann::json json = ReadGeoWaterFile(*filename);
+	if (!json.is_object()) return std::nullopt;
+	const GeoMapInfo info{json["rows"].get<uint>(), json["cols"].get<uint>(), json["height_levels"].get<uint>()};
+	auto is_size = [](uint size) { return std::has_single_bit(size) && size >= MIN_MAP_SIZE && size <= MAX_MAP_SIZE; };
+	if (!is_size(info.rows) || !is_size(info.cols) || !IsInsideMM(info.height_levels, MIN_HEIGHTMAP_HEIGHT, MAX_MAP_HEIGHT_LIMIT + 1)) return std::nullopt;
+	return info;
+}
+
+/**
+ * Load the lakes and rivers of a heightmap.
+ * @param filename Full path of the file.
+ * @return The map tiles; empty when the size of the map is another one.
+ */
+std::vector<TileIndex> LoadGeoMapWater(const std::string &filename)
+{
+	std::vector<TileIndex> tiles;
+	const nlohmann::json json = ReadGeoWaterFile(filename);
+	if (!json.is_object() || json["rows"] != Map::SizeX() || json["cols"] != Map::SizeY()) return tiles;
+
+	/* The image is rotated, see HM_CLOCKWISE. */
+	size_t pos = 0;
+	bool water = false;
+	for (const auto &run : json["runs"]) {
+		if (!run.is_number_unsigned()) return {};
+		const size_t length = run.get<size_t>();
+		if (length > Map::Size() - pos) return {};
+		if (water) {
+			for (size_t i = pos; i < pos + length; i++) tiles.push_back(TileXY(static_cast<uint>(i / Map::SizeY()), static_cast<uint>(i % Map::SizeY())));
+		}
+		pos += length;
+		water = !water;
+	}
+	return tiles;
 }

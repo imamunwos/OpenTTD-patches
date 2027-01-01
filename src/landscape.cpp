@@ -20,6 +20,8 @@
 #include "void_map.h"
 #include "tgp.h"
 #include "genworld.h"
+#include "geo_map.h"
+#include "tile_map_extra.h"
 #include "fios.h"
 #include "error_func.h"
 #include "date_func.h"
@@ -1582,6 +1584,27 @@ static void CreateRivers()
 }
 
 /**
+ * Create the lakes and rivers of a heightmap of a real place.
+ * @param filename The file with the lakes and rivers.
+ */
+static void CreateGeoMapWater(const std::string &filename)
+{
+	SetGeneratingWorldProgress(GenWorldProgress::Rivers, TILE_UPDATE_FREQUENCY / 64);
+
+	for (TileIndex tile : LoadGeoMapWater(filename)) {
+		if (!IsInnerTile(tile) || !IsTileType(tile, TileType::Clear)) continue;
+		const Slope slope = GetTileSlope(tile);
+		if (slope == SLOPE_FLAT || IsInclinedSlope(slope)) MakeRiverAndModifyDesertZoneAround(tile);
+	}
+
+	/* Run tile loop to update the ground density. */
+	for (uint i = 0; i != TILE_UPDATE_FREQUENCY; i++) {
+		if (i % 64 == 0) IncreaseGeneratingWorldProgress(GenWorldProgress::Rivers);
+		RunTileLoop();
+	}
+}
+
+/**
  * Calculate what height would be needed to cover N% of the landmass.
  *
  * The function allows both snow and desert/tropic line to be calculated. It
@@ -1788,7 +1811,11 @@ bool GenerateLandscape(uint8_t mode)
 			break;
 	}
 
-	CreateRivers();
+	if (auto water = mode == GWM_HEIGHTMAP ? GetGeoMapWaterFile(_file_to_saveload.name) : std::nullopt; water.has_value()) {
+		CreateGeoMapWater(*water);
+	} else {
+		CreateRivers();
+	}
 	return true;
 }
 

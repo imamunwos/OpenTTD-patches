@@ -386,6 +386,59 @@ struct GeoMapWindow : public Window {
 		}
 	}
 
+	/** Draw the lakes and rivers of the earth into the buffer. @param origin Position of the first pixel. */
+	void DrawWater(const GeoPoint &origin)
+	{
+		const int width = this->buffer_size.width;
+		const int height = this->buffer_size.height;
+		const double size = GetViewSize();
+		const GeoColour colour = GetGeoColour(-1, 0);
+		auto is_visible = [&](const GeoWater &item) {
+			return item.max.x >= origin.x && item.max.y >= origin.y && item.min.x < origin.x + width / size && item.min.y < origin.y + height / size;
+		};
+
+		std::vector<double> crossings;
+		for (const GeoWater &lake : GetGeoLakes()) {
+			if (!is_visible(lake) || (lake.max.x - lake.min.x) * size < 1) continue;
+			const int first = std::max(0, static_cast<int>((lake.min.y - origin.y) * size));
+			const int last = std::min(height - 1, static_cast<int>((lake.max.y - origin.y) * size));
+			for (int y = first; y <= last; y++) {
+				const double line = origin.y + (y + 0.5) / size;
+				crossings.clear();
+				for (size_t i = 0; i < lake.points.size(); i++) {
+					const GeoPoint &a = lake.points[i];
+					const GeoPoint &b = lake.points[(i + 1) % lake.points.size()];
+					if ((a.y <= line) != (b.y <= line)) crossings.push_back(((a.x + (line - a.y) / (b.y - a.y) * (b.x - a.x)) - origin.x) * size);
+				}
+				std::ranges::sort(crossings);
+				for (size_t i = 0; i + 1 < crossings.size(); i += 2) {
+					const int begin = static_cast<int>(::Clamp(crossings[i] + 0.5, 0.0, static_cast<double>(width)));
+					const int end = static_cast<int>(::Clamp(crossings[i + 1] + 0.5, 0.0, static_cast<double>(width)));
+					std::fill(this->buffer.begin() + static_cast<size_t>(y) * width + begin, this->buffer.begin() + static_cast<size_t>(y) * width + end, colour);
+				}
+			}
+		}
+
+		/* The same rivers as on a map of this scale, when a pixel is a map tile. */
+		const double min_length = GetGeoRiverLength(1000 / (GeoWidthOfKm(1, view.y) * size));
+		for (const GeoWater &river : GetGeoRivers()) {
+			if (river.importance < min_length || !is_visible(river)) continue;
+			for (size_t i = 1; i < river.points.size(); i++) {
+				const double x = (river.points[i - 1].x - origin.x) * size;
+				const double y = (river.points[i - 1].y - origin.y) * size;
+				const double dx = (river.points[i].x - river.points[i - 1].x) * size;
+				const double dy = (river.points[i].y - river.points[i - 1].y) * size;
+				if (std::max(x, x + dx) < 0 || std::max(y, y + dy) < 0 || std::min(x, x + dx) >= width || std::min(y, y + dy) >= height) continue;
+				const int steps = static_cast<int>(std::ceil(std::max({std::abs(dx), std::abs(dy), 1.0})));
+				for (int j = 0; j <= steps; j++) {
+					const int px = static_cast<int>(std::floor(x + dx * j / steps));
+					const int py = static_cast<int>(std::floor(y + dy * j / steps));
+					if (IsInsideMM(px, 0, width) && IsInsideMM(py, 0, height)) this->buffer[static_cast<size_t>(py) * width + px] = colour;
+				}
+			}
+		}
+	}
+
 	/** Draw the earth into the buffer. */
 	void DrawEarth()
 	{
@@ -443,6 +496,7 @@ struct GeoMapWindow : public Window {
 				}
 			}
 		}
+		this->DrawWater({left / GetViewSize(), top / GetViewSize()});
 		TrimGeoTiles(std::max<size_t>(GEO_TILES_IN_MEMORY, this->needed.size() + 100));
 	}
 
@@ -468,7 +522,7 @@ struct GeoMapWindow : public Window {
 				const size_t col = static_cast<size_t>(x - r.left) * this->map->cols / r.Width();
 				const size_t pos = row * this->map->cols + col;
 				const int level = this->map->levels[pos];
-				if (level == 0) {
+				if (level == 0 || this->map->water[pos] != to_underlying(GeoWaterType::None)) {
 					this->buffer[y * width + x] = GetGeoColour(-1, 0);
 					continue;
 				}
