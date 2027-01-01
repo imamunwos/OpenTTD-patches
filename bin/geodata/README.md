@@ -1,6 +1,6 @@
 # 「実際の地図から作る」の同梱データ
 
-[utils/geodata/make_geodata.py](../../utils/geodata/make_geodata.py)(湖と川は [make_water.py](../../utils/geodata/make_water.py))で、次のデータを加工して作ったものです。加工後のデータは、元のデータの作成者が作ったものではありません。
+[utils/geodata/make_geodata.py](../../utils/geodata/make_geodata.py)(湖と川は [make_water.py](../../utils/geodata/make_water.py)、土地利用は [make_landuse.py](../../utils/geodata/make_landuse.py))で、次のデータを加工して作ったものです。加工後のデータは、元のデータの作成者が作ったものではありません。
 
 | ファイル | 内容 | 元のデータ |
 |---|---|---|
@@ -9,6 +9,7 @@
 | `japan_lowland.dat` | 海面より低い陸地(標高だけでは海と区別できない所) | 2、5 |
 | `world_towns.tsv` | 日本以外の、人口1万人以上の町 | 4 |
 | `rivers.dat` | 川の流れ。日本は長さ5km以上、日本以外は150km以上 | 6 |
+| `landuse.dat` | 土地利用(森、農地、市街地)。日本は約120m、世界は約1.2kmの細かさ | 7 |
 | `lakes.dat` | 湖と貯水池の形。日本は0.1km²以上、日本以外は30km²以上 | 6 |
 
 ## 出典と利用条件
@@ -19,6 +20,7 @@
 4. [GeoNames](https://www.geonames.org/) の cities1000。[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 5. [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)(Mapzen)。
 6. [Overture Maps](https://overturemaps.org/) の base/water、2026-12-16.0。© OpenStreetMap contributors, Overture Maps Foundation。[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。**`rivers.dat` と `lakes.dat` は、ODbL 1.0 で利用できます。** これらを加工したデータベースを配るときも、同じ条件にする必要があります。
+7. [ESA WorldCover](https://esa-worldcover.org/) 10 m 2021 v200。© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium。[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 
 ## ゲーム中にダウンロードする標高
 

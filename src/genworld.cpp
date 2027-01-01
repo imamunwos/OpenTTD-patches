@@ -58,6 +58,7 @@ void GenerateClearTile();
 void GenerateIndustries();
 void GenerateObjects();
 void GenerateTrees();
+void GenerateGeoMapLandUse(std::span<const GeoLandUse> land_use);
 extern void GeneratePublicRoads(PublicRoadsConstruction build_mode, RoadType road_type = GetTownRoadType());
 
 void StartupEconomy();
@@ -185,7 +186,15 @@ static void _GenerateWorld()
 				}
 				GenerateIndustries();
 				GenerateObjects();
-				GenerateTrees();
+				std::vector<GeoLandUse> land_use;
+				if (GenWorldInfo::mode == GWM_HEIGHTMAP) {
+					if (auto file = GetGeoMapLandFile(_file_to_saveload.name); file.has_value()) land_use = LoadGeoMapLandUse(*file);
+				}
+				if (land_use.empty()) {
+					GenerateTrees();
+				} else {
+					GenerateGeoMapLandUse(land_use);
+				}
 				GeneratePublicRoads(_settings_game.game_creation.build_public_roads);
 			}
 		}

@@ -28,6 +28,8 @@
 #include "date_func.h"
 #include "tree_cmd.h"
 #include "tree_func.h"
+#include "geo_map.h"
+#include "tile_map_extra.h"
 #include "tile_cmd.h"
 #include "3rdparty/robin_hood/robin_hood.h"
 
@@ -647,6 +649,56 @@ void PlaceTreeGroupAroundTile(TileIndex tile, TreeTypes tree_types, uint radius,
 	if (_game_mode == GameMode::Editor && HasExactlyOneBit(tree_types) && IsInsideMM(*tree_types.IterateSetBits().begin(), TREE_RAINFOREST, TREE_CACTUS)) {
 		for (TileIndex t : TileArea(tile).Expand(radius)) {
 			if (GetTileType(t) != TileType::Void && DistanceSquare(tile, t) < radius * radius) SetTropicZone(t, TropicZone::Rainforest);
+		}
+	}
+}
+
+/**
+ * Place fields and trees on a map of a real place, according to how the land is used.
+ * @param land_use The use of each tile.
+ */
+void GenerateGeoMapLandUse(std::span<const GeoLandUse> land_use)
+{
+	/** Size of the grid of fields. Every other row of fields is shifted by half a field. */
+	static constexpr uint FIELD_WIDTH = 6;
+	static constexpr uint FIELD_HEIGHT = 5;
+	static constexpr uint FIELD_PERCENTAGE = 75; ///< How much of the farmland has fields; there is grass on the rest.
+	/** How many of the tiles have trees, for each #GeoLandUse. */
+	static constexpr std::array<uint, to_underlying(GeoLandUse::End)> TREE_PERCENTAGES = {7, 85, 4, 3};
+
+	assert(land_use.size() == Map::Size());
+	SetGeneratingWorldProgress(GenWorldProgress::Trees, Map::SizeY());
+
+	const uint fields_per_row = Map::SizeX() / FIELD_WIDTH + 2;
+	std::vector<uint32_t> fields(fields_per_row * (Map::SizeY() / FIELD_HEIGHT + 1));
+	for (uint32_t &field : fields) field = Random();
+
+	const LandscapeType landscape = _settings_game.game_creation.landscape;
+	const bool has_trees = _settings_game.game_creation.tree_placer != TreePlacer::None;
+	for (uint y = 0; y < Map::SizeY(); y++) {
+		IncreaseGeneratingWorldProgress(GenWorldProgress::Trees);
+		for (uint x = 0; x < Map::SizeX(); x++) {
+			const TileIndex tile = TileXY(x, y);
+			if (!IsTileType(tile, TileType::Clear) || !IsInnerTile(tile)) continue;
+			const GeoLandUse use = land_use[tile.base()];
+
+			if (use == GeoLandUse::Farmland && landscape != LandscapeType::Toyland && !IsSnowTile(tile) &&
+					!IsClearGround(tile, ClearGround::Desert) && !IsClearGround(tile, ClearGround::Fields) &&
+					(landscape != LandscapeType::Arctic || GetTileZ(tile) + 2 < GetSnowLine())) {
+				const uint row = y / FIELD_HEIGHT;
+				const uint32_t field = fields[row * fields_per_row + (x + row % 2 * (FIELD_WIDTH / 2)) / FIELD_WIDTH];
+				if (GB(field, 0, 16) % 100 < FIELD_PERCENTAGE) {
+					MakeField(tile, GB(field, 16, 8) * 9 >> 8, IndustryID::Invalid());
+					SetClearCounter(tile, GB(field, 24, 3));
+					SetPermanentField(tile);
+					continue;
+				}
+			}
+
+			const uint32_t r = Random();
+			if (!has_trees || RandomRange(100) >= TREE_PERCENTAGES[to_underlying(use)] || !CanPlantTreesOnTile(tile, true)) continue;
+			/* Forests have at least 3 trees on each tile. */
+			PlaceTree(tile, use == GeoLandUse::Forest ? r | 1U << 23 : r);
 		}
 	}
 }

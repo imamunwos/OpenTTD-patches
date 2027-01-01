@@ -2747,7 +2747,7 @@ STR_GEO_MAP_START_TOOLTIP                                       :{BLACK}Make the
 STR_GEO_MAP_TITLE                                               :Real place, {NUM} km wide
 STR_GEO_MAP_TOWNS                                               :{BLACK}From the real map
 STR_GEO_MAP_RIVERS                                              :{BLACK}From the real map
-STR_GEO_MAP_SOURCES                                             :Elevation: Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1 and others). Towns: Digital Agency of Japan, MLIT, GeoNames (processed). Lakes and rivers: © OpenStreetMap contributors, Overture Maps Foundation
+STR_GEO_MAP_SOURCES                                             :Elevation: Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1 and others). Towns: Digital Agency of Japan, MLIT, GeoNames (processed). Land use: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021). Lakes and rivers: © OpenStreetMap contributors, Overture Maps Foundation
 STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}Could not download the elevation...
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}Could not store the map...
 

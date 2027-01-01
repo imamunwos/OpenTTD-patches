@@ -40,6 +40,7 @@ static constexpr uint GEO_MAX_REQUESTS = 8; ///< Maximum number of simultaneous 
 static constexpr double GEO_FINE_METRES_PER_TILE = 60; ///< Scale from which the wards of large cities are separate towns.
 static const std::string_view GEO_TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"; ///< Where to get the elevation from.
 static const std::string GEO_WATER_EXTENSION = ".water"; ///< Extension of the lakes and rivers of a heightmap.
+static const std::string GEO_LAND_EXTENSION = ".land"; ///< Extension of the land use of a heightmap.
 static const std::string_view GEO_MAP_PREFIX = "geo_"; ///< Start of the name of the heightmaps made here.
 
 /**
@@ -471,6 +472,105 @@ const std::vector<GeoWater> &GetGeoRivers()
 {
 	static const std::vector<GeoWater> rivers = ReadGeoWater("rivers.dat");
 	return rivers;
+}
+
+/** The land use that comes with the game. See utils/geodata/make_landuse.py for the format. */
+class GeoLandUseData {
+	static constexpr uint BLOCK_SIZE = 256; ///< Number of pixels in both directions of a block.
+	static constexpr size_t HEADER_SIZE = 9; ///< Number of bytes before the image of a block.
+	static constexpr size_t MAX_DECODED = 256; ///< Number of decoded blocks to keep.
+
+	std::vector<uint8_t> data; ///< The file.
+	std::map<GeoTileID, std::span<const uint8_t>> blocks; ///< The image of each block.
+	std::map<GeoTileID, std::vector<uint8_t>> decoded; ///< The pixels of the blocks that were used last.
+
+	/** Decode a block. @param png The image. @return The pixels; empty when the image is not valid. */
+	static std::vector<uint8_t> Decode([[maybe_unused]] std::span<const uint8_t> png)
+	{
+#ifdef WITH_PNG
+		png_image image{};
+		image.version = PNG_IMAGE_VERSION;
+		if (png_image_begin_read_from_memory(&image, png.data(), png.size()) == 0) return {};
+		std::vector<uint8_t> pixels(BLOCK_SIZE * BLOCK_SIZE);
+		image.format = PNG_FORMAT_GRAY;
+		if (image.width != BLOCK_SIZE || image.height != BLOCK_SIZE || png_image_finish_read(&image, nullptr, pixels.data(), 0, nullptr) == 0) {
+			png_image_free(&image);
+			return {};
+		}
+		/* The image has 2 bits for each pixel. */
+		for (uint8_t &pixel : pixels) pixel /= 85;
+		return pixels;
+#else
+		return {};
+#endif /* WITH_PNG */
+	}
+
+public:
+	static constexpr std::array<uint8_t, 2> ZOOMS = {18, 15}; ///< log2 of the number of pixels around the earth: Japan, and the world.
+
+	GeoLandUseData() : data(ReadGeoFile("landuse.dat", Subdirectory::Geodata))
+	{
+		if (this->data.empty()) Debug(misc, 0, "Could not read landuse.dat");
+		auto read = [&](size_t pos, uint bytes) {
+			uint32_t value = 0;
+			for (uint i = 0; i < bytes; i++) value |= static_cast<uint32_t>(this->data[pos + i]) << (8 * i);
+			return value;
+		};
+		for (size_t pos = 0; pos + HEADER_SIZE <= this->data.size();) {
+			const size_t length = read(pos + 5, 4);
+			if (length > this->data.size() - pos - HEADER_SIZE) break;
+			this->blocks[{this->data[pos], read(pos + 1, 2), read(pos + 3, 2)}] = std::span(this->data).subspan(pos + HEADER_SIZE, length);
+			pos += HEADER_SIZE + length;
+		}
+	}
+
+	/**
+	 * Get the use of a pixel.
+	 * @param pos Position of the pixel.
+	 * @param zoom One of #ZOOMS.
+	 * @return The use, or \c std::nullopt when it is not known.
+	 */
+	std::optional<GeoLandUse> Get(const GeoPoint &pos, uint8_t zoom)
+	{
+		if (pos.x < 0 || pos.y < 0 || pos.x >= 1 || pos.y >= 1) return std::nullopt;
+		const uint32_t x = static_cast<uint32_t>(pos.x * (1U << zoom));
+		const uint32_t y = static_cast<uint32_t>(pos.y * (1U << zoom));
+		const GeoTileID id{zoom, x / BLOCK_SIZE, y / BLOCK_SIZE};
+		auto it = this->decoded.find(id);
+		if (it == this->decoded.end()) {
+			auto block = this->blocks.find(id);
+			if (block == this->blocks.end()) return std::nullopt;
+			if (this->decoded.size() >= MAX_DECODED) this->decoded.clear();
+			it = this->decoded.emplace(id, Decode(block->second)).first;
+		}
+		if (it->second.empty()) return std::nullopt;
+		return static_cast<GeoLandUse>(it->second[y % BLOCK_SIZE * BLOCK_SIZE + x % BLOCK_SIZE]);
+	}
+};
+
+/**
+ * Get how the land is used in most of a square.
+ * @param pos The north west corner of the square.
+ * @param size The width of the square.
+ * @return The use.
+ */
+GeoLandUse GetGeoLandUse(const GeoPoint &pos, double size)
+{
+	static constexpr uint MAX_SAMPLES = 5; ///< Most samples in both directions.
+	static GeoLandUseData data;
+
+	const GeoPoint middle{pos.x + size / 2, pos.y + size / 2};
+	for (uint8_t zoom : GeoLandUseData::ZOOMS) {
+		if (!data.Get(middle, zoom).has_value()) continue;
+		const uint samples = Clamp<uint>(static_cast<uint>(std::ceil(size * (1U << zoom))), 1, MAX_SAMPLES);
+		std::array<uint, to_underlying(GeoLandUse::End)> counts{};
+		for (uint i = 0; i < samples * samples; i++) {
+			auto use = data.Get({pos.x + size * (i % samples + 0.5) / samples, pos.y + size * (i / samples + 0.5) / samples}, zoom);
+			if (use.has_value()) counts[to_underlying(*use)]++;
+		}
+		return static_cast<GeoLandUse>(std::ranges::max_element(counts) - counts.begin());
+	}
+	return GeoLandUse::Other;
 }
 
 /** A row of adjacent pixels that are land, though the elevation is not above the sea. */
@@ -1348,6 +1448,18 @@ std::optional<GeoMap> BuildGeoMap(const GeoMapSettings &settings)
 	FillGeoMapPuddles(map.levels, map.rows, map.cols, 8);
 	AddGeoMapWater(settings, GetGeoLakes(), GetGeoRivers(), map);
 
+	/* A map tile is between the middles of 4 pixels of the heightmap. */
+	map.land.resize(elevations.size());
+	for (uint row = 0; row < map.rows; row++) {
+		for (uint col = 0; col < map.cols; col++) {
+			const size_t pos = static_cast<size_t>(row) * map.cols + col;
+			if (map.levels[pos] == 0) continue;
+			map.land[pos] = to_underlying(GetGeoLandUse({
+				settings.centre.x + width * ((col + 0.5) / map.cols - 0.5),
+				settings.centre.y + height * ((row + 0.5) / map.rows - 0.5)}, width / map.cols));
+		}
+	}
+
 	map.towns = SelectGeoMapTowns(settings, GetGeoTowns());
 	return map;
 }
@@ -1362,6 +1474,23 @@ uint8_t GeoLevelToGrey(uint level, uint height_levels)
 {
 	if (level == 0) return 0;
 	return static_cast<uint8_t>(1 + CeilDiv((level - 1) * 255, height_levels));
+}
+
+/**
+ * Compress a list of values.
+ * @param values The values.
+ * @return Pairs of a value and how often it follows.
+ */
+std::vector<uint32_t> EncodeGeoRuns(std::span<const uint8_t> values)
+{
+	std::vector<uint32_t> runs;
+	for (auto it = values.begin(); it != values.end();) {
+		auto end = std::ranges::find_if(it, values.end(), [&](uint8_t value) { return value != *it; });
+		runs.push_back(*it);
+		runs.push_back(static_cast<uint32_t>(end - it));
+		it = end;
+	}
+	return runs;
 }
 
 /**
@@ -1410,6 +1539,9 @@ std::optional<std::string> SaveGeoMap([[maybe_unused]] const GeoMapSettings &set
 	const std::string water_json = nlohmann::json{{"rows", map.rows}, {"cols", map.cols}, {"height_levels", map.height_levels}, {"runs", std::move(water)}}.dump();
 	if (!WriteGeoFile(base + GEO_WATER_EXTENSION, std::span(reinterpret_cast<const uint8_t *>(water_json.data()), water_json.size()))) return std::nullopt;
 
+	const std::string land_json = nlohmann::json{{"rows", map.rows}, {"cols", map.cols}, {"height_levels", map.height_levels}, {"runs", EncodeGeoRuns(map.land)}}.dump();
+	if (!WriteGeoFile(base + GEO_LAND_EXTENSION, std::span(reinterpret_cast<const uint8_t *>(land_json.data()), land_json.size()))) return std::nullopt;
+
 	const std::string heightmap = base + ".png";
 	if (!WriteGeoFile(base + ".json", std::span(reinterpret_cast<const uint8_t *>(json.data()), json.size()))) return std::nullopt;
 	if (!WriteGeoFile(heightmap, png)) return std::nullopt;
@@ -1456,7 +1588,17 @@ std::optional<std::string> GetGeoMapWaterFile(std::string_view heightmap)
 }
 
 /**
- * Read the file with the lakes and rivers of a heightmap.
+ * Get the land use that belongs to a heightmap of a real place.
+ * @param heightmap Full path of the heightmap.
+ * @return Full path of the file, or \c std::nullopt when the heightmap is another one.
+ */
+std::optional<std::string> GetGeoMapLandFile(std::string_view heightmap)
+{
+	return GetGeoMapFile(heightmap, GEO_LAND_EXTENSION);
+}
+
+/**
+ * Read the file with the lakes and rivers, or the land use, of a heightmap.
  * @param filename Full path of the file.
  * @return The content; not an object when it is not valid.
  */
@@ -1513,4 +1655,31 @@ std::vector<TileIndex> LoadGeoMapWater(const std::string &filename)
 		water = !water;
 	}
 	return tiles;
+}
+
+/**
+ * Load the land use of a heightmap.
+ * @param filename Full path of the file.
+ * @return The use of each map tile, by TileIndex; empty when the file is not valid or the size of the map is another one.
+ */
+std::vector<GeoLandUse> LoadGeoMapLandUse(const std::string &filename)
+{
+	const nlohmann::json json = ReadGeoWaterFile(filename);
+	if (!json.is_object() || json["rows"] != Map::SizeX() || json["cols"] != Map::SizeY()) return {};
+
+	/* The image is rotated, see HM_CLOCKWISE. */
+	const nlohmann::json &runs = json["runs"];
+	std::vector<GeoLandUse> result(Map::Size());
+	size_t pos = 0;
+	for (size_t i = 0; i + 1 < runs.size(); i += 2) {
+		if (!runs[i].is_number_unsigned() || !runs[i + 1].is_number_unsigned()) return {};
+		const uint use = runs[i].get<uint>();
+		const size_t length = runs[i + 1].get<size_t>();
+		if (use >= to_underlying(GeoLandUse::End) || length > result.size() - pos) return {};
+		for (size_t k = pos; k < pos + length; k++) {
+			result[TileXY(static_cast<uint>(k / Map::SizeY()), static_cast<uint>(k % Map::SizeY())).base()] = static_cast<GeoLandUse>(use);
+		}
+		pos += length;
+	}
+	return result;
 }
