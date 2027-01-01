@@ -302,6 +302,12 @@ enum class AccelerationModel : uint8_t;
 struct GUISettings : public TimeSettings {
 	bool        sg_full_load_any;                                ///< new full load calculation, any cargo must be full read from pre v93 savegames
 	bool        lost_vehicle_warn;                               ///< if a vehicle can't find its destination, show a warning
+	bool        stuck_train_warn;                                ///< if a train waits for a free path for an extended time, show a warning
+	bool        autorenew_failed_warn;                           ///< if autorenewing or autoreplacing a vehicle fails, show a warning
+	bool        refit_failed_warn;                               ///< if an ordered refit fails, show a warning
+	bool        depot_wait_warn;                                 ///< if a vehicle stops in a depot because of its orders, show a message
+	bool        aircraft_range_warn;                             ///< if the next destination of an aircraft is out of reach, show a warning
+	bool        engine_preview_offer;                            ///< show the offers to use a new engine before it is available to everyone
 	bool        restriction_wait_vehicle_warn;                   ///< if a vehicle is waiting for an extended time due to a routing restriction, show a warning
 	OrderReviewSystem order_review_system;                       ///< perform order reviews on vehicles
 	bool        old_vehicle_warn;                                ///< if a vehicle is getting old, show a warning
