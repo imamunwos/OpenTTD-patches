@@ -1963,7 +1963,11 @@ static StringSpriteToDraw &AddStringToDraw(ViewportDrawerDynamic *vdd, int x, in
 void DrawSelectionSprite(SpriteID image, PaletteID pal, const TileInfo *ti, int z_offset, FoundationPart foundation_part, int extra_offs_x, int extra_offs_y, const SubSprite *sub)
 {
 	if (IsElevatedRailSelectionTile(ti->tile) && ti->z == _rail_slice_level * int(TILE_HEIGHT)) {
-		AddSortableSpriteToDraw(image, pal, ti->x, ti->y, ti->z + z_offset, {{0, 0, 1 - z_offset}, {TILE_SIZE, TILE_SIZE, 0}, {extra_offs_x, extra_offs_y, z_offset - 1}}, false, sub);
+		/* Sprite bounds take the offset in tile coordinates of the view instead of pixels. */
+		const Point offset = InverseRemapViewCoords(extra_offs_x, extra_offs_y);
+		const int8_t sort_z = static_cast<int8_t>(1 - z_offset);
+		const Coord3D<int8_t> sprite_offset(static_cast<int8_t>(offset.x), static_cast<int8_t>(offset.y), static_cast<int8_t>(-sort_z));
+		AddSortableSpriteToDraw(image, pal, ti->x, ti->y, ti->z + z_offset, {{0, 0, sort_z}, {TILE_SIZE, TILE_SIZE, 0}, sprite_offset}, false, sub);
 		return;
 	}
 
@@ -2043,7 +2047,7 @@ static void DrawAutorailSelection(const TileInfo *ti, HighLightStyle highlight_s
 	bool bridge_head_mode = false;
 	const Track world_track = static_cast<Track>(highlight_style & HT_DIR_MASK);
 	/* Tracks and highlight styles use the same order. */
-	highlight_style = static_cast<HighLightStyle>((highlight_style & ~HT_DIR_MASK) | ToView(world_track));
+	highlight_style = static_cast<HighLightStyle>((highlight_style & ~HT_DIR_MASK) | static_cast<HighLightStyle>(ToView(world_track)));
 
 	if (IsFlatRailBridgeHeadTile(ti->tile)) {
 		extern bool IsValidFlatRailBridgeHeadTrackBits(Slope normalised_slope, DiagDirection bridge_direction, TrackBits tracks);

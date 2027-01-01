@@ -4289,7 +4289,6 @@ void DrawWalledEntrance(TileInfo *ti)
 void DrawOpenCutOutline(TileIndex tile)
 {
 	for (DiagDirection side = DiagDirection::NE; side < DiagDirection::End; side++) {
-		const TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(side));
 		if (IsOpenCutJoined(tile, side)) continue;
 		DrawGroundSprite(SPR_OPEN_CUT_RIM + to_underlying(ToView(side)), PAL_NONE);
 	}
