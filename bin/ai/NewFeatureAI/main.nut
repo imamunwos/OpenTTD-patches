@@ -1,4 +1,4 @@
-/* NewFeatureAI: a company that prefers the features this fork adds to those of the original game. */
+﻿/* NewFeatureAI: a company that prefers the features this fork adds to those of the original game. */
 
 require("route.nut");
 require("line.nut");

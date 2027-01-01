@@ -1,4 +1,4 @@
-/* Test AI for the features this fork adds: elevated and underground roads and railways, dug tiles, destinations. */
+﻿/* Test AI for the features this fork adds: elevated and underground roads and railways, dug tiles, destinations. */
 
 class NewFeatureAI extends AIInfo {
 	function GetAuthor()      { return "openttd-patches"; }

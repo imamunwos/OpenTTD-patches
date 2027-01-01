@@ -2,6 +2,7 @@
 """新機能を使う AI (NewFeatureAI) どうしを画面なしで対戦させ、結果をまとめる。使い方は docs/ai_test.md を参照。"""
 
 import argparse
+import codecs
 import collections
 import concurrent.futures
 import json
@@ -42,6 +43,12 @@ NOTES = {'build_failed': '建設の途中での失敗', 'lost': '道に迷った
 
 EVENT = re.compile(r'\[(\d+)\] \[I\] NFAI\|([a-z_]+)(.*)')
 FATAL = re.compile(r'(\[squirrel\]|The script died|Assertion|assert|Crash encountered|\[desync:0\]|desync error|Sync error|NOT_REACHED|CACHE MISMATCH|cache mismatch)', re.I)
+
+
+def scripts_without_bom():
+    """日本語を含むのに先頭に BOM がないスクリプト。ゲームは BOM がないと1バイトを1文字として読み、日本語が文字化けする。"""
+    texts = {path: path.read_bytes() for path in sorted((ROOT / 'bin' / 'ai' / 'NewFeatureAI').glob('*.nut'))}
+    return [path.name for path, text in texts.items() if not text.isascii() and not text.startswith(codecs.BOM_UTF8)]
 
 
 def config(args, seed):
@@ -216,6 +223,9 @@ def main():
     args.out = args.out.resolve()
     if not args.openttd.is_file():
         parser.error(f'{args.openttd} がありません。先にビルドするか --openttd で指定してください')
+
+    if scripts_without_bom():
+        parser.error(f"{', '.join(scripts_without_bom())} は日本語を含むので、BOM 付きの UTF-8 で保存してください")
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         args.seed_of = {}
