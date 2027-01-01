@@ -110,6 +110,7 @@ enum class Subdirectory : uint8_t {
 	Screenshot, ///< Subdirectory for all screenshots.
 	Blueprint, ///< Subdirectory for exported blueprint sets.
 	Preset, ///< Subdirectory for all settings presets.
+	Geodata, ///< Subdirectory for the places and towns to make maps of real places with.
 	SocialIntegration, ///< Subdirectory for all social integration plugins.
 	Docs, ///< Subdirectory for documentation.
 	End, ///< End marker.

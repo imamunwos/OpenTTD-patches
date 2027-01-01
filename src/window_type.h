@@ -31,6 +31,7 @@ enum class GameOptionsWindowNumber : uint8_t {
 	NewGRFState, ///< NewGRF settings.
 	GameOptions, ///< Game options.
 	Presets, ///< Settings presets.
+	GeoMap, ///< Map of a real place.
 };
 DECLARE_CONVERTIBLE_TO_WINDOW_NUMBER(GameOptionsWindowNumber)
 
@@ -777,6 +778,7 @@ enum class WindowClass : uint16_t {
 	 *   - #GameOptionsWindowNumber::NewGRFState = #NewGRFStateWidgets
 	 *   - #GameOptionsWindowNumber::GameOptions = #GameOptionsWidgets
 	 *   - #GameOptionsWindowNumber::Presets = #SettingsPresetWidgets
+	 *   - #GameOptionsWindowNumber::GeoMap = #GeoMapWidgets
 	 */
 	GameOptions,
 

@@ -85,6 +85,7 @@ void HandleGeneratingWorldAbortion(bool no_retry = false);
 void ExecuteWithGenerateWorld(std::function<void()> func);
 void ScheduleExecuteWithGenerateWorld(std::function<void()> func);
 void LoadTownData();
+bool LoadTownDataFile(const std::string &filename, bool generating);
 
 /* genworld_gui.cpp */
 void SetNewLandscapeType(LandscapeType landscape);

@@ -19,6 +19,7 @@ add_files(
     fios_widget.h
     framerate_widget.h
     game_widget.h
+    geo_map_widget.h
     genworld_widget.h
     goal_widget.h
     graph_widget.h

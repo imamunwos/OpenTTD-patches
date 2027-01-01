@@ -14,6 +14,7 @@
 #include "3rdparty/nlohmann/json.hpp"
 #include "strings_func.h"
 #include "genworld.h"
+#include "geo_map.h"
 #include "external_city.h"
 #include "gfxinit.h"
 #include "window_func.h"
@@ -166,9 +167,19 @@ static void _GenerateWorld()
 			GenerateClearTile();
 			CountLandTiles();
 
+			/* Heightmaps of real places come with their own towns. */
+			bool has_towns = false;
+			if (GenWorldInfo::mode == GWM_HEIGHTMAP) {
+				if (auto towns = GetGeoMapTownFile(_file_to_saveload.name); towns.has_value()) {
+					/* Only a deity may expand towns outside of the scenario editor. */
+					AutoRestoreBackup deity(_current_company, OWNER_DEITY);
+					has_towns = LoadTownDataFile(*towns, true);
+				}
+			}
+
 			/* Only generate towns, tree and industries in newgame mode. */
 			if (_game_mode != GameMode::Editor) {
-				if (!GenerateTowns(_settings_game.economy.town_layout)) {
+				if (!has_towns && !GenerateTowns(_settings_game.economy.town_layout)) {
 					HandleGeneratingWorldAbortion(true);
 					return;
 				}
@@ -519,19 +530,28 @@ static std::vector<ParsedTown> ParseTownData(std::string_view text)
 	return towns;
 }
 
-/**
- * Load town data from _file_to_saveload, place towns at the appropriate locations, and expand them to their target populations.
- */
+/** Load town data from _file_to_saveload, see #LoadTownDataFile. */
 void LoadTownData()
+{
+	LoadTownDataFile(_file_to_saveload.name, false);
+}
+
+/**
+ * Load town data from a file, place towns at the appropriate locations, and expand them to their target populations.
+ * @param filename Full path of the file.
+ * @param generating Whether this is part of generating a world, which shows the progress.
+ * @return True iff at least one town was created.
+ */
+bool LoadTownDataFile(const std::string &filename, bool generating)
 {
 	/* Load the JSON file as a string initially. We'll parse it soon. */
 	size_t filesize;
-	auto f = FioFOpenFile(_file_to_saveload.name, "rb", Subdirectory::Heightmap, &filesize);
+	auto f = FioFOpenFile(filename, "rb", Subdirectory::Heightmap, &filesize);
 
 	if (!f.has_value()) {
 		ShowErrorMessage(GetEncodedString(STR_TOWN_DATA_ERROR_LOAD_FAILED),
 			GetEncodedString(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY), WarningLevel::Error);
-		return;
+		return false;
 	}
 
 	std::string text(filesize, '\0');
@@ -540,11 +560,12 @@ void LoadTownData()
 	if (len != 1) {
 		ShowErrorMessage(GetEncodedString(STR_TOWN_DATA_ERROR_LOAD_FAILED),
 			GetEncodedString(STR_TOWN_DATA_ERROR_JSON_FORMATTED_INCORRECTLY), WarningLevel::Error);
-		return;
+		return false;
 	}
 
 	std::vector<ParsedTown> town_data = ParseTownData(text);
-	if (town_data.empty()) return;
+	if (town_data.empty()) return false;
+	if (generating) SetGeneratingWorldProgress(GenWorldProgress::Towns, static_cast<uint>(town_data.size()) * 2);
 
 	AutoRestoreBackup old_generating_world(_generating_world, true);
 	bool road_pending = UpdateNearestTownForRoadTiles(true);
@@ -556,6 +577,7 @@ void LoadTownData()
 	uint failed_towns = 0;
 
 	for (const ParsedTown &town : town_data) {
+		if (generating) IncreaseGeneratingWorldProgress(GenWorldProgress::Towns);
 		Town *t = TryGenerateNamedTownAroundTile(town.target_tile, TownSize::Small, town.is_city, _settings_game.economy.town_layout, town.name);
 
 		/* If we still fail to found the town, we'll create a sign at the intended location and tell the player how many towns we failed to create in an error message.
@@ -576,6 +598,7 @@ void LoadTownData()
 
 	/* Now that we've created the towns, let's grow them to their target populations. */
 	for (const auto &item : towns) {
+		if (generating) IncreaseGeneratingWorldProgress(GenWorldProgress::Towns);
 		Town *t = item.first;
 		uint population = item.second;
 
@@ -596,4 +619,6 @@ void LoadTownData()
 			if (t->cache.num_houses <= before) fail_limit--;
 		} while (fail_limit > 0 && try_limit-- > 0 && t->cache.population < population);
 	}
+
+	return !towns.empty();
 }

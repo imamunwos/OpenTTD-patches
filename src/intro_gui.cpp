@@ -16,6 +16,7 @@
 #include "help_gui.h"
 #include "network/network.h"
 #include "genworld.h"
+#include "geo_map.h"
 #include "network/network_gui.h"
 #include "network/network_content.h"
 #include "network/network_survey.h"
@@ -352,6 +353,10 @@ struct SelectGameWindow : public Window {
 
 			case WID_SGI_OPTIONS:         ShowGameOptions(); break;
 			case WID_SGI_SETTINGS_PRESET: ShowSettingsPresetWindow(); break;
+			case WID_SGI_GEO_MAP:
+				_is_network_server = false;
+				ShowGeoMapWindow();
+				break;
 			case WID_SGI_HIGHSCORE:       ShowHighscoreTable(); break;
 			case WID_SGI_HELP:            ShowHelpWindow(); break;
 			case WID_SGI_CONTENT_DOWNLOAD:
@@ -375,6 +380,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_select_game_widgets 
 			NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_GENERATE_GAME), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_LANDSCAPING, STR_INTRO_NEW_GAME, STR_INTRO_TOOLTIP_NEW_GAME), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_PLAY_HEIGHTMAP), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SHOW_COUNTOURS, STR_INTRO_PLAY_HEIGHTMAP, STR_INTRO_TOOLTIP_PLAY_HEIGHTMAP), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
+				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_GEO_MAP), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SMALLMAP, STR_INTRO_GEO_MAP, STR_INTRO_TOOLTIP_GEO_MAP), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_PLAY_SCENARIO), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SUBSIDIES, STR_INTRO_PLAY_SCENARIO, STR_INTRO_TOOLTIP_PLAY_SCENARIO), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_LOAD_GAME), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SAVE, STR_INTRO_LOAD_GAME, STR_INTRO_TOOLTIP_LOAD_GAME), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_HIGHSCORE), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_COMPANY_LEAGUE, STR_INTRO_HIGHSCORE, STR_INTRO_TOOLTIP_HIGHSCORE), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
@@ -544,6 +550,10 @@ struct TraditionalSelectGameWindow : public Window {
 
 			case WID_SGI_OPTIONS:         ShowGameOptions(); break;
 			case WID_SGI_SETTINGS_PRESET: ShowSettingsPresetWindow(); break;
+			case WID_SGI_GEO_MAP:
+				_is_network_server = false;
+				ShowGeoMapWindow();
+				break;
 			case WID_SGI_HIGHSCORE:       ShowHighscoreTable(); break;
 			case WID_SGI_HELP:            ShowHelpWindow(); break;
 			case WID_SGI_GRF_SETTINGS:    ShowNewGRFSettings(true, true, false, _grfconfig_newgame); break;
@@ -578,6 +588,9 @@ static constexpr NWidgetPart _nested_traditional_select_game_widgets[] = {
 					NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_SGI_PLAY_SCENARIO), SetStringTip(STR_INTRO_PLAY_SCENARIO, STR_INTRO_TOOLTIP_PLAY_SCENARIO), SetFill(1, 0),
 					NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_SGI_PLAY_HEIGHTMAP), SetStringTip(STR_INTRO_PLAY_HEIGHTMAP, STR_INTRO_TOOLTIP_PLAY_HEIGHTMAP), SetFill(1, 0),
 				EndContainer(),
+
+				/* 'Make a map of a real place' button */
+				NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_SGI_GEO_MAP), SetStringTip(STR_INTRO_GEO_MAP, STR_INTRO_TOOLTIP_GEO_MAP), SetFill(1, 0),
 
 				/* 'Scenario Editor' and 'Multiplayer' buttons */
 				NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),

@@ -34,6 +34,7 @@ python3 utils/test_scope/select_tests.py --all      # 元のリポジトリの�
 | 画面 | `*_gui`、`widgets/`、`lang/`、`viewport`、`blitter/`、`palette` | なし | 下の表 |
 | 車両と路線 | `train`、`roadveh`、`rail`、`road`、`station`、`pathfinder/`、`elevated`、`underground`、`extraplanar` | 標準 | 見た目が変わるときだけ |
 | 物流 | `linkgraph/`、`cargopacket`、`economy`、`town`、`industry` | 標準、取引先だけ | 見た目が変わるときだけ |
+| マップの生成 | `genworld`、`geo_map`、`heightmap`、`bin/geodata/` | なし | 新しいゲームと「実際の地図から作る」のマップを1つずつ生成する |
 | セーブと設定 | `sl/`、`settings`、`bin/preset/` | 標準(途中でセーブして読み直す) | 変更前の版のセーブを開く |
 | 通信と命令 | `network/`、`command` | 照合つき | 2台をつないで、変えた操作を1回行う |
 | AI とスクリプト | `script/`、`ai/`、`bin/ai/`、`utils/ai_test/` | 標準 | なし |
