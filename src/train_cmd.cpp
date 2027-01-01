@@ -2415,6 +2415,8 @@ static bool TryReserveBuriedEntry(Train *train, TileIndex tile, Trackdir td, boo
 		if (HasOnewaySignalBlockingTrackdir(tile, td) || (HasSignalOnTrack(tile, track) &&
 				(IsRestrictedSignal(tile) || (!IsPbsSignal(GetSignalType(tile, track)) &&
 				GetSignalStateByTrackdir(tile, td) != SignalState::Green)))) return false;
+	} else if (IsLevelCrossingTile(tile)) {
+		/* A crossing carries no signals and can be the only tile between two portals. */
 	} else if (IsRailDepotTile(tile)) {
 		/* Only the departing train may reserve directly from the depot door. */
 		if (approaching || train->tile != tile || train->GetMovingFront()->track != TRACK_BIT_DEPOT) return false;
@@ -5862,6 +5864,8 @@ static void ReverseTrainDirection(Train *consist, bool during_split)
 					DebugBuriedTrain(consist, 1, "buried-reverse: still spans a portal; front=({},{},{}) rear=({},{},{})",
 							moving_front->x_pos, moving_front->y_pos, moving_front->z_pos, moving_back->x_pos, moving_back->y_pos, moving_back->z_pos);
 				}
+				/* A stopped train does not get out of this position while it waits to turn round, so let it carry on. */
+				if (consist->cur_speed == 0) consist->flags.Reset(VehicleRailFlag::Reversing);
 				return;
 			}
 			/* A physical swap must not move a wagon off a curve or a grade. */
@@ -14044,7 +14048,7 @@ static bool CanAdvanceIntoBuriedEntrance(Train *consist, TileIndex approach, Til
 	if (!retry) return false;
 	TryPathReserve(consist);
 	if (HasCommittedBuriedEntrance(consist, mouth, td)) return true;
-	if (!IsRailStationTile(approach) && !IsRailTunnelBridgeTile(approach)) return false;
+	if (!IsRailStationTile(approach) && !IsRailTunnelBridgeTile(approach) && !IsLevelCrossingTile(approach)) return false;
 	TryReserveBuriedEntry(consist, approach, td, false);
 	return HasCommittedBuriedEntrance(consist, mouth, td);
 }

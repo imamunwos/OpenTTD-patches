@@ -38,7 +38,7 @@ PROBLEMS = {
     'depot_refused': '車庫へ向かえない車両', 'remove_failed': '撤去できないマス', 'no_delivery': '一度も運べない路線',
 }
 # 記録だけする出来事。ほかの会社と場所を取り合うと起きる。
-NOTES = {'build_failed': '建設の途中での失敗', 'lost': '道に迷った車両', 'skipped': '見送った計画'}
+NOTES = {'build_failed': '建設の途中での失敗', 'lost': '道に迷った車両', 'skipped': '見送った計画', 'no_cargo': '両端に着くのに客や荷物がない路線'}
 
 EVENT = re.compile(r'\[(\d+)\] \[I\] NFAI\|([a-z_]+)(.*)')
 FATAL = re.compile(r'(\[squirrel\]|The script died|Assertion|assert|Crash encountered|\[desync:0\]|desync error|Sync error|NOT_REACHED|CACHE MISMATCH|cache mismatch)', re.I)
