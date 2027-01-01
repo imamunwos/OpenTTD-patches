@@ -10,6 +10,7 @@ add_test_files(
     extraplanar_infra.cpp
     flatset_type.cpp
     format_target.cpp
+    geo_map.cpp
     history_func.cpp
     industry_partner.cpp
     landscape_partial_pixel_z.cpp

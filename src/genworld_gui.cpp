@@ -11,6 +11,7 @@
 #include "heightmap.h"
 #include "debug.h"
 #include "genworld.h"
+#include "geo_map.h"
 #include "network/network.h"
 #include "strings_func.h"
 #include "window_func.h"
@@ -461,6 +462,7 @@ static const StringID _average_height[] = {STR_CONFIG_SETTING_AVERAGE_HEIGHT_AUT
 static_assert(std::size(_num_inds) == to_underlying(IndustryDensity::End));
 
 struct GenerateLandscapeWindow : public Window {
+	bool geo_map = false; ///< Whether this is a heightmap of a real place, which has its own towns.
 	WidgetID widget_id{};
 	uint x = 0;
 	uint y = 0;
@@ -487,7 +489,12 @@ struct GenerateLandscapeWindow : public Window {
 		SetDropDownColor();
 
 		/* Disable town and industry in SE */
-		this->SetWidgetDisabledState(WID_GL_TOWN_PULLDOWN, _game_mode == GameMode::Editor);
+		this->geo_map = this->mode == GLWM_HEIGHTMAP && GetGeoMapTownFile(_file_to_saveload.name).has_value();
+		this->SetWidgetDisabledState(WID_GL_TOWN_PULLDOWN, _game_mode == GameMode::Editor || this->geo_map);
+		if (this->geo_map) {
+			/* The positions of the towns only match when the map has the same shape and orientation. */
+			this->SetWidgetsDisabledState(true, WID_GL_MAPSIZE_X_PULLDOWN, WID_GL_MAPSIZE_Y_PULLDOWN, WID_GL_HEIGHTMAP_ROTATION_PULLDOWN);
+		}
 		this->SetWidgetDisabledState(WID_GL_INDUSTRY_PULLDOWN, _game_mode == GameMode::Editor);
 
 		/* In case the map_height_limit is changed, clamp heightmap_height and custom_terrain_type. */
@@ -519,6 +526,7 @@ struct GenerateLandscapeWindow : public Window {
 				if (_game_mode == GameMode::Editor) {
 					return GetString(STR_CONFIG_SETTING_OFF);
 				}
+				if (this->geo_map) return GetString(STR_GEO_MAP_TOWNS);
 				if (_settings_newgame.difficulty.number_towns == CUSTOM_TOWN_NUMBER_DIFFICULTY) {
 					return GetString(STR_NUM_CUSTOM_NUMBER, _settings_newgame.game_creation.custom_town_number);
 				}

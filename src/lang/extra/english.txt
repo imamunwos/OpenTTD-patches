@@ -2701,6 +2701,55 @@ STR_INTRO_TOOLTIP_AI_SETTINGS                                   :{BLACK}Open AI 
 STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}Open Game script settings
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
 
+STR_INTRO_GEO_MAP                                               :{BLACK}Map of a Real Place
+STR_INTRO_TOOLTIP_GEO_MAP                                       :{BLACK}Start a new game on a map made from the terrain and towns of a real place
+STR_GEO_MAP_CAPTION                                             :{WHITE}Map of a Real Place
+STR_GEO_MAP_PLACE                                               :{BLACK}Go to a place
+STR_GEO_MAP_PLACE_TOOLTIP                                       :{BLACK}Move the area to a region or prefecture
+STR_GEO_MAP_ZOOM_IN                                             :{BLACK}Zoom in
+STR_GEO_MAP_ZOOM_IN_TOOLTIP                                     :{BLACK}Show the map larger
+STR_GEO_MAP_ZOOM_OUT                                            :{BLACK}Zoom out
+STR_GEO_MAP_ZOOM_OUT_TOOLTIP                                    :{BLACK}Show the map smaller
+STR_GEO_MAP_WIDTH_LABEL                                         :{BLACK}Width of the area:
+STR_GEO_MAP_WIDTH                                               :{BLACK}{NUM} km
+STR_GEO_MAP_WIDTH_TOOLTIP                                       :{BLACK}Click to enter the width of the area
+STR_GEO_MAP_WIDTH_DOWN_TOOLTIP                                  :{BLACK}Make the area smaller
+STR_GEO_MAP_WIDTH_UP_TOOLTIP                                    :{BLACK}Make the area larger
+STR_GEO_MAP_WIDTH_QUERY                                         :{WHITE}Width of the area in km
+STR_GEO_MAP_SIZE_LABEL                                          :{BLACK}Map size:
+STR_GEO_MAP_COLS                                                :{BLACK}E-W {NUM}
+STR_GEO_MAP_ROWS                                                :{BLACK}N-S {NUM}
+STR_GEO_MAP_COLS_TOOLTIP                                        :{BLACK}Number of map tiles from west to east
+STR_GEO_MAP_ROWS_TOOLTIP                                        :{BLACK}Number of map tiles from north to south
+STR_GEO_MAP_RELIEF_LABEL                                        :{BLACK}Height of mountains:
+STR_GEO_MAP_RELIEF_TOOLTIP                                      :{BLACK}How much to exaggerate the height
+STR_GEO_MAP_RELIEF_LOW                                          :{BLACK}Low
+STR_GEO_MAP_RELIEF_NORMAL                                       :{BLACK}Normal
+STR_GEO_MAP_RELIEF_HIGH                                         :{BLACK}High
+STR_GEO_MAP_DENSITY_LABEL                                       :{BLACK}Number of towns:
+STR_GEO_MAP_DENSITY_TOOLTIP                                     :{BLACK}How many towns to put on the map. Towns with a large population come first
+STR_GEO_MAP_DENSITY_FEW                                         :{BLACK}Few
+STR_GEO_MAP_DENSITY_NORMAL                                      :{BLACK}Normal
+STR_GEO_MAP_DENSITY_MANY                                        :{BLACK}Many
+STR_GEO_MAP_POPULATION_LABEL                                    :{BLACK}Population of the largest town:
+STR_GEO_MAP_POPULATION                                          :{BLACK}{COMMA}
+STR_GEO_MAP_POPULATION_TOOLTIP                                  :{BLACK}Population of the largest towns at the start of the game. The other towns are smaller, depending on their real population
+STR_GEO_MAP_INFO_SCALE                                          :{BLACK}1 map tile is about {NUM} m{}{NUM} km x {NUM} km{}{}
+STR_GEO_MAP_INFO_HELP                                           :{BLACK}Drag the yellow frame to choose the area. Drag its corners to change the size, and use the mouse wheel to zoom
+STR_GEO_MAP_INFO_DOWNLOADING                                    :{BLACK}Downloading elevation: {NUM} of {NUM}
+STR_GEO_MAP_INFO_RESULT                                         :{BLACK}Highest place: {COMMA} m{}Height levels: {NUM}{}Towns: {NUM}
+STR_GEO_MAP_INFO_OFFLINE                                        :{RED}Part of the map could not be downloaded. Check the connection to the internet
+STR_GEO_MAP_PREVIEW                                             :{BLACK}Preview
+STR_GEO_MAP_BACK                                                :{BLACK}Choose the area again
+STR_GEO_MAP_PREVIEW_TOOLTIP                                     :{BLACK}Switch between the map in the game and choosing the area
+STR_GEO_MAP_START                                               :{BLACK}Use this map
+STR_GEO_MAP_START_TOOLTIP                                       :{BLACK}Make the map, and continue with the settings of the new game
+STR_GEO_MAP_TITLE                                               :Real place, {NUM} km wide
+STR_GEO_MAP_TOWNS                                               :{BLACK}From the real map
+STR_GEO_MAP_SOURCES                                             :Elevation: Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1 and others). Towns: Digital Agency of Japan, MLIT, GeoNames (processed)
+STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}Could not download the elevation...
+STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}Could not store the map...
+
 STR_INTRO_SETTINGS_PRESET                                       :{BLACK}Settings Presets
 STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}Apply prepared game options, AIs and NewGRFs at once
 STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}Settings Presets

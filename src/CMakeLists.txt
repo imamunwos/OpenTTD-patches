@@ -253,6 +253,9 @@ add_files(
     gamelog.cpp
     gamelog.h
     gamelog_internal.h
+    geo_map.cpp
+    geo_map.h
+    geo_map_gui.cpp
     genworld.cpp
     genworld.h
     genworld_gui.cpp

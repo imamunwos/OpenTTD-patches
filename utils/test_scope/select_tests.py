@@ -41,6 +41,7 @@ AREAS = [
     ('画面', r'^src/(widgets|lang|strgen|blitter|video|spriteloader|fontcache)/|_gui(_\w+)?\.(cpp|h|hpp)$|^src/table/(sprites|palette\w*|\w*colours|\w+_land|animcursors|autorail|opengl_shader|landscape_sprite|elrail_data|track_data)\.h$'
              r'|^src/os/\w+/(font|string)_|^src/(viewport|window|widget|palette|gfx|sprite|smallmap|zoom|view_rotation|dropdown|slider|textbuf|texteff|fontcache|level_links|picker|tilehighlight|transparency|strings|string|language|livery|screenshot|hotkeys|news|zoning|rain_overlay|weather|plans)\w*\.(cpp|h)$|^media/'),
     ('通信と命令', r'^src/network/|^src/(command\w*|misc_cmd|random_access\w*|derived_state_digest|debug_desync)\.(cpp|h)$'),
+    ('マップの生成', r'^src/(genworld|geo_map|heightmap|tgp)\.(cpp|h)$|^bin/geodata/|^utils/geodata/'),
     ('物流', r'^src/linkgraph/|^src/(cargo\w*|economy\w*|town\w*|house\w*|industry\w*|industrytype|subsidy\w*|passenger_\w+|external_city\w*|company\w*|currency\w*)\.(cpp|h)$|^src/table/(build_industry|cargo_const|pricebase|townname)\.h$'),
     ('車両と路線', r'^src/(pathfinder|newgrf)/|^src/(train|roadveh|road|rail|elrail|pbs|signal|programmable_signals|station|roadstop|waypoint|depot|buried|bridge|tunnel|tunnelbridge|terraform|autoslope|extraplanar|elevated|underground|infrastructure|tracerestrict|order|orderlist|timetable|schdispatch|departures|vehicle|vehiclelist|group|ground_vehicle|articulated|autoreplace|tbtr|engine|ship|water|air|aircraft|airport|blueprint|object|tree|clear|landscape|slope|newgrf|effectvehicle|disaster_vehicle|maintenance)(_\w+|s_\w+)?\.(cpp|h)$|^src/(articulated_vehicles|signals?)\.(cpp|h)$'
                    r'|^src/table/(airport\w*|airtypes|engines|railtypes|roadtypes|roadveh_movement|signal_data|train_cmd)\.h$'),
@@ -130,6 +131,8 @@ def select(paths, everything=False, merge=False, build='build'):
     if '画面' in areas and not plan.screens:
         screen('変えた表示が出る画面')
 
+    if 'マップの生成' in areas:
+        plan.checks.append('新しいゲームと、「実際の地図から作る」のマップを1つずつ生成する')
     if 'セーブと設定' in areas:
         plan.checks.append('変更前の版で作ったセーブを開く')
     if '通信と命令' in areas:

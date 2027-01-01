@@ -60,6 +60,7 @@ static const EnumIndexArray<const char * const, Subdirectory, Subdirectory::End>
 	"screenshot" PATHSEP,
 	"blueprint" PATHSEP,
 	"preset" PATHSEP,
+	"geodata" PATHSEP,
 	"social_integration" PATHSEP,
 	"docs" PATHSEP,
 };

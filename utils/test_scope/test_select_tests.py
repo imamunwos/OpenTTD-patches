@@ -36,6 +36,7 @@ class Classify(unittest.TestCase):
             'src/network/network_server.cpp': '通信と命令', 'src/command.cpp': '通信と命令',
             'src/town_destination.cpp': '物流', 'src/linkgraph/mcf.cpp': '物流',
             'src/train_cmd.cpp': '車両と路線', 'src/elevated_rail.cpp': '車両と路線', 'src/pathfinder/yapf/yapf_rail.cpp': '車両と路線',
+            'src/geo_map.cpp': 'マップの生成', 'src/genworld.cpp': 'マップの生成', 'bin/geodata/places.tsv': 'マップの生成', 'src/geo_map_gui.cpp': '画面',
             'src/fileio.cpp': '不明', 'src/brand_new_thing.cpp': '不明',
         }.items():
             with self.subTest(path):
