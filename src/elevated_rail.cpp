@@ -112,8 +112,9 @@ bool IsRaisedBridgeHead(TileIndex tile)
 	if (IsCustomBridgeHeadTile(tile) || GetTileSlope(tile) != SLOPE_FLAT) return false;
 	const DiagDirection dir = GetTunnelBridgeDirection(tile);
 	const TileIndex from = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(ReverseDiagDir(dir)));
-	/* A road on the ground keeps the ramp down to it. */
-	if (from == INVALID_TILE || IsTileType(from, TileType::Road) || IsTileType(from, TileType::Station) || IsTileType(from, TileType::TunnelBridge)) return false;
+	if (from == INVALID_TILE || IsTileType(from, TileType::Station) || IsTileType(from, TileType::TunnelBridge)) return false;
+	/* A road on the ground that leads to the head keeps the ramp down to it. One that only passes below the elevated road does not. */
+	if (IsTileType(from, TileType::Road) && (GetAnyRoadBits(from, RoadTramType::Road) | GetAnyRoadBits(from, RoadTramType::Tram)).Any(DiagDirToRoadBits(dir))) return false;
 	const int level = GetTileZ(tile) + 1;
 	const auto *cell = FindElevatedRailCell(level, from);
 	if (cell == nullptr || cell->kind != ExtraplanarInfraKind::Viaduct) return false;

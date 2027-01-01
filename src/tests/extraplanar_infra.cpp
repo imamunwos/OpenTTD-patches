@@ -1333,4 +1333,24 @@ TEST_CASE_METHOD(ElevatedRoadFixture, "Bridge heads - a road bridge joins an ele
 	/* A stretch dragged up to the head ends with a piece reaching into it. */
 	REQUIRE(CmdBuildLongBuriedRoad(DoCommandFlag::Execute, deck, TileXY(14, 10), ROADTYPE_ROAD, to_underlying(Axis::X), false, true, false, 2, DRD_NONE).Succeeded());
 	CHECK(IsRaisedBridgeHead(head));
+
+	/* A road on the ground may pass below the end of the elevated road, but not lead to the head: that would cut off the elevated road. */
+	CHECK(CmdBuildRoad(DoCommandFlag::Execute, deck, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid(), BuildRoadFlags{}).Failed());
+	CHECK(IsRaisedBridgeHead(head));
+	CHECK(CmdBuildRoad(DoCommandFlag::Execute, deck, ROAD_Y, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid(), BuildRoadFlags{}).Succeeded());
+	CHECK(IsRaisedBridgeHead(head));
+}
+
+TEST_CASE_METHOD(ElevatedRoadFixture, "Elevated road - a drive-through stop needs a straight road", "[elevated-stop]")
+{
+	SetFlatMapHeight(1);
+	const TileIndex corner = TileXY(10, 10), straight = TileXY(12, 10);
+	REQUIRE(CmdBuriedRoad(DoCommandFlag::Execute, corner, corner, ROADTYPE_ROAD, (ROAD_X | ROAD_SE).base(), 3, false, DRD_NONE).Succeeded());
+	REQUIRE(CmdBuriedRoad(DoCommandFlag::Execute, straight, straight, ROADTYPE_ROAD, ROAD_X.base(), 3, false, DRD_NONE).Succeeded());
+	const auto build = [](TileIndex tile) {
+		return CmdBuriedRoadStation({}, tile, tile, 3, 1, ROADTYPE_ROAD, to_underlying(RoadStopType::Bus), to_underlying(DiagDirection::SW), false,
+				ROADSTOP_CLASS_DFLT, 0, NEW_STATION);
+	};
+	CHECK(build(corner).GetErrorMessage() == STR_ERROR_DRIVE_THROUGH_CORNER);
+	CHECK(build(straight).GetErrorMessage() != STR_ERROR_DRIVE_THROUGH_CORNER);
 }

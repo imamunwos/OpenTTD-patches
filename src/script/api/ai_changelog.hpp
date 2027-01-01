@@ -20,6 +20,13 @@
  * This version is not yet released. The following changes are not set in stone yet.
  *
  * API additions:
+ * \li AILayer, roads and railways on elevated decks and below the ground
+ * \li AITownList_Destination
+ * \li AITownList_Partner
+ * \li AIIndustryList_Partner
+ * \li AICargo::DT_TOWN_DESTINATION
+ * \li AICargo::DT_PARTNERS_PREFERRED
+ * \li AICargo::DT_PARTNERS_ONLY
  * \li AIRail.RemoveRailDepot
  * \li AIRail::GetRailStationPlatformTracks queries the track bits with platforms on a station tile.
  *

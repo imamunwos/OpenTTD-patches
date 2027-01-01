@@ -134,6 +134,7 @@ bool WaitForBuriedWaypointRoute(const Train *train);
 std::vector<UndergroundRouteStep> UndergroundStationApproach(const Train *train, TileIndex from, Trackdir td);
 bool ShouldReverseForBuriedStation(const Train *train);
 bool ShouldReverseAtBuriedDeadEnd(const Train *train);
+bool IsOrderedBuriedDepotUnreachable(const Train *train);
 bool ExtendUndergroundStationJourney(Train *train);
 bool ReplanBuriedSuffix(Train *train, bool immediate = false);
 bool ReplanBlockedUndergroundSignal(const Train *train);

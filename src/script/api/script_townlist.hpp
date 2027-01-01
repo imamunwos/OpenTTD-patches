@@ -11,6 +11,9 @@
 #define SCRIPT_TOWNLIST_HPP
 
 #include "script_list.hpp"
+#include "../../cargo_type.h"
+#include "../../industry_type.h"
+#include "../../town_type.h"
 
 /**
  * Creates a list of towns that are currently on the map.
@@ -55,6 +58,34 @@ public:
 class ScriptTownEffectList : public ScriptList {
 public:
 	ScriptTownEffectList();
+};
+
+/**
+ * Creates a list of the towns that passengers and mail of a town travel to. The value is the population.
+ * It is empty when neither uses ScriptCargo::DT_TOWN_DESTINATION.
+ * @api ai game
+ * @ingroup ScriptList
+ */
+class ScriptTownList_Destination : public ScriptList {
+public:
+	/**
+	 * @param town_id The town the cargo comes from.
+	 */
+	ScriptTownList_Destination(TownID town_id);
+};
+
+/**
+ * Creates a list of the towns that are partners of an industry. The value is their share of the cargo, relative to all its partners.
+ * @api ai game
+ * @ingroup ScriptList
+ */
+class ScriptTownList_Partner : public ScriptList {
+public:
+	/**
+	 * @param industry_id The industry that produces the cargo.
+	 * @param cargo_type The cargo.
+	 */
+	ScriptTownList_Partner(IndustryID industry_id, CargoType cargo_type);
 };
 
 #endif /* SCRIPT_TOWNLIST_HPP */

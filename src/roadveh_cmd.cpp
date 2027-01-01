@@ -2275,6 +2275,11 @@ again:
 				/* A bay was just entered. The stop flag was set on the state of the tile
 				 * behind, which may be a bend; a bay's state encodes the straight entry. */
 				v->state = RVSB_IN_ROAD_STOP | (dir & RVSB_ROAD_STOP_TRACKDIR_MASK) | (state_after_enter & (1 << RVS_USING_SECOND_BAY));
+			} else if (state_after_enter != state_before_enter && IsInsideMM(state_after_enter, RVSB_IN_DT_ROAD_STOP, RVSB_IN_DT_ROAD_STOP_END) &&
+					GetBuriedRoadStopKind(tile, tile_level) == 1 && !IsReversingRoadTrackdir(dir)) {
+				/* The same for a drive-through stop: masking the state of a bend can give
+				 * the opposite or the crossing direction. */
+				v->state = RVSB_IN_DT_ROAD_STOP | (dir & RVSB_ROAD_STOP_TRACKDIR_MASK);
 			}
 			v->frame = start_frame;
 			v->buried_level = tile_level;
