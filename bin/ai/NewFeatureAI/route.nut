@@ -169,6 +169,9 @@ class RouteFinder {
 			++steps;
 			foreach (o in this.Options(n)) {
 				if (o.level < this.low || o.level > this.high) continue;
+				/* Two changes between the surface and another level in a row leave mouths next to each
+				 * other with no track in between, and a train finds no way through them. */
+				if (this.rail && n.prev != null && n.prev.surface != n.surface && n.surface != o.surface) continue;
 				local next = Step(n.tile, o.piece.exit);
 				if (next == AIMap.TILE_INVALID) continue;
 				local m = { tile = next, dir = o.piece.exit, level = o.level, surface = o.surface, turn = o.turn, cost = n.cost + o.cost, prev = n, piece = o.piece };

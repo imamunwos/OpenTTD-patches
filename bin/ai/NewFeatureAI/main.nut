@@ -315,7 +315,7 @@ function NewFeatureAI::BuildNextLine()
 function NewFeatureAI::BuildLine(plan, places, a, b, pieces, engine, wagon)
 {
 	local cargo = places.cargo;
-	local line = { plan = plan.name, name = places.name, rail = plan.rail, a = places.a, b = places.b, tiles = [], dug = [], bridges = [], vehicles = [], watch = {}, loaded = {}, delivered = false,
+	local line = { plan = plan.name, name = places.name, rail = plan.rail, a = places.a, b = places.b, tiles = [], dug = [], bridges = [], vehicles = [], watch = {}, loaded = {}, order = {}, arrived = {}, delivered = false,
 			built = AIDate.GetCurrentDate(), income = 0, closing = 0, cargo = cargo, stations = [] };
 	local features = {};
 	local failed = null;
@@ -501,6 +501,10 @@ function NewFeatureAI::CheckLines()
 			/* Loaded once and empty again: the cargo has arrived somewhere. */
 			if (AIVehicle.GetCargoLoad(v, line.cargo) > 0) line.loaded[v] <- true;
 			else if (v in line.loaded) line.delivered = true;
+			/* The order moves on when the vehicle has arrived, so this shows which ends it has reached. */
+			local order = AIOrder.ResolveOrderPosition(v, AIOrder.ORDER_CURRENT);
+			if (v in line.order && line.order[v] != order && line.order[v] < 2) line.arrived[line.order[v]] <- true;
+			line.order[v] <- order;
 			local state = AIVehicle.GetState(v);
 			/* A vehicle on a short line can be back at the same place at every look, but then it earns something in between. */
 			local profit = AIVehicle.GetProfitThisYear(v);
@@ -523,7 +527,9 @@ function NewFeatureAI::CheckLines()
 				line.income = -1;
 				local at = "";
 				foreach (v in line.vehicles) at += Where(AILayer.GetVehicleTile(v)) + "," + AILayer.GetVehicleLevel(v) + " ";
-				Report("no_delivery", { at = at, plan = line.plan, id = line.id, from = AIBaseStation.GetName(line.stations[0]), to = AIBaseStation.GetName(line.stations[1]) });
+				/* Vehicles that reach both ends and still carry nothing found no cargo, which is no fault of the line:
+				 * the station may have no houses around it, or nobody there wants to go to the other end. */
+				Report(line.arrived.len() == 2 ? "no_cargo" : "no_delivery", { at = at, plan = line.plan, id = line.id, from = AIBaseStation.GetName(line.stations[0]), to = AIBaseStation.GetName(line.stations[1]) });
 			}
 		}
 	}
