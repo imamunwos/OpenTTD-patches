@@ -11,7 +11,10 @@
 
 #include "../3rdparty/catch2/catch.hpp"
 
+#include "../clear_map.h"
 #include "../geo_map.h"
+#include "../landscape.h"
+#include "../tile_cmd.h"
 
 #ifdef WITH_PNG
 #include <png.h>
@@ -320,6 +323,31 @@ TEST_CASE("GeoMap - rivers that end near other ones")
 	auto limited = map.levels;
 	LimitGeoMapSlopes(limited, 64, 64);
 	CHECK(limited == map.levels);
+}
+
+TEST_CASE("GeoMap - runs of the land use")
+{
+	CHECK(EncodeGeoRuns({}).empty());
+	CHECK(EncodeGeoRuns(std::vector<uint8_t>{2, 2, 2, 0, 1, 1}) == std::vector<uint32_t>{2, 3, 0, 1, 1, 2});
+}
+
+TEST_CASE("GeoMap - fields without a farm")
+{
+	AllocateMap(64, 64);
+	const TileIndex normal = TileXY(10, 10);
+	const TileIndex permanent = TileXY(20, 20);
+	MakeField(normal, 3, IndustryID::Invalid());
+	MakeField(permanent, 3, IndustryID::Invalid());
+	SetPermanentField(permanent);
+	for (uint i = 0; i < 200; i++) {
+		for (TileIndex tile : {normal, permanent}) _tile_type_procs[GetTileType(tile)]->tile_loop_proc(tile);
+	}
+	CHECK_FALSE(IsClearGround(normal, ClearGround::Fields));
+	REQUIRE(IsClearGround(permanent, ClearGround::Fields));
+	CHECK(IsPermanentField(permanent));
+	CHECK(GetFieldType(permanent) <= 8);
+	MakeField(permanent, 3, IndustryID::Invalid());
+	CHECK_FALSE(IsPermanentField(permanent));
 }
 
 TEST_CASE("GeoMap - town data of other heightmaps")

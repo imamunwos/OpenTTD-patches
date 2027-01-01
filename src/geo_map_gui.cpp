@@ -59,9 +59,10 @@ struct GeoColour {
  * Get the colour for an elevation.
  * @param elevation Part of the highest elevation, 0..1; below 0 is sea.
  * @param shade Brightness caused by the slope, 0 is flat.
+ * @param use How the land is used.
  * @return The colour.
  */
-static GeoColour GetGeoColour(float elevation, float shade)
+static GeoColour GetGeoColour(float elevation, float shade, GeoLandUse use = GeoLandUse::Other)
 {
 	/** Colours with the elevation from which they are used. */
 	struct Step { float elevation; int r, g, b; PixelColour colour8; };
@@ -81,8 +82,21 @@ static GeoColour GetGeoColour(float elevation, float shade)
 	const Step &b = STEPS[i];
 	const float part = Clamp((elevation - a.elevation) / (b.elevation - a.elevation), 0.0f, 1.0f);
 	const float light = Clamp(1 + shade, 0.45f, 1.5f);
-	auto mix = [&](int x, int y) { return static_cast<uint8_t>(Clamp((x + (y - x) * part) * light, 0.0f, 255.0f)); };
-	return {Colour(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b)).data, part < 0.5f ? a.colour8 : b.colour8};
+	/** Colours of the land use, with how strong they are. */
+	struct Tint { float strength; int r, g, b; PixelColour colour8; };
+	static constexpr Tint TINTS[] = {
+		{0.00f,   0,   0,   0, PC_BLACK},
+		{0.65f,  38,  86,  40, PC_ROUGH_LAND},
+		{0.60f, 206, 186,  92, PC_FIELDS},
+		{0.55f, 150, 146, 146, PC_GREY},
+	};
+	const Tint &tint = TINTS[to_underlying(use)];
+	auto mix = [&](int x, int y, int z) {
+		const float ground = x + (y - x) * part;
+		return static_cast<uint8_t>(Clamp((ground + (z - ground) * tint.strength) * light, 0.0f, 255.0f));
+	};
+	const PixelColour colour8 = part < 0.5f ? a.colour8 : b.colour8;
+	return {Colour(mix(a.r, b.r, tint.r), mix(a.g, b.g, tint.g), mix(a.b, b.b, tint.b)).data, use == GeoLandUse::Other ? colour8 : tint.colour8};
 }
 
 /** Nested widgets of the window. */
@@ -527,7 +541,8 @@ struct GeoMapWindow : public Window {
 					continue;
 				}
 				const int slope = level - this->map->levels[(row > 0 ? pos - this->map->cols : pos) - (col > 0 ? 1 : 0)];
-				this->buffer[y * width + x] = GetGeoColour(static_cast<float>(level - 1) / std::max(1U, this->map->height_levels), ::Clamp(slope * 0.18f, -0.4f, 0.35f));
+				this->buffer[y * width + x] = GetGeoColour(static_cast<float>(level - 1) / std::max(1U, this->map->height_levels), ::Clamp(slope * 0.18f, -0.4f, 0.35f),
+					static_cast<GeoLandUse>(this->map->land[pos]));
 			}
 		}
 	}

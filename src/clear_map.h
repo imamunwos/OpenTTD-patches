@@ -205,6 +205,28 @@ inline void SetIndustryIndexOfField(TileIndex t, IndustryID i)
 	_m[t].m2 = i.base();
 }
 
+/**
+ * Check whether a field stays when there is no farm, as it is part of the landscape.
+ * @param t The field.
+ * @pre IsClearGround(t, ClearGround::Fields)
+ * @return True iff it stays.
+ */
+inline bool IsPermanentField(TileIndex t)
+{
+	dbg_assert_tile(IsClearGround(t, ClearGround::Fields), t);
+	return HasBit(_me[t].m7, 0);
+}
+
+/**
+ * Let a field stay when there is no farm.
+ * @param t The field.
+ * @pre IsClearGround(t, ClearGround::Fields)
+ */
+inline void SetPermanentField(TileIndex t)
+{
+	dbg_assert_tile(IsClearGround(t, ClearGround::Fields), t);
+	SetBit(_me[t].m7, 0);
+}
 
 /**
  * Is there a fence at the given border?

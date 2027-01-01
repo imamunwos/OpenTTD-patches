@@ -113,6 +113,17 @@ struct GeoWater {
 const std::vector<GeoWater> &GetGeoLakes();
 const std::vector<GeoWater> &GetGeoRivers();
 
+/** How land is used. */
+enum class GeoLandUse : uint8_t {
+	Other, ///< Grass, bare land, or unknown.
+	Forest, ///< Forest.
+	Farmland, ///< Fields.
+	Urban, ///< Buildings.
+	End, ///< End marker.
+};
+
+GeoLandUse GetGeoLandUse(const GeoPoint &pos, double size);
+
 /** How many towns to put on the map. */
 enum class GeoTownDensity : uint8_t {
 	Few, ///< Only large towns.
@@ -172,6 +183,7 @@ struct GeoMap {
 	float highest = 0; ///< Real elevation of the highest place in metres.
 	std::vector<uint8_t> levels; ///< Height levels, by row; 0 is sea.
 	std::vector<uint8_t> water; ///< Lakes and rivers, by row; a #GeoWaterType.
+	std::vector<uint8_t> land; ///< Use of the land, by row; a #GeoLandUse.
 	std::vector<GeoMapTown> towns; ///< The towns.
 };
 
@@ -187,6 +199,7 @@ std::optional<std::string> SaveGeoMap(const GeoMapSettings &settings, const GeoM
 
 std::optional<std::string> GetGeoMapTownFile(std::string_view heightmap);
 std::optional<std::string> GetGeoMapWaterFile(std::string_view heightmap);
+std::optional<std::string> GetGeoMapLandFile(std::string_view heightmap);
 
 /** How a heightmap of a real place has to be loaded, as the towns and the water do not match otherwise. */
 struct GeoMapInfo {
@@ -197,6 +210,8 @@ struct GeoMapInfo {
 
 std::optional<GeoMapInfo> GetGeoMapInfo(std::string_view heightmap);
 std::vector<TileIndex> LoadGeoMapWater(const std::string &filename);
+std::vector<GeoLandUse> LoadGeoMapLandUse(const std::string &filename);
+std::vector<uint32_t> EncodeGeoRuns(std::span<const uint8_t> values);
 
 void ShowGeoMapWindow();
 
