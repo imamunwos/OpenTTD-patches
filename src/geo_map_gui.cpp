@@ -150,8 +150,26 @@ static constexpr std::initializer_list<NWidgetPart> _nested_geo_map_widgets = {
 							NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_DENSITY), SetToolTip(STR_GEO_MAP_DENSITY_TOOLTIP), SetFill(1, 0),
 						EndContainer(),
 					EndContainer(),
-					NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_GEO_MAP_POPULATION_LABEL), SetFill(1, 0),
-					NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_POPULATION), SetToolTip(STR_GEO_MAP_POPULATION_TOOLTIP), SetFill(1, 0),
+					NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+						NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
+							NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_GEO_MAP_POPULATION_LABEL), SetFill(1, 0),
+							NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_POPULATION), SetToolTip(STR_GEO_MAP_POPULATION_TOOLTIP), SetFill(1, 0),
+						EndContainer(),
+						NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
+							NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_GEO_MAP_ROADS_LABEL), SetFill(1, 0),
+							NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_ROADS), SetToolTip(STR_GEO_MAP_ROADS_TOOLTIP), SetFill(1, 0),
+						EndContainer(),
+					EndContainer(),
+					NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+						NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
+							NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_GEO_MAP_INDUSTRIES_LABEL), SetFill(1, 0),
+							NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_INDUSTRIES), SetToolTip(STR_GEO_MAP_INDUSTRIES_TOOLTIP), SetFill(1, 0),
+						EndContainer(),
+						NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
+							NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_GEO_MAP_RAILWAYS_LABEL), SetFill(1, 0),
+							NWidget(WWT_DROPDOWN, Colours::Mauve, WID_GEO_RAILWAYS), SetToolTip(STR_GEO_MAP_RAILWAYS_TOOLTIP), SetFill(1, 0),
+						EndContainer(),
+					EndContainer(),
 				EndContainer(),
 
 				NWidget(WWT_EMPTY, Colours::Invalid, WID_GEO_INFO), SetMinimalSize(190, 0), SetFill(1, 1), SetResize(0, 1),
@@ -175,6 +193,9 @@ static WindowDesc _geo_map_desc(__FILE__, __LINE__,
 	_nested_geo_map_widgets
 );
 
+static constexpr StringID _geo_road_names[] = {STR_GEO_MAP_ROADS_NONE, STR_GEO_MAP_ROADS_MAIN, STR_GEO_MAP_ROADS_MANY}; ///< Names of #GeoRoads.
+static constexpr StringID _geo_industry_names[] = {STR_GEO_MAP_INDUSTRIES_RANDOM, STR_GEO_MAP_INDUSTRIES_REAL}; ///< Names of GeoMapSettings::industries.
+static constexpr StringID _geo_railway_names[] = {STR_GEO_MAP_RAILWAYS_NONE, STR_GEO_MAP_RAILWAYS_PLAN}; ///< Names of GeoMapSettings::railways.
 static constexpr StringID _geo_relief_names[] = {STR_GEO_MAP_RELIEF_LOW, STR_GEO_MAP_RELIEF_NORMAL, STR_GEO_MAP_RELIEF_HIGH}; ///< Names of #GeoRelief.
 static constexpr StringID _geo_density_names[] = {STR_GEO_MAP_DENSITY_FEW, STR_GEO_MAP_DENSITY_NORMAL, STR_GEO_MAP_DENSITY_MANY}; ///< Names of #GeoTownDensity.
 
@@ -545,6 +566,21 @@ struct GeoMapWindow : public Window {
 					static_cast<GeoLandUse>(this->map->land[pos]));
 			}
 		}
+
+		const double scale = static_cast<double>(r.Width()) / this->map->cols;
+		auto get_point = [&](uint32_t tile) {
+			return Point{r.left + static_cast<int>((tile % this->map->cols + 0.5) * scale), r.top + static_cast<int>((tile / this->map->cols + 0.5) * scale)};
+		};
+		auto draw_line = [&](std::span<const uint32_t> tiles, const GeoColour &colour) {
+			for (size_t i = 1; i < tiles.size(); i++) {
+				const Point a = get_point(tiles[i - 1]);
+				const Point b = get_point(tiles[i]);
+				const int steps = std::max({std::abs(b.x - a.x), std::abs(b.y - a.y), 1});
+				for (int j = 0; j <= steps; j++) this->buffer[(a.y + (b.y - a.y) * j / steps) * width + a.x + (b.x - a.x) * j / steps] = colour;
+			}
+		};
+		for (const auto &road : this->map->roads) draw_line(road, {Colour(236, 232, 220).data, PC_WHITE});
+		for (const GeoMapRailway &railway : this->map->railways) draw_line(railway.tiles, railway.main ? GeoColour{Colour(200, 30, 30).data, PC_RED} : GeoColour{Colour(226, 120, 30).data, PC_ORANGE});
 	}
 
 	/**
@@ -676,6 +712,9 @@ struct GeoMapWindow : public Window {
 			case WID_GEO_RELIEF: return GetString(_geo_relief_names[to_underlying(settings.relief)]);
 			case WID_GEO_DENSITY: return GetString(_geo_density_names[to_underlying(settings.density)]);
 			case WID_GEO_POPULATION: return GetString(STR_GEO_MAP_POPULATION, settings.max_population);
+			case WID_GEO_ROADS: return GetString(_geo_road_names[to_underlying(settings.roads)]);
+			case WID_GEO_INDUSTRIES: return GetString(_geo_industry_names[settings.industries ? 1 : 0]);
+			case WID_GEO_RAILWAYS: return GetString(_geo_railway_names[settings.railways ? 1 : 0]);
 			case WID_GEO_PREVIEW: return GetString(this->preview ? STR_GEO_MAP_BACK : STR_GEO_MAP_PREVIEW);
 			default: return this->Window::GetWidgetString(widget, stringid);
 		}
@@ -696,6 +735,9 @@ struct GeoMapWindow : public Window {
 			case WID_GEO_ROWS: fit({GetString(STR_GEO_MAP_ROWS, 1U << GEO_MAX_MAP_BITS)}); break;
 			case WID_GEO_WIDTH: fit({GetString(STR_GEO_MAP_WIDTH, 99999)}); break;
 			case WID_GEO_PREVIEW: fit({GetString(STR_GEO_MAP_PREVIEW), GetString(STR_GEO_MAP_BACK)}); break;
+			case WID_GEO_ROADS: fit({GetString(STR_GEO_MAP_ROADS_NONE), GetString(STR_GEO_MAP_ROADS_MAIN), GetString(STR_GEO_MAP_ROADS_MANY)}); break;
+			case WID_GEO_INDUSTRIES: fit({GetString(STR_GEO_MAP_INDUSTRIES_RANDOM), GetString(STR_GEO_MAP_INDUSTRIES_REAL)}); break;
+			case WID_GEO_RAILWAYS: fit({GetString(STR_GEO_MAP_RAILWAYS_NONE), GetString(STR_GEO_MAP_RAILWAYS_PLAN)}); break;
 			case WID_GEO_INFO: {
 				/* The longest texts need to fit. */
 				const std::string scale = GetString(STR_GEO_MAP_INFO_SCALE, 9999, 99999, 99999);
@@ -862,6 +904,18 @@ struct GeoMapWindow : public Window {
 				ShowDropDownMenu(this, _geo_relief_names, to_underlying(settings.relief), widget, 0, 0);
 				break;
 
+			case WID_GEO_ROADS:
+				ShowDropDownMenu(this, _geo_road_names, to_underlying(settings.roads), widget, 0, 0);
+				break;
+
+			case WID_GEO_INDUSTRIES:
+				ShowDropDownMenu(this, _geo_industry_names, settings.industries ? 1 : 0, widget, 0, 0);
+				break;
+
+			case WID_GEO_RAILWAYS:
+				ShowDropDownMenu(this, _geo_railway_names, settings.railways ? 1 : 0, widget, 0, 0);
+				break;
+
 			case WID_GEO_DENSITY:
 				ShowDropDownMenu(this, _geo_density_names, to_underlying(settings.density), widget, 0, 0);
 				break;
@@ -907,6 +961,9 @@ struct GeoMapWindow : public Window {
 			case WID_GEO_RELIEF: settings.relief = static_cast<GeoRelief>(index); break;
 			case WID_GEO_DENSITY: settings.density = static_cast<GeoTownDensity>(index); break;
 			case WID_GEO_POPULATION: settings.max_population = index; break;
+			case WID_GEO_ROADS: settings.roads = static_cast<GeoRoads>(index); break;
+			case WID_GEO_INDUSTRIES: settings.industries = index != 0; break;
+			case WID_GEO_RAILWAYS: settings.railways = index != 0; break;
 			default: return;
 		}
 		this->SettingsChanged();

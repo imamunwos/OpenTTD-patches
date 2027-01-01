@@ -305,6 +305,13 @@ static RoadType _public_road_type;
 static const uint _public_road_hash_size = 8U; ///< The number of bits the hash for river finding should have.
 static PublicRoadsConstruction _public_road_mode = PRC_NONE;
 
+/** Where the roads of a map of a real place have to be. */
+struct RealRoads {
+	std::vector<bool> wanted; ///< For each tile whether there is a real road.
+	std::vector<TileIndex> built; ///< Tiles that are part of a road.
+};
+static RealRoads *_real_roads = nullptr; ///< The real roads, or \c nullptr when building roads between towns.
+
 /** Helper function to check if a slope along a certain direction is going up an inclined slope. */
 static bool IsUpwardsSlope(const Slope slope, DiagDirection road_direction)
 {
@@ -781,6 +788,10 @@ static AyStarStatus PublicRoad_EndNodeCheck(const AyStar *aystar, const OpenList
 /** AyStar callback when an route has been found. */
 static void PublicRoad_FoundEndNode(AyStar *aystar, OpenListNode *current)
 {
+	if (_real_roads != nullptr) {
+		for (PathNode *path = &current->path; path != nullptr; path = path->parent) _real_roads->built.push_back(path->node.tile);
+	}
+
 	PathNode* child = nullptr;
 
 	for (PathNode *path = &current->path; path != nullptr; path = path->parent) {
@@ -852,6 +863,7 @@ static void PublicRoad_FoundEndNode(AyStar *aystar, OpenListNode *current)
 static const int32_t BASE_COST_PER_TILE  = 1;     ///< Cost for existing road or tunnel/bridge.
 static const int32_t COST_FOR_NEW_ROAD   = 10;    ///< Cost for building a new road.
 static const int32_t COST_FOR_SLOPE      = 50;    ///< Additional cost if the road heads up or down a slope.
+static const int32_t COST_FOR_OTHER_PLACE = 60;   ///< Additional cost for a new road that is not where the real one is.
 
 /** AyStar callback for getting the cost of the current node. */
 static int32_t PublicRoad_CalculateG(AyStar *, AyStarNode *current, OpenListNode *parent)
@@ -864,6 +876,7 @@ static int32_t PublicRoad_CalculateG(AyStar *, AyStarNode *current, OpenListNode
 		cost += distance * BASE_COST_PER_TILE;
 	} else {
 		cost += distance * COST_FOR_NEW_ROAD;
+		if (_real_roads != nullptr && !_real_roads->wanted[current->tile.base()]) cost += COST_FOR_OTHER_PLACE;
 
 		if (GetTileMaxZ(parent->path.node.tile) != GetTileMaxZ(current->tile)) {
 			cost += COST_FOR_SLOPE;
@@ -1138,6 +1151,172 @@ void GeneratePublicRoads(PublicRoadsConstruction build_mode, RoadType road_type 
 	PostProcessNetworks(finder, networks);
 
 	finder.Free();
+}
+
+/**
+ * Remove a dead end that leads to a junction. Nothing is done when it is a long one.
+ * @param tile The end of the road.
+ * @param max_length The largest number of tiles to remove.
+ * @param keep For each tile whether it has to stay.
+ */
+static void RemoveRoadDeadEnd(TileIndex tile, uint max_length, const std::vector<bool> &keep)
+{
+	std::vector<TileIndex> tiles;
+	RoadBits from = ROAD_NONE;
+	for (;;) {
+		if (!IsNormalRoadTile(tile)) return;
+		const RoadBits bits = GetAllRoadBits(tile);
+		if (tiles.empty() && !HasExactlyOneBit(bits.base())) return;
+		const RoadBits others = bits & from.Flip(ROAD_ALL);
+		if (!tiles.empty() && !HasExactlyOneBit(others.base())) {
+			if (others == ROAD_NONE || others == bits) return;
+			SetRoadBits(tile, others, RoadTramType::Road);
+			break;
+		}
+		if (keep[tile.base()] || tiles.size() == max_length) return;
+		tiles.push_back(tile);
+		for (DiagDirection d = DiagDirection::Begin; d < DiagDirection::End; d++) {
+			if (others != DiagDirToRoadBits(d)) continue;
+			from = DiagDirToRoadBits(ReverseDiagDir(d));
+			tile += TileOffsByDiagDir(d);
+			break;
+		}
+	}
+	for (TileIndex t : tiles) DoClearSquare(t);
+}
+
+/**
+ * Build the real roads of a map of a real place, and connect the towns to them.
+ * @param roads The adjacent tiles of each road. A road may end at one that comes before it.
+ */
+void GenerateGeoMapRoads(std::span<const std::vector<TileIndex>> roads)
+{
+	static constexpr size_t MAX_STEP = 8; ///< Number of tiles to build at once.
+	static constexpr size_t MIN_STEP = 4; ///< Number of tiles to build at once in difficult places.
+	static constexpr uint MAX_TOWN_DISTANCE = 40; ///< How far a town may be from a road.
+	static constexpr uint MAX_SEARCH_NODES = 4000; ///< Gives up when it takes a large detour.
+	static constexpr uint MAX_GAP_TRIES = 3; ///< Number of places after a gap to look for a way to.
+	static constexpr uint MAX_DEAD_END = 3; ///< Number of tiles of dead ends to remove.
+	static constexpr int GRID = 16; ///< Size of the squares to find close roads.
+
+	if (roads.empty()) return;
+	_public_road_mode = PRC_WITH_CURVES;
+	_public_road_type = GetTownRoadType();
+	RealRoads real_roads;
+	real_roads.wanted.resize(Map::Size());
+	for (const auto &road : roads) {
+		for (TileIndex tile : road) real_roads.wanted[tile.base()] = true;
+	}
+	AutoRestoreBackup backup(_real_roads, &real_roads);
+	std::vector<bool> town_roads(Map::Size());
+	for (TileIndex tile{}; tile < Map::Size(); ++tile) town_roads[tile.base()] = IsNormalRoadTile(tile);
+
+	/* Roads that exist already, by square. */
+	const uint grid_width = Map::SizeX() / GRID;
+	const uint grid_height = Map::SizeY() / GRID;
+	std::vector<std::vector<TileIndex>> built(grid_width * grid_height);
+	auto store_built = [&]() {
+		for (TileIndex tile : real_roads.built) {
+			if (IsNormalRoadTile(tile)) built[TileY(tile) / GRID * grid_width + TileX(tile) / GRID].push_back(tile);
+		}
+		real_roads.built.clear();
+	};
+	auto find_road = [&](TileIndex from, uint max_distance) {
+		TileIndex best = INVALID_TILE;
+		uint best_distance = max_distance + 1;
+		const uint left = (TileX(from) - std::min(TileX(from), max_distance)) / GRID;
+		const uint top = (TileY(from) - std::min(TileY(from), max_distance)) / GRID;
+		for (uint y = top; y <= std::min(grid_height - 1, (TileY(from) + max_distance) / GRID); y++) {
+			for (uint x = left; x <= std::min(grid_width - 1, (TileX(from) + max_distance) / GRID); x++) {
+				for (TileIndex tile : built[y * grid_width + x]) {
+					if (DistanceManhattan(from, tile) >= best_distance) continue;
+					best = tile;
+					best_distance = DistanceManhattan(from, tile);
+				}
+			}
+		}
+		return best;
+	};
+	auto is_usable = [](TileIndex tile) {
+		if (IsNormalRoadTile(tile)) return true;
+		return (IsTileType(tile, TileType::Clear) || IsTileType(tile, TileType::Trees)) && IsSufficientlyFlatSlope(GetTileSlope(tile));
+	};
+
+	/* The place itself, or the closest one where a road can be. */
+	auto find_usable = [&](TileIndex tile) {
+		if (is_usable(tile)) return tile;
+		TileIndex best = INVALID_TILE;
+		for (int dx = -2; dx <= 2; dx++) {
+			for (int dy = -2; dy <= 2; dy++) {
+				const TileIndex other = TileAddWrap(tile, dx, dy);
+				if (other == INVALID_TILE || !is_usable(other)) continue;
+				if (best == INVALID_TILE || DistanceManhattan(tile, other) < DistanceManhattan(tile, best)) best = other;
+			}
+		}
+		return best;
+	};
+
+	SetGeneratingWorldProgress(GenWorldProgress::PublicRoads, static_cast<uint>(roads.size() + Town::GetNumItems()));
+	AyStar finder = PublicRoadAyStar();
+	finder.max_search_nodes = MAX_SEARCH_NODES;
+
+	for (const auto &road : roads) {
+		IncreaseGeneratingWorldProgress(GenWorldProgress::PublicRoads);
+
+		/* The other road may be next to the place where it should be. */
+		TileIndex from = find_road(road.front(), 4);
+		const TileIndex end = find_road(road.back(), 4);
+		size_t pos = 0;
+		if (from == INVALID_TILE) {
+			while (pos < road.size() && (from = find_usable(road[pos])) == INVALID_TILE) pos++;
+		}
+
+		TileIndex gap_start = INVALID_TILE;
+		uint gap_tries = 0;
+		while (pos + 1 < road.size()) {
+			/* Long parts give the best roads. When there is no way, at least some of the shorter parts may be possible. */
+			bool found = false;
+			TileIndex to = INVALID_TILE;
+			size_t next = pos;
+			for (size_t step = MAX_STEP; step >= MIN_STEP && !found; step /= 2) {
+				next = std::min(pos + step, road.size() - 1);
+				to = next == road.size() - 1 && end != INVALID_TILE ? end : find_usable(road[next]);
+				if (to != INVALID_TILE) found = from == to || PublicRoadFindPath(finder, from, to);
+			}
+			pos = next;
+			if (to == INVALID_TILE) continue;
+
+			if (!found && gap_start == INVALID_TILE) {
+				gap_start = from;
+				gap_tries = 0;
+			} else if (gap_start != INVALID_TILE) {
+				/* The road goes on after the gap. The way may be to a place further away. */
+				if (PublicRoadFindPath(finder, gap_start, to)) {
+					gap_start = INVALID_TILE;
+				} else if (++gap_tries == MAX_GAP_TRIES) {
+					gap_start = found ? INVALID_TILE : from;
+					gap_tries = 0;
+				}
+			}
+			from = to;
+		}
+		store_built();
+	}
+
+	for (const Town *town : Town::Iterate()) {
+		IncreaseGeneratingWorldProgress(GenWorldProgress::PublicRoads);
+		const TileIndex to = find_road(town->xy, MAX_TOWN_DISTANCE);
+		if (to != INVALID_TILE && to != town->xy) PublicRoadFindPath(finder, town->xy, to);
+	}
+	store_built();
+	finder.Free();
+
+	/* Remove short dead ends. They come from the ends of parts that were moved to a place where a road can be. */
+	for (const auto &tiles : built) {
+		for (TileIndex tile : tiles) {
+			if (!town_roads[tile.base()]) RemoveRoadDeadEnd(tile, MAX_DEAD_END, town_roads);
+		}
+	}
 }
 
 /* ========================================================================= */

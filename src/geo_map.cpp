@@ -41,6 +41,7 @@ static constexpr double GEO_FINE_METRES_PER_TILE = 60; ///< Scale from which the
 static const std::string_view GEO_TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"; ///< Where to get the elevation from.
 static const std::string GEO_WATER_EXTENSION = ".water"; ///< Extension of the lakes and rivers of a heightmap.
 static const std::string GEO_LAND_EXTENSION = ".land"; ///< Extension of the land use of a heightmap.
+static const std::string GEO_FEATURES_EXTENSION = ".features"; ///< Extension of the roads, railways and industries of a heightmap.
 static const std::string_view GEO_MAP_PREFIX = "geo_"; ///< Start of the name of the heightmaps made here.
 
 /**
@@ -474,6 +475,35 @@ const std::vector<GeoWater> &GetGeoRivers()
 	return rivers;
 }
 
+/** Get all known roads. @return The roads, the most important first; the importance is 1 for motorways, 2 for national roads and 3 for others. */
+const std::vector<GeoWater> &GetGeoRoads()
+{
+	static const std::vector<GeoWater> roads = ReadGeoWater("roads.dat");
+	return roads;
+}
+
+/** Get all known railways. @return The railways, the most important first; the importance is 1 for main lines and 2 for others. */
+const std::vector<GeoWater> &GetGeoRailways()
+{
+	static const std::vector<GeoWater> railways = ReadGeoWater("railways.dat");
+	return railways;
+}
+
+/** Get all known industries. @return The industries, the largest of each kind first. */
+const std::vector<GeoIndustry> &GetGeoIndustries()
+{
+	static const std::vector<GeoIndustry> industries = []() {
+		std::vector<GeoIndustry> result;
+		ReadGeoTable("industries.tsv", 3, [&](std::span<const std::string_view> f) {
+			const uint kind = static_cast<uint>(ParseGeoNumber(f[0]));
+			if (kind >= to_underlying(GeoIndustryKind::End)) return;
+			result.push_back({static_cast<GeoIndustryKind>(kind), GeoProject(ParseGeoNumber(f[1]), ParseGeoNumber(f[2]))});
+		});
+		return result;
+	}();
+	return industries;
+}
+
 /** The land use that comes with the game. See utils/geodata/make_landuse.py for the format. */
 class GeoLandUseData {
 	static constexpr uint BLOCK_SIZE = 256; ///< Number of pixels in both directions of a block.
@@ -732,17 +762,99 @@ bool IsGeoRiverSlope(std::span<const uint8_t> levels, uint cols, uint row, uint 
 	return (a == b && c == d && std::abs(a - c) <= 1) || (a == c && b == d && std::abs(a - b) <= 1);
 }
 
+/** A map tile. */
+struct GeoCell {
+	int row; ///< Row of the map tile.
+	int col; ///< Column of the map tile.
+
+	auto operator<=>(const GeoCell &) const = default;
+	GeoCell operator+(const GeoCell &o) const { return {this->row + o.row, this->col + o.col}; }
+	GeoCell operator-(const GeoCell &o) const { return {this->row - o.row, this->col - o.col}; }
+};
+
+/** Get the position of a point on the map, in map tiles. The corner of a map tile is in the middle of the pixel of the heightmap. @param settings The map. @param point The point. @return The position. */
+static GeoPoint GetGeoMapPosition(const GeoMapSettings &settings, const GeoPoint &point)
+{
+	return {((point.x - settings.centre.x) / settings.GetWidth() + 0.5) * settings.cols - 0.5,
+			((point.y - settings.centre.y) / settings.GetHeight() + 0.5) * settings.rows - 0.5};
+}
+
+/** Check whether any part of something may be on the map. @param settings The map. @param item The lake, river, road or railway. @return True iff it may. */
+static bool IsNearGeoMap(const GeoMapSettings &settings, const GeoWater &item)
+{
+	const GeoPoint min = GetGeoMapPosition(settings, item.min);
+	const GeoPoint max = GetGeoMapPosition(settings, item.max);
+	return max.x >= 0 && max.y >= 0 && min.x < settings.cols && min.y < settings.rows;
+}
+
+/** Check whether a map tile is inside the map, as the tiles at the edges do not have all corners. @param settings The map. @param cell The map tile. @return True iff it is. */
+static bool IsInsideGeoMap(const GeoMapSettings &settings, const GeoCell &cell)
+{
+	return cell.row >= 1 && cell.col >= 1 && cell.row < static_cast<int>(settings.rows) - 2 && cell.col < static_cast<int>(settings.cols) - 2;
+}
+
+/**
+ * Get the map tiles of a river, road or railway. Each one is adjacent to the next one, and no map tile is used twice.
+ * @param settings The map.
+ * @param river The river.
+ * @return The parts of the river that are inside the map, from the source to the mouth.
+ */
+static std::vector<std::vector<GeoCell>> GetGeoLineCells(const GeoMapSettings &settings, const GeoWater &river)
+{
+	std::vector<std::vector<GeoCell>> parts(1);
+	std::map<GeoCell, size_t> seen;
+	auto add = [&](const GeoCell &cell) {
+		if (!IsInsideGeoMap(settings, cell)) {
+			if (!parts.back().empty()) parts.emplace_back();
+			seen.clear();
+			return;
+		}
+		auto [it, inserted] = seen.try_emplace(cell, parts.back().size());
+		if (inserted) {
+			parts.back().push_back(cell);
+			return;
+		}
+		/* Cut off the loop. */
+		while (parts.back().size() > it->second + 1) {
+			seen.erase(parts.back().back());
+			parts.back().pop_back();
+		}
+	};
+
+	auto get_cell = [](const GeoPoint &p) { return GeoCell{static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.x))}; };
+	GeoPoint from = GetGeoMapPosition(settings, river.points.front());
+	add(get_cell(from));
+	for (size_t i = 1; i < river.points.size(); i++) {
+		const GeoPoint to = GetGeoMapPosition(settings, river.points[i]);
+		if (std::max(from.x, to.x) < 0 || std::max(from.y, to.y) < 0 || std::min(from.x, to.x) > static_cast<int>(settings.cols) || std::min(from.y, to.y) > static_cast<int>(settings.rows)) {
+			add({-1, -1});
+			from = to;
+			continue;
+		}
+		GeoCell cell = get_cell(from);
+		const GeoCell end = get_cell(to);
+		add(cell);
+		/* Go to whichever side of the map tile comes first. */
+		const int step_col = to.x > from.x ? 1 : -1;
+		const int step_row = to.y > from.y ? 1 : -1;
+		while (cell != end) {
+			const double x = cell.col == end.col ? 2 : (cell.col + (step_col > 0 ? 1 : 0) - from.x) / (to.x - from.x);
+			const double y = cell.row == end.row ? 2 : (cell.row + (step_row > 0 ? 1 : 0) - from.y) / (to.y - from.y);
+			if (x < y) {
+				cell.col += step_col;
+			} else {
+				cell.row += step_row;
+			}
+			add(cell);
+		}
+		from = to;
+	}
+	return parts;
+}
+
 /** Puts lakes and rivers on a map, and changes the height such that they are possible. */
 class GeoWaterBuilder {
-	/** A map tile. */
-	struct Cell {
-		int row; ///< Row of the map tile.
-		int col; ///< Column of the map tile.
-
-		auto operator<=>(const Cell &) const = default;
-		Cell operator+(const Cell &o) const { return {this->row + o.row, this->col + o.col}; }
-		Cell operator-(const Cell &o) const { return {this->row - o.row, this->col - o.col}; }
-	};
+	using Cell = GeoCell;
 
 	static constexpr Cell SIDES[] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}}; ///< The adjacent map tiles.
 
@@ -820,20 +932,9 @@ class GeoWaterBuilder {
 		spread(this->high, std::less{}, 1);
 	}
 
-	/** Get the position of a point on the map, in map tiles. The corner of a map tile is in the middle of the pixel of the heightmap. */
-	GeoPoint GetMapPosition(const GeoPoint &point) const
-	{
-		return {((point.x - this->settings.centre.x) / this->settings.GetWidth() + 0.5) * this->cols - 0.5,
-				((point.y - this->settings.centre.y) / this->settings.GetHeight() + 0.5) * this->rows - 0.5};
-	}
+	GeoPoint GetMapPosition(const GeoPoint &point) const { return GetGeoMapPosition(this->settings, point); }
 
-	/** Check whether any part of a lake or river may be on the map. */
-	bool IsNear(const GeoWater &item) const
-	{
-		const GeoPoint min = this->GetMapPosition(item.min);
-		const GeoPoint max = this->GetMapPosition(item.max);
-		return max.x >= 0 && max.y >= 0 && min.x < this->cols && min.y < this->rows;
-	}
+	bool IsNear(const GeoWater &item) const { return IsNearGeoMap(this->settings, item); }
 
 	/** Get the map tiles that are at least half covered by a lake. */
 	std::vector<Cell> GetLakeCells(const GeoWater &lake) const
@@ -885,64 +986,6 @@ class GeoWaterBuilder {
 			if (cells.size() - begin < MIN_SIZE) cells.resize(begin);
 		}
 		return cells;
-	}
-
-	/**
-	 * Get the map tiles of a river. Each one is adjacent to the next one, and no map tile is used twice.
-	 * @param river The river.
-	 * @return The parts of the river that are inside the map, from the source to the mouth.
-	 */
-	std::vector<std::vector<Cell>> GetRiverCells(const GeoWater &river) const
-	{
-		std::vector<std::vector<Cell>> parts(1);
-		std::map<Cell, size_t> seen;
-		auto add = [&](const Cell &cell) {
-			if (!this->IsInside(cell)) {
-				if (!parts.back().empty()) parts.emplace_back();
-				seen.clear();
-				return;
-			}
-			auto [it, inserted] = seen.try_emplace(cell, parts.back().size());
-			if (inserted) {
-				parts.back().push_back(cell);
-				return;
-			}
-			/* Cut off the loop. */
-			while (parts.back().size() > it->second + 1) {
-				seen.erase(parts.back().back());
-				parts.back().pop_back();
-			}
-		};
-
-		auto get_cell = [](const GeoPoint &p) { return Cell{static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.x))}; };
-		GeoPoint from = this->GetMapPosition(river.points.front());
-		add(get_cell(from));
-		for (size_t i = 1; i < river.points.size(); i++) {
-			const GeoPoint to = this->GetMapPosition(river.points[i]);
-			if (std::max(from.x, to.x) < 0 || std::max(from.y, to.y) < 0 || std::min(from.x, to.x) > this->cols || std::min(from.y, to.y) > this->rows) {
-				add({-1, -1});
-				from = to;
-				continue;
-			}
-			Cell cell = get_cell(from);
-			const Cell end = get_cell(to);
-			add(cell);
-			/* Go to whichever side of the map tile comes first. */
-			const int step_col = to.x > from.x ? 1 : -1;
-			const int step_row = to.y > from.y ? 1 : -1;
-			while (cell != end) {
-				const double x = cell.col == end.col ? 2 : (cell.col + (step_col > 0 ? 1 : 0) - from.x) / (to.x - from.x);
-				const double y = cell.row == end.row ? 2 : (cell.row + (step_row > 0 ? 1 : 0) - from.y) / (to.y - from.y);
-				if (x < y) {
-					cell.col += step_col;
-				} else {
-					cell.row += step_row;
-				}
-				add(cell);
-			}
-			from = to;
-		}
-		return parts;
 	}
 
 	/** Check whether both corners between two adjacent map tiles are at the same height. @param a One map tile. @param b The other one. @return True iff they are. */
@@ -1266,7 +1309,7 @@ public:
 		const double min_length = GetGeoRiverLength(this->settings.GetMetresPerTile());
 		for (const GeoWater &river : rivers) {
 			if (river.points.size() < 2 || river.importance < min_length || !this->IsNear(river)) continue;
-			std::vector<std::vector<Cell>> parts = this->GetRiverCells(river);
+			std::vector<std::vector<Cell>> parts = GetGeoLineCells(this->settings, river);
 			/* From the mouth to the source, as the lower part determines the height of the other ones. */
 			for (size_t i = parts.size(); i-- > 0;) {
 				if (!parts[i].empty()) this->BuildRiver(std::move(parts[i]), i == parts.size() - 1);
@@ -1350,6 +1393,156 @@ std::vector<GeoMapTown> SelectGeoMapTowns(const GeoMapSettings &settings, std::s
 		const double population = settings.max_population * std::pow(town.population / largest, 0.6);
 		result.push_back({std::move(name), std::max(MIN_POPULATION, static_cast<uint>(population)),
 			town.population >= CITY_POPULATION && result.size() < max_towns / 5 + 1, x, y});
+	}
+	return result;
+}
+
+/**
+ * Choose the roads of a map, and leave out the ones that are too close to a more important one.
+ * @param settings The map.
+ * @param roads All roads, the most important first.
+ * @param map The map with the heights and water.
+ * @return The roads, see #GeoMap::roads.
+ */
+std::vector<std::vector<uint32_t>> SelectGeoMapRoads(const GeoMapSettings &settings, std::span<const GeoWater> roads, const GeoMap &map)
+{
+	static constexpr size_t MIN_LENGTH = 10; ///< Shorter roads need to have a road at both ends.
+	if (settings.roads == GeoRoads::None) return {};
+	const uint max_importance = settings.roads == GeoRoads::Main ? 2 : 3;
+	const int distance = settings.roads == GeoRoads::Main ? 5 : 3; // Between two roads next to each other.
+
+	struct Road {
+		std::vector<uint32_t> tiles;
+		uint ends = 0; ///< Number of ends of this road and other ones that are at another road.
+	};
+	std::vector<Road> result;
+	const int rows = static_cast<int>(map.rows);
+	const int cols = static_cast<int>(map.cols);
+	std::vector<bool> near(map.levels.size());
+	std::vector<uint32_t> owners(map.levels.size()); // Number of the road, starting from 1.
+	auto get_pos = [&](const GeoCell &cell) { return static_cast<uint32_t>(cell.row) * cols + cell.col; };
+	auto is_land = [&](const GeoCell &cell) { return map.levels[get_pos(cell)] != 0 && map.water[get_pos(cell)] != to_underlying(GeoWaterType::Lake); };
+
+	/* Get the map tiles from a map tile to the closest road, without the first one. */
+	auto get_connection = [&](const GeoCell &from) {
+		std::vector<uint32_t> way;
+		std::optional<GeoCell> best;
+		auto get_distance = [&](const GeoCell &to) { return std::abs(to.row - from.row) + std::abs(to.col - from.col); };
+		const int range = distance + 1;
+		for (int row = std::max(0, from.row - range); row <= std::min(rows - 1, from.row + range); row++) {
+			for (int col = std::max(0, from.col - range); col <= std::min(cols - 1, from.col + range); col++) {
+				const GeoCell to{row, col};
+				if (owners[get_pos(to)] != 0 && (!best.has_value() || get_distance(to) < get_distance(*best))) best = to;
+			}
+		}
+		if (!best.has_value()) return way;
+		for (GeoCell cell = from; cell != *best;) {
+			if (std::abs(best->row - cell.row) > std::abs(best->col - cell.col)) {
+				cell.row += best->row > cell.row ? 1 : -1;
+			} else {
+				cell.col += best->col > cell.col ? 1 : -1;
+			}
+			way.push_back(get_pos(cell));
+		}
+		return way;
+	};
+
+	auto add = [&](std::span<const GeoCell> cells) {
+		Road road;
+		std::vector<uint32_t> begin = get_connection(cells.front());
+		std::vector<uint32_t> end = get_connection(cells.back());
+		if (cells.size() == 1) end.clear();
+		for (const auto &way : {begin, end}) {
+			if (way.empty()) continue;
+			road.ends++;
+			result[owners[way.back()] - 1].ends++;
+		}
+		road.tiles.assign(begin.rbegin(), begin.rend());
+		for (const GeoCell &cell : cells) road.tiles.push_back(get_pos(cell));
+		road.tiles.insert(road.tiles.end(), end.begin(), end.end());
+		result.push_back(std::move(road));
+		for (const GeoCell &cell : cells) {
+			owners[get_pos(cell)] = static_cast<uint32_t>(result.size());
+			for (int row = std::max(0, cell.row - distance); row <= std::min(rows - 1, cell.row + distance); row++) {
+				for (int col = std::max(0, cell.col - distance); col <= std::min(cols - 1, cell.col + distance); col++) near[get_pos({row, col})] = true;
+			}
+		}
+	};
+
+	for (const GeoWater &road : roads) {
+		if (road.importance > max_importance || road.points.size() < 2 || !IsNearGeoMap(settings, road)) continue;
+		for (const std::vector<GeoCell> &cells : GetGeoLineCells(settings, road)) {
+			/* All parts that are not close to other roads; find them first, as they are close to each other. */
+			std::vector<std::span<const GeoCell>> parts;
+			for (auto it = cells.begin(); it != cells.end();) {
+				auto begin = std::find_if(it, cells.end(), [&](const GeoCell &cell) { return is_land(cell) && !near[get_pos(cell)]; });
+				it = std::find_if(begin, cells.end(), [&](const GeoCell &cell) { return !is_land(cell) || near[get_pos(cell)]; });
+				if (begin != it) parts.emplace_back(begin, it);
+			}
+			for (const auto &part : parts) add(part);
+		}
+	}
+
+	std::vector<std::vector<uint32_t>> tiles;
+	for (Road &road : result) {
+		if (road.tiles.size() >= 2 && (road.tiles.size() >= MIN_LENGTH || road.ends >= 2)) tiles.push_back(std::move(road.tiles));
+	}
+	return tiles;
+}
+
+/**
+ * Choose the railways of a map.
+ * @param settings The map.
+ * @param railways All railways, the most important first.
+ * @return The railways.
+ */
+std::vector<GeoMapRailway> SelectGeoMapRailways(const GeoMapSettings &settings, std::span<const GeoWater> railways)
+{
+	static constexpr double MAX_TILE_SIZE = 500; ///< With map tiles of more metres there is only space for the main lines.
+	static constexpr double MIN_LENGTH = 4; ///< Shortest line in map tiles.
+
+	std::vector<GeoMapRailway> result;
+	for (const GeoWater &railway : railways) {
+		const bool main = railway.importance == 1;
+		if (!main && settings.GetMetresPerTile() > MAX_TILE_SIZE) break;
+		if (railway.points.size() < 2 || !IsNearGeoMap(settings, railway)) continue;
+
+		/* Leave out corners that are at about the same map tile, and split the line where it leaves the map. */
+		std::vector<GeoMapRailway> parts(1, {main, {}});
+		double length = 0;
+		GeoPoint last;
+		auto finish = [&]() {
+			if (length < MIN_LENGTH || parts.back().tiles.size() < 2) parts.pop_back();
+			parts.push_back({main, {}});
+			length = 0;
+		};
+		GeoPoint from = GetGeoMapPosition(settings, railway.points.front());
+		for (size_t i = 1; i <= railway.points.size(); i++) {
+			/* Long parts get extra corners, as the map tiles at both ends may be outside of the map. */
+			const GeoPoint to = GetGeoMapPosition(settings, railway.points[std::min(i, railway.points.size() - 1)]);
+			const bool is_near = std::max(from.x, to.x) >= 0 && std::max(from.y, to.y) >= 0 && std::min(from.x, to.x) < settings.cols && std::min(from.y, to.y) < settings.rows;
+			const int steps = is_near ? std::max(1, static_cast<int>(std::hypot(to.x - from.x, to.y - from.y) / 8)) : 1;
+			for (int j = 0; j < steps; j++) {
+				const GeoPoint p{from.x + (to.x - from.x) * j / steps, from.y + (to.y - from.y) * j / steps};
+				const GeoCell cell{static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.x))};
+				if (!IsInsideGeoMap(settings, cell)) {
+					finish();
+					continue;
+				}
+				std::vector<uint32_t> &tiles = parts.back().tiles;
+				const double distance = tiles.empty() ? 0 : std::hypot(p.x - last.x, p.y - last.y);
+				if (!tiles.empty() && distance < 1.5 && i < railway.points.size()) continue;
+				const uint32_t tile = static_cast<uint32_t>(cell.row) * settings.cols + cell.col;
+				if (!tiles.empty() && tiles.back() == tile) continue;
+				tiles.push_back(tile);
+				length += distance;
+				last = p;
+			}
+			from = to;
+		}
+		finish();
+		parts.pop_back();
+		std::ranges::move(parts, std::back_inserter(result));
 	}
 	return result;
 }
@@ -1461,6 +1654,16 @@ std::optional<GeoMap> BuildGeoMap(const GeoMapSettings &settings)
 	}
 
 	map.towns = SelectGeoMapTowns(settings, GetGeoTowns());
+	if (settings.roads != GeoRoads::None) map.roads = SelectGeoMapRoads(settings, GetGeoRoads(), map);
+	if (settings.railways) map.railways = SelectGeoMapRailways(settings, GetGeoRailways());
+	if (settings.industries) {
+		auto &industries = map.industries.emplace();
+		for (const GeoIndustry &industry : GetGeoIndustries()) {
+			const GeoPoint pos = GetGeoMapPosition(settings, industry.pos);
+			const GeoCell cell{static_cast<int>(std::floor(pos.y)), static_cast<int>(std::floor(pos.x))};
+			if (IsInsideGeoMap(settings, cell)) industries.push_back({industry.kind, static_cast<uint32_t>(cell.row) * map.cols + cell.col});
+		}
+	}
 	return map;
 }
 
@@ -1541,6 +1744,17 @@ std::optional<std::string> SaveGeoMap([[maybe_unused]] const GeoMapSettings &set
 
 	const std::string land_json = nlohmann::json{{"rows", map.rows}, {"cols", map.cols}, {"height_levels", map.height_levels}, {"runs", EncodeGeoRuns(map.land)}}.dump();
 	if (!WriteGeoFile(base + GEO_LAND_EXTENSION, std::span(reinterpret_cast<const uint8_t *>(land_json.data()), land_json.size()))) return std::nullopt;
+
+	nlohmann::json features{{"rows", map.rows}, {"cols", map.cols}, {"height_levels", map.height_levels}, {"runs", nlohmann::json::array()}};
+	features["roads"] = map.roads;
+	features["railways"] = nlohmann::json::array({nlohmann::json::array(), nlohmann::json::array()});
+	for (const GeoMapRailway &railway : map.railways) features["railways"][railway.main ? 0 : 1].push_back(railway.tiles);
+	if (map.industries.has_value()) {
+		features["industries"] = nlohmann::json::array();
+		for (const GeoMapIndustry &industry : *map.industries) features["industries"].push_back({to_underlying(industry.kind), industry.tile});
+	}
+	const std::string features_json = features.dump();
+	if (!WriteGeoFile(base + GEO_FEATURES_EXTENSION, std::span(reinterpret_cast<const uint8_t *>(features_json.data()), features_json.size()))) return std::nullopt;
 
 	const std::string heightmap = base + ".png";
 	if (!WriteGeoFile(base + ".json", std::span(reinterpret_cast<const uint8_t *>(json.data()), json.size()))) return std::nullopt;
@@ -1680,6 +1894,48 @@ std::vector<GeoLandUse> LoadGeoMapLandUse(const std::string &filename)
 			result[TileXY(static_cast<uint>(k / Map::SizeY()), static_cast<uint>(k % Map::SizeY())).base()] = static_cast<GeoLandUse>(use);
 		}
 		pos += length;
+	}
+	return result;
+}
+
+/**
+ * Load the roads, railways and industries of a heightmap.
+ * @param heightmap Full path of the heightmap.
+ * @return What to build; nothing when the heightmap is another one.
+ */
+GeoMapFeatures LoadGeoMapFeatures(std::string_view heightmap)
+{
+	GeoMapFeatures result;
+	auto filename = GetGeoMapFile(heightmap, GEO_FEATURES_EXTENSION);
+	if (!filename.has_value()) return result;
+	const nlohmann::json json = ReadGeoWaterFile(*filename);
+	if (!json.is_object() || json["rows"] != Map::SizeX() || json["cols"] != Map::SizeY()) return result;
+
+	/* The image is rotated, see HM_CLOCKWISE. */
+	auto get_tile = [](const nlohmann::json &value) {
+		const size_t pos = value.is_number_unsigned() ? value.get<size_t>() : Map::Size();
+		return pos < Map::Size() ? TileXY(static_cast<uint>(pos / Map::SizeY()), static_cast<uint>(pos % Map::SizeY())) : INVALID_TILE;
+	};
+	auto read_lines = [&](const nlohmann::json &lines, std::vector<std::vector<TileIndex>> &target) {
+		if (!lines.is_array()) return;
+		for (const auto &line : lines) {
+			std::vector<TileIndex> tiles;
+			if (line.is_array()) std::ranges::transform(line, std::back_inserter(tiles), get_tile);
+			if (tiles.size() >= 2 && std::ranges::find(tiles, INVALID_TILE) == tiles.end()) target.push_back(std::move(tiles));
+		}
+	};
+	if (json.contains("roads")) read_lines(json["roads"], result.roads);
+	if (json.contains("railways") && json["railways"].is_array() && json["railways"].size() == result.railways.size()) {
+		for (size_t i = 0; i < result.railways.size(); i++) read_lines(json["railways"][i], result.railways[i]);
+	}
+	if (json.contains("industries") && json["industries"].is_array()) {
+		auto &industries = result.industries.emplace();
+		for (const auto &industry : json["industries"]) {
+			if (!industry.is_array() || industry.size() != 2 || !industry[0].is_number_unsigned()) continue;
+			const size_t kind = industry[0].get<size_t>();
+			const TileIndex tile = get_tile(industry[1]);
+			if (kind < industries.size() && tile != INVALID_TILE) industries[kind].push_back(tile);
+		}
 	}
 	return result;
 }

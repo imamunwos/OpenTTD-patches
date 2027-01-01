@@ -112,6 +112,28 @@ struct GeoWater {
 
 const std::vector<GeoWater> &GetGeoLakes();
 const std::vector<GeoWater> &GetGeoRivers();
+const std::vector<GeoWater> &GetGeoRoads();
+const std::vector<GeoWater> &GetGeoRailways();
+
+/** What a real factory, power station or mine is. */
+enum class GeoIndustryKind : uint8_t {
+	PowerStation, ///< Power station with fuel.
+	Refinery, ///< Oil refinery or tanks.
+	SteelMill, ///< Steel mill.
+	PaperMill, ///< Paper mill.
+	Sawmill, ///< Sawmill.
+	Mine, ///< Mine or quarry.
+	Factory, ///< Another factory.
+	End, ///< End marker.
+};
+
+/** A real factory, power station or mine. */
+struct GeoIndustry {
+	GeoIndustryKind kind = GeoIndustryKind::Factory; ///< What it is.
+	GeoPoint pos; ///< Where it is.
+};
+
+const std::vector<GeoIndustry> &GetGeoIndustries();
 
 /** How land is used. */
 enum class GeoLandUse : uint8_t {
@@ -140,6 +162,14 @@ enum class GeoRelief : uint8_t {
 	End, ///< End marker.
 };
 
+/** Which real roads to build. */
+enum class GeoRoads : uint8_t {
+	None, ///< No roads.
+	Main, ///< Motorways and national roads.
+	Many, ///< Also other important roads.
+	End, ///< End marker.
+};
+
 /** What to make a map of. */
 struct GeoMapSettings {
 	GeoPoint centre; ///< Middle of the area.
@@ -150,6 +180,9 @@ struct GeoMapSettings {
 	GeoTownDensity density = GeoTownDensity::Normal; ///< Number of towns.
 	uint max_population = 6000; ///< Population of the largest towns in the game.
 	uint max_height = 255; ///< Highest allowed height level.
+	GeoRoads roads = GeoRoads::Main; ///< The roads to build.
+	bool industries = true; ///< Whether industries are close to real ones.
+	bool railways = true; ///< Whether to draw the real railways as a plan.
 
 	double GetWidth() const { return GeoWidthOfKm(this->width_km, this->centre.y); }
 	double GetHeight() const { return this->GetWidth() * this->rows / this->cols; }
@@ -175,6 +208,18 @@ enum class GeoWaterType : uint8_t {
 	River, ///< A river.
 };
 
+/** A railway to draw on the map. */
+struct GeoMapRailway {
+	bool main = false; ///< Whether it is a main line.
+	std::vector<uint32_t> tiles; ///< The corners of the line; row * #GeoMap::cols + column.
+};
+
+/** An industry on the map. */
+struct GeoMapIndustry {
+	GeoIndustryKind kind = GeoIndustryKind::Factory; ///< What it is.
+	uint32_t tile = 0; ///< Where it is; row * #GeoMap::cols + column.
+};
+
 /** A map of a real place. */
 struct GeoMap {
 	uint rows = 0; ///< Number of map tiles from north to south.
@@ -185,6 +230,9 @@ struct GeoMap {
 	std::vector<uint8_t> water; ///< Lakes and rivers, by row; a #GeoWaterType.
 	std::vector<uint8_t> land; ///< Use of the land, by row; a #GeoLandUse.
 	std::vector<GeoMapTown> towns; ///< The towns.
+	std::vector<std::vector<uint32_t>> roads; ///< The adjacent map tiles of each road; row * cols + column. A road may end at one that comes before it.
+	std::vector<GeoMapRailway> railways; ///< The railways.
+	std::optional<std::vector<GeoMapIndustry>> industries; ///< The real industries, when industries have to be there.
 };
 
 void FillGeoMapPuddles(std::span<uint8_t> levels, uint rows, uint cols, uint max_size);
@@ -194,6 +242,8 @@ double GetGeoRiverLength(double metres_per_tile);
 void LimitGeoMapSlopes(std::span<uint8_t> levels, uint rows, uint cols);
 bool IsGeoRiverSlope(std::span<const uint8_t> levels, uint cols, uint row, uint col);
 void AddGeoMapWater(const GeoMapSettings &settings, std::span<const GeoWater> lakes, std::span<const GeoWater> rivers, GeoMap &map);
+std::vector<std::vector<uint32_t>> SelectGeoMapRoads(const GeoMapSettings &settings, std::span<const GeoWater> roads, const GeoMap &map);
+std::vector<GeoMapRailway> SelectGeoMapRailways(const GeoMapSettings &settings, std::span<const GeoWater> railways);
 uint8_t GeoLevelToGrey(uint level, uint height_levels);
 std::optional<std::string> SaveGeoMap(const GeoMapSettings &settings, const GeoMap &map);
 
@@ -211,6 +261,15 @@ struct GeoMapInfo {
 std::optional<GeoMapInfo> GetGeoMapInfo(std::string_view heightmap);
 std::vector<TileIndex> LoadGeoMapWater(const std::string &filename);
 std::vector<GeoLandUse> LoadGeoMapLandUse(const std::string &filename);
+
+/** What to build on a map of a real place, besides towns and water. */
+struct GeoMapFeatures {
+	std::vector<std::vector<TileIndex>> roads; ///< See #GeoMap::roads.
+	std::array<std::vector<std::vector<TileIndex>>, 2> railways; ///< Lines of the main railways, and of the other ones.
+	std::optional<std::array<std::vector<TileIndex>, to_underlying(GeoIndustryKind::End)>> industries; ///< The real industries of each kind, if they have to be used.
+};
+
+GeoMapFeatures LoadGeoMapFeatures(std::string_view heightmap);
 std::vector<uint32_t> EncodeGeoRuns(std::span<const uint8_t> values);
 
 void ShowGeoMapWindow();
