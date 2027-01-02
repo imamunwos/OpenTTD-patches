@@ -439,6 +439,40 @@ void Blitter_32bppAnim::DrawColourMappingRect(void *dst, int width, int height, 
 	Debug(misc, 0, "32bpp blitter doesn't know how to draw this colour table ('{}')", pal);
 }
 
+void Blitter_32bppAnim::FilterRect(void *dst, int width, int height, const PixelFilter &filter)
+{
+	if (_screen_disable_anim) {
+		/* This means our output is not to the screen, so we can't be doing any animation stuff. */
+		Blitter_32bppOptimized::FilterRect(dst, width, height, filter);
+		return;
+	}
+
+	Colour *pixels = static_cast<Colour *>(dst);
+	uint16_t *anim = this->anim_buf + this->ScreenToAnimOffset(static_cast<uint32_t *>(dst));
+	std::vector<uint8_t> brightness(width);
+	for (int y = 0; y < height; y++) {
+		bool animated = false;
+		for (int x = 0; x < width; x++) {
+			if (GB(anim[x], 0, 8) < PALETTE_ANIM_START) continue;
+			animated = true;
+			brightness[x] = GetColourBrightness(pixels[x]);
+		}
+		filter.FilterRow(pixels, y, width);
+		if (animated) {
+			for (int x = 0; x < width; x++) {
+				const uint8_t colour = GB(anim[x], 0, 8);
+				if (colour < PALETTE_ANIM_START) continue;
+				/* PaletteAnimate will draw this pixel again, so it has to know the changed brightness. */
+				const uint changed = GB(anim[x], 8, 8) * GetColourBrightness(pixels[x]) / std::max<uint>(brightness[x], 1);
+				anim[x] = colour | (Clamp<uint>(changed, 1, 255) << 8);
+				pixels[x] = AdjustBrightness(this->LookupColourInPalette(colour), GB(anim[x], 8, 8));
+			}
+		}
+		pixels += _screen.pitch;
+		anim += this->anim_buf_pitch;
+	}
+}
+
 void Blitter_32bppAnim::SetPixel(void *video, int x, int y, PixelColour colour)
 {
 	*((Colour *)video + x + y * _screen.pitch) = LookupColourInPalette(colour.p);

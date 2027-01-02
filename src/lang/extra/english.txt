@@ -3455,6 +3455,8 @@ STR_CONFIG_SETTING_LARGE_TEXT :Large text: {STRING2}
 STR_CONFIG_SETTING_LARGE_TEXT_HELPTEXT :Show text in windows about 1.4 times as large, together with flat buttons and windows. Has no effect on fonts with a configured size, and on the sprite font
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY :Transparency of windows: {STRING2}
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY_HELPTEXT :How much of the map is visible through the background of the black and gold windows. Set to 0% for windows which are not transparent; choose that if the game is too slow or text is hard to read. The corners of windows are square then. Requires a 32bpp blitter
+STR_CONFIG_SETTING_VIEWPORT_SHADING :Shadows and deeper colours on the map: {STRING2}
+STR_CONFIG_SETTING_VIEWPORT_SHADING_HELPTEXT :Let buildings, trees and vehicles cast shadows on the ground, vary the colour of the grass and give the map more contrast. Needs a 32bpp blitter
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter
 

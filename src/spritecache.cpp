@@ -26,6 +26,7 @@
 #include "spritecache.h"
 #include "spritecache_internal.h"
 #include "sprite_smoothing.h"
+#include "viewport_shading.h"
 #include "blitter/32bpp_base.hpp"
 
 #include "table/sprites.h"
@@ -1233,6 +1234,8 @@ void GfxInitSpriteMem()
  */
 void GfxClearSpriteCache()
 {
+	ClearSpriteShadows();
+
 	/* Clear sprite ptr for all cached items */
 	for (uint i = 0; i != _spritecache.size(); i++) {
 		SpriteCache *sc = GetSpriteCache(i);

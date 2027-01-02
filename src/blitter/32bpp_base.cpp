@@ -214,3 +214,12 @@ Blitter::PaletteAnimation Blitter_32bppBase::UsePaletteAnimation()
 {
 	return Blitter::PaletteAnimation::None;
 }
+
+void Blitter_32bppBase::FilterRect(void *dst, int width, int height, const PixelFilter &filter)
+{
+	Colour *pixels = static_cast<Colour *>(dst);
+	for (int y = 0; y < height; y++) {
+		filter.FilterRow(pixels, y, width);
+		pixels += _screen.pitch;
+	}
+}
