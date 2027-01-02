@@ -11,6 +11,7 @@
 #include "pbs_air.h"
 #include "blueprint.h"
 #include "passenger_journey.h"
+#include "ground_painter.h"
 #include "landscape.h"
 #include "news_func.h"
 #include "ai/ai.hpp"
@@ -122,6 +123,7 @@ void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settin
 
 	/* The rotation is not part of the game, each game starts with north at the top. */
 	_view_rotation = 0;
+	ResetGroundPainter();
 
 	/* Clear link graph schedule and stop any link graph threads before
 	 * changing the map size. This avoids data races on the map size variables. */

@@ -49,11 +49,17 @@ class ViewportShading {
 public:
 	void Clear();
 	bool IsActive() const { return this->active; }
-	void Start() { this->active = true; }
+	void Start(bool paint_ground)
+	{
+		this->active = true;
+		this->paint_ground = paint_ground;
+	}
+	bool IsGroundPainted() const { return this->active && this->paint_ground; }
 
 	void AddSprite(const DrawPixelInfo &dpi, SpriteID sprite, int x, int y, int drop);
-	std::vector<PaintedTile> painted;
-	PaintBuffer paint;
+
+	PaintedGround painted; ///< Grass, water and so on, which replace the ground sprites.
+
 	void AddRaisedGround(size_t parent, const std::array<Point, 4> &corners);
 
 	void DrawGround(const DrawPixelInfo &dpi);
@@ -77,6 +83,7 @@ private:
 	friend class GroundFilter;
 
 	bool active = false;
+	bool paint_ground = false; ///< Whether the ground is painted.
 	std::vector<PlacedShadow> shadows;
 	std::vector<RaisedGround> raised;
 	ZoomLevel cell_zoom = ZoomLevel::Normal; ///< Size of the cells of #cover.

@@ -680,6 +680,7 @@ SettingsContainer &GetSettingsTree()
 			graphics->Add(new SettingEntry("gui.large_text"));
 			graphics->Add(new SettingEntry("gui.window_transparency"));
 			graphics->Add(new SettingEntry("gui.viewport_shading"));
+			graphics->Add(new SettingEntry("gui.paint_ground"));
 			graphics->Add(new SettingEntry("gui.smooth_enlarged_sprites"));
 			graphics->Add(new SettingEntry("gui.shade_trees_on_slopes"));
 			graphics->Add(new SettingEntry("gui.smallmap_land_colour"));

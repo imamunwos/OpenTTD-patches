@@ -3457,6 +3457,8 @@ STR_CONFIG_SETTING_WINDOW_TRANSPARENCY :Transparency of windows: {STRING2}
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY_HELPTEXT :How much of the map is visible through the background of the black and gold windows. Set to 0% for windows which are not transparent; choose that if the game is too slow or text is hard to read. The corners of windows are square then. Requires a 32bpp blitter
 STR_CONFIG_SETTING_VIEWPORT_SHADING :Shadows and deeper colours on the map: {STRING2}
 STR_CONFIG_SETTING_VIEWPORT_SHADING_HELPTEXT :Let buildings, trees and vehicles cast shadows on the ground, vary the colour of the grass and give the map more contrast. Needs a 32bpp blitter
+STR_CONFIG_SETTING_PAINT_GROUND :Painted grass, shores and water: {STRING2}
+STR_CONFIG_SETTING_PAINT_GROUND_HELPTEXT :Paint the ground without the edges of the tiles, with smooth shores, stones and hills, instead of using the pictures of the base graphics. The edges are shown while building. Needs the shadows and deeper colours on the map, and a 32bpp blitter. Has no effect in toyland
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :Smooth graphics without close-up artwork: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :When zoomed in, draw vehicles, buildings and other graphics for which the graphics set has no close-up artwork with smooth outlines and shading instead of large square blocks. Needs a 32bpp blitter
 
