@@ -182,6 +182,17 @@ static inline Money AirBuildCost(AirType airtype)
 }
 
 /**
+ * Cost of building or removing a number of airport tiles.
+ * @param price The base price per tile.
+ * @param cost_multiplier The airtype cost multiplier, in eighths (8 = the base price).
+ * @param tiles Number of tiles.
+ */
+static inline Money AirportTileCost(Price price, uint cost_multiplier, uint tiles = 1)
+{
+	return (_price[price] * cost_multiplier * tiles) >> 3;
+}
+
+/**
  * Returns the 'cost' of clearing the specified airtype.
  * @param airtype The airtype being removed.
  * @return The cost.
