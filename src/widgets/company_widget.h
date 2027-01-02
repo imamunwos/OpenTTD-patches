@@ -53,6 +53,10 @@ enum CompanyWidgets : WidgetID {
 	WID_C_HOSTILE_TAKEOVER,           ///< Button to hostile takeover another company.
 
 	WID_C_HAS_PASSWORD,               ///< Has company password lock.
+	WID_C_SELECT_AI_CONTROL,          ///< Selection panel for who runs the company in single player.
+	WID_C_LEAVE_TO_AI,                ///< Button to let an AI run the company of the player.
+	WID_C_TAKE_FROM_AI,               ///< Button to take over a company from the AI that runs it.
+
 	WID_C_SELECT_MULTIPLAYER,         ///< Multiplayer selection panel.
 	WID_C_COMPANY_PASSWORD,           ///< Button to set company password.
 	WID_C_COMPANY_JOIN,               ///< Button to join company.

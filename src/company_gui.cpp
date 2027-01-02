@@ -23,6 +23,7 @@
 #include "network/network.h"
 #include "network/network_gui.h"
 #include "network/network_func.h"
+#include "script/script_gui.h"
 #include "newgrf.h"
 #include "company_manager_face.h"
 #include "strings_func.h"
@@ -2475,6 +2476,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_company_widgets = {
 						NWidget(NWID_SELECTION, Colours::Invalid, WID_C_SELECT_GIVE_MONEY),
 							NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_C_GIVE_MONEY), SetStringTip(STR_COMPANY_VIEW_GIVE_MONEY_BUTTON, STR_COMPANY_VIEW_GIVE_MONEY_TOOLTIP),
 						EndContainer(),
+						NWidget(NWID_SELECTION, Colours::Invalid, WID_C_SELECT_AI_CONTROL),
+							NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_C_LEAVE_TO_AI), SetStringTip(STR_COMPANY_VIEW_LEAVE_TO_AI, STR_COMPANY_VIEW_LEAVE_TO_AI_TOOLTIP),
+							NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_C_TAKE_FROM_AI), SetStringTip(STR_COMPANY_VIEW_TAKE_FROM_AI, STR_COMPANY_VIEW_TAKE_FROM_AI_TOOLTIP),
+						EndContainer(),
 						NWidget(NWID_SELECTION, Colours::Invalid, WID_C_SELECT_MULTIPLAYER),
 							NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_C_COMPANY_PASSWORD), SetStringTip(STR_COMPANY_VIEW_PASSWORD, STR_COMPANY_VIEW_PASSWORD_TOOLTIP),
 							NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_C_COMPANY_JOIN), SetStringTip(STR_COMPANY_VIEW_JOIN, STR_COMPANY_VIEW_JOIN_TOOLTIP),
@@ -2527,6 +2532,10 @@ struct CompanyWindow : Window
 		/* Display planes of the #WID_C_SELECT_MULTIPLAYER selection widget. */
 		CWP_MP_C_PWD = 0, ///< Display the company password button.
 		CWP_MP_C_JOIN,    ///< Display the join company button.
+
+		/* Display planes of the #WID_C_SELECT_AI_CONTROL selection widget. */
+		CWP_AI_LEAVE = 0, ///< Display the button to let an AI run the company.
+		CWP_AI_TAKE,      ///< Display the button to stop the AI.
 
 		/* Display planes of the #WID_C_SELECT_VIEW_BUILD_HQ selection widget. */
 		CWP_VB_VIEW = 0,  ///< Display the view button
@@ -2584,6 +2593,10 @@ struct CompanyWindow : Window
 
 			/* Enable/disable 'Hostile Takeover' button. */
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_HOSTILE_TAKEOVER)->SetDisplayedPlane((local || _local_company == COMPANY_SPECTATOR || !c->is_ai || _networking || _settings_game.economy.allow_shares) ? SZSP_NONE : 0);
+
+			/* Who runs the company, in single player. */
+			const CompanyID company{this->window_number};
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_AI_CONTROL)->SetDisplayedPlane(CanLeaveCompanyToAI(company) ? (int)CWP_AI_LEAVE : CanTakeCompanyFromAI(company) ? (int)CWP_AI_TAKE : (int)SZSP_NONE);
 
 			/* Multiplayer buttons. */
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_MULTIPLAYER)->SetDisplayedPlane((!_networking) ? (int)SZSP_NONE : (int)(local ? CWP_MP_C_PWD : CWP_MP_C_JOIN));
@@ -2654,6 +2667,8 @@ struct CompanyWindow : Window
 			case WID_C_VIEW_INFRASTRUCTURE:
 			case WID_C_GIVE_MONEY:
 			case WID_C_HOSTILE_TAKEOVER:
+			case WID_C_LEAVE_TO_AI:
+			case WID_C_TAKE_FROM_AI:
 			case WID_C_COMPANY_PASSWORD:
 			case WID_C_COMPANY_JOIN:
 				size.width = GetStringBoundingBox(STR_COMPANY_VIEW_VIEW_HQ_BUTTON).width;
@@ -2662,6 +2677,8 @@ struct CompanyWindow : Window
 				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_INFRASTRUCTURE_BUTTON).width);
 				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_GIVE_MONEY_BUTTON).width);
 				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_HOSTILE_TAKEOVER_BUTTON).width);
+				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_LEAVE_TO_AI).width);
+				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_TAKE_FROM_AI).width);
 				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_PASSWORD).width);
 				size.width = std::max(size.width, GetStringBoundingBox(STR_COMPANY_VIEW_JOIN).width);
 				size.width += padding.width;
@@ -2880,6 +2897,17 @@ struct CompanyWindow : Window
 
 			case WID_C_HOSTILE_TAKEOVER:
 				ShowBuyCompanyDialog((CompanyID)this->window_number, true);
+				break;
+
+			case WID_C_LEAVE_TO_AI:
+				ShowLeaveCompanyToAIWindow((CompanyID)this->window_number);
+				break;
+
+			case WID_C_TAKE_FROM_AI:
+				ShowQuery(
+					GetEncodedString(STR_COMPANY_VIEW_TAKE_FROM_AI_CAPTION),
+					GetEncodedString(STR_COMPANY_VIEW_TAKE_FROM_AI_QUERY, (CompanyID)this->window_number),
+					this, [](Window *w, bool confirmed) { if (confirmed) TakeCompanyFromAI((CompanyID)w->window_number); });
 				break;
 
 			case WID_C_COMPANY_PASSWORD:

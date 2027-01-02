@@ -15,6 +15,7 @@
 #include "../querystring_gui.h"
 #include "../stringfilter_type.h"
 #include "../company_base.h"
+#include "../company_func.h"
 #include "../company_cmd.h"
 #include "../company_gui.h"
 #include "../dropdown_type.h"
@@ -69,15 +70,17 @@ struct ScriptListWindow : public Window {
 	int line_height = 0; ///< Height of a row in the matrix widget.
 	Scrollbar *vscroll = nullptr; ///< Cache of the vertical scrollbar.
 	bool show_all = false; ///< Whether to show all available versions.
+	bool leave_company = false; ///< Whether the chosen AI gets the running company of the player, instead of changing the configuration of a slot.
 
 	/**
 	 * Constructor for the window.
 	 * @param desc The description of the window.
 	 * @param slot The company we're changing the Script for.
 	 * @param show_all Whether to show all available versions.
+	 * @param leave_company Whether the chosen AI gets the running company of the player.
 	 */
-	ScriptListWindow(WindowDesc &desc, CompanyID slot, bool show_all) : Window(desc),
-		slot(slot), show_all(show_all)
+	ScriptListWindow(WindowDesc &desc, CompanyID slot, bool show_all, bool leave_company = false) : Window(desc),
+		slot(slot), show_all(show_all), leave_company(leave_company)
 	{
 		if (this->slot == OWNER_DEITY) {
 			this->info_list = this->show_all ? Game::GetInfoList() : Game::GetUniqueInfoList();
@@ -98,6 +101,7 @@ struct ScriptListWindow : public Window {
 			for (const auto &item : *this->info_list) {
 				if (item.second == info) {
 					this->selected = i;
+					this->vscroll->ScrollTowards(i + 1); // The first line is the random AI.
 					break;
 				}
 
@@ -108,6 +112,8 @@ struct ScriptListWindow : public Window {
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
+		if (this->leave_company && widget == WID_SCRL_CAPTION) return GetString(STR_COMPANY_LEAVE_TO_AI_CAPTION);
+		if (this->leave_company && widget == WID_SCRL_ACCEPT) return GetString(STR_COMPANY_LEAVE_TO_AI_ACCEPT);
 		if (widget != WID_SCRL_CAPTION) return this->Window::GetWidgetString(widget, stringid);
 
 		return GetString(STR_AI_LIST_CAPTION, (this->slot == OWNER_DEITY) ? STR_AI_LIST_CAPTION_GAMESCRIPT : STR_AI_LIST_CAPTION_AI);
@@ -170,6 +176,39 @@ struct ScriptListWindow : public Window {
 		}
 	}
 
+	/** The player confirmed (or not) that the chosen AI gets their company. @copydoc QueryCallbackProc */
+	static void LeaveCompanyCallback(Window *w, bool confirmed)
+	{
+		if (!confirmed) return;
+
+		ScriptListWindow *list = static_cast<ScriptListWindow *>(w);
+		const CompanyID company = list->slot;
+		std::optional<std::string> name;
+		int version = -1;
+		if (list->selected >= 0) {
+			ScriptInfoList::const_iterator it = list->info_list->cbegin();
+			std::advance(it, list->selected);
+			name = it->second->GetName();
+			version = it->second->GetVersion();
+		}
+		list->Close();
+		LeaveCompanyToAI(company, name, version);
+	}
+
+	/** Use the selected Script. */
+	void Accept()
+	{
+		if (this->leave_company) {
+			ShowQuery(
+				GetEncodedString(STR_COMPANY_LEAVE_TO_AI_CAPTION),
+				GetEncodedString(STR_COMPANY_LEAVE_TO_AI_QUERY, this->slot),
+				this, LeaveCompanyCallback);
+			return;
+		}
+		this->ChangeScript();
+		this->Close();
+	}
+
 	/**
 	 * Changes the Script of the current slot.
 	 */
@@ -216,16 +255,14 @@ struct ScriptListWindow : public Window {
 					this->selected = sel;
 					this->SetDirty();
 					if (click_count > 1) {
-						this->ChangeScript();
-						this->Close();
+						this->Accept();
 					}
 				}
 				break;
 			}
 
 			case WID_SCRL_ACCEPT: {
-				this->ChangeScript();
-				this->Close();
+				this->Accept();
 				break;
 			}
 		}
@@ -243,7 +280,7 @@ struct ScriptListWindow : public Window {
 	 */
 	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
 	{
-		if (_game_mode == GameMode::Normal && Company::IsValidID(this->slot)) {
+		if (this->leave_company ? !CanLeaveCompanyToAI(this->slot) : (_game_mode == GameMode::Normal && Company::IsValidID(this->slot))) {
 			this->Close();
 			return;
 		}
@@ -293,6 +330,21 @@ void ShowScriptListWindow(CompanyID slot, bool show_all)
 {
 	CloseWindowByClass(WindowClass::ScriptList);
 	new ScriptListWindow(_script_list_desc, slot, show_all);
+}
+
+/**
+ * Open the list of AIs to choose the one that gets the company of the player.
+ * @param company The company of the player.
+ */
+void ShowLeaveCompanyToAIWindow(CompanyID company)
+{
+	CloseWindowByClass(WindowClass::ScriptList);
+	if (!CanLeaveCompanyToAI(company)) return;
+	if (AI::GetInfoList()->empty()) {
+		ShowErrorMessage(GetEncodedString(STR_WARNING_NO_SUITABLE_AI), {}, WarningLevel::Error);
+		return;
+	}
+	new ScriptListWindow(_script_list_desc, company, false, true);
 }
 
 
