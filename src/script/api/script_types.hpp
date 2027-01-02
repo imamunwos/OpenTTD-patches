@@ -67,6 +67,10 @@
  *                           <td> game start \ref newgrf_changes "(1)"              </td>
  *                           <td> never \ref newgrf_changes "(1)"                   </td>
  *                           <td> no                                                </td></tr>
+ * <tr><td>#PlanID      </td><td> plan                                              </td>
+ *                           <td> creation                                          </td>
+ *                           <td> deletion                                          </td>
+ *                           <td> yes                                               </td></tr>
  * <tr><td>#ScriptErrorType</td><td> error message                                  </td>
  *                           <td> OpenTTD start \ref transient_id "(3)"             </td>
  *                           <td> OpenTTD exit                                      </td>
@@ -135,6 +139,7 @@ using Money = int64_t; ///< Money, stored in a 32bit/64bit safe way. For scripts
 using LeagueTableID = uint8_t; ///< The ID of a league table.
 using LeagueTableElementID = uint16_t; ///< The ID of an element of a league table.
 using ObjectType = uint16_t; ///< The ID of an object-type.
+using PlanID = uint16_t; ///< The ID of a plan.
 using SignID = uint16_t; ///< The ID of a sign.
 using StationID = uint16_t; ///< The ID of a station.
 using StringID = uint32_t; ///< The ID of a string.

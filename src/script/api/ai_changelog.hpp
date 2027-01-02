@@ -21,6 +21,8 @@
  *
  * API additions:
  * \li AILayer, roads and railways on elevated decks and below the ground
+ * \li AIPlan, the plans that are drawn on the map
+ * \li AIPlanList
  * \li AITownList_Destination
  * \li AITownList_Partner
  * \li AIIndustryList_Partner

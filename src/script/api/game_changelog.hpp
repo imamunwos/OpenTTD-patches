@@ -20,6 +20,8 @@
  * This version is not yet released. The following changes are not set in stone yet.
  *
  * API additions:
+ * \li GSPlan, the plans that are drawn on the map
+ * \li GSPlanList
  * \li GSTownList_Destination
  * \li GSTownList_Partner
  * \li GSIndustryList_Partner

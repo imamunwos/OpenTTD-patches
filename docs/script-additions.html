@@ -29,6 +29,7 @@
 		<li><a href="#road">Road: GSRoad and AIRoad</a></li>
 		<li><a href="#company">Company: GSCompany and AICompany</a></li>
 		<li><a href="#inflation">Inflation: GSInflation and AIInflation</a></li>
+		<li><a href="#plan">Plans: GSPlan and AIPlan</a></li>
 		<li><a href="#asyncmode">Command Asynchronous Mode: GSAsyncMode</a></li>
 	</ul>
 
@@ -156,6 +157,38 @@
 			<div class="code">static bool SetPaymentFactor (int64 factor)</div>
 			<div class="methodtext">Set the inflation factor for payments (GS only).</div>
 			<div class="methodtext">The inflation factor is a fixed point value (16 bits).</div>
+		</div>
+	</div>
+
+	<h3 id="plan">Plans: GSPlan Class and AIPlan Class</h3>
+	<div class="indent">
+		<div>Scripts can read the plans that are visible to all companies, and the plans of their own company.</div>
+		<div><span class="code">GSPlanList</span> and <span class="code">AIPlanList</span> list these plans.</div>
+		<h4>Static Public Member Functions:</h4>
+		<div class="indent">
+			<div class="code">static bool IsValidPlan (PlanID plan_id)</div>
+			<div class="methodtext">Whether the plan exists and is visible to the script.</div>
+		</div>
+		<div class="indent">
+			<div class="code">static string GetName (PlanID plan_id)</div>
+			<div class="methodtext">The name of the plan, empty when it has none.</div>
+		</div>
+		<div class="indent">
+			<div class="code">static CompanyID GetOwner (PlanID plan_id)</div>
+			<div class="methodtext">The company that owns the plan, or COMPANY_INVALID when it belongs to no company.</div>
+		</div>
+		<div class="indent">
+			<div class="code">static int GetLineCount (PlanID plan_id)</div>
+			<div class="methodtext">The number of lines of the plan.</div>
+		</div>
+		<div class="indent">
+			<div class="code">static int GetLineLength (PlanID plan_id, int line)</div>
+			<div class="methodtext">The number of points of a line.</div>
+		</div>
+		<div class="indent">
+			<div class="code">static TileIndex GetLineTile (PlanID plan_id, int line, int point)</div>
+			<div class="methodtext">The tile of a point of a line.</div>
+			<div class="methodtext">The line goes straight from each point to the next one, so points that follow each other can be far apart.</div>
 		</div>
 	</div>
 

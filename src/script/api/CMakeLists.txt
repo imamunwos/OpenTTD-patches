@@ -193,6 +193,8 @@ add_files(
     script_objecttype.hpp
     script_objecttypelist.hpp
     script_order.hpp
+    script_plan.hpp
+    script_planlist.hpp
     script_priorityqueue.hpp
     script_rail.hpp
     script_railtypelist.hpp
@@ -267,6 +269,8 @@ add_files(
     script_objecttype.cpp
     script_objecttypelist.cpp
     script_order.cpp
+    script_plan.cpp
+    script_planlist.cpp
     script_priorityqueue.cpp
     script_rail.cpp
     script_railtypelist.cpp
