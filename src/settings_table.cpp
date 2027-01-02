@@ -1019,6 +1019,20 @@ static void MaxNoAIsChange(int32_t new_value)
 }
 
 /**
+ * Warn when there is no AI that can run the companies, and update the windows that show who runs them.
+ * @param new_value Whether all companies are run by AIs.
+ */
+static void AIOnlyChange(int32_t new_value)
+{
+	if (new_value != 0 && AI::GetInfoList()->size() == 0) {
+		ShowErrorMessage(GetEncodedString(STR_WARNING_NO_SUITABLE_AI), {}, WarningLevel::Critical);
+	}
+
+	InvalidateWindowClassesData(WindowClass::GameOptions, 0);
+	InvalidateWindowClassesData(WindowClass::GenerateLandscape, 0);
+}
+
+/**
  * Check whether the road side may be changed.
  * @param new_value unused
  * @return true if the road side may be changed.

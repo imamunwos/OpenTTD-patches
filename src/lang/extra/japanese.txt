@@ -2316,6 +2316,13 @@ STR_SETTINGS_PRESET_QUERY_WITHOUT_CONTENT                       :{YELLOW}{STRING
 STR_SETTINGS_PRESET_ERROR_CONNECT                               :コンテンツサーバーに接続できませんでした。
 STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :ダウンロードが完了しませんでした。
 STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}プリセットを保存できませんでした
+
+STR_CHEAT_CHANGE_COMPANY_NONE                                   :{LTBLUE}プレイする会社: {ORANGE}なし(観戦中)
+STR_MAPGEN_PLAY_MODE                                            :{BLACK}自分の会社:
+STR_MAPGEN_PLAY_MODE_OWN_COMPANY                                :{BLACK}自分で経営する
+STR_MAPGEN_PLAY_MODE_AI_ONLY                                    :{BLACK}AIに任せて観戦する(すべての会社がAI)
+STR_CONFIG_SETTING_AI_ONLY                                      :自分の会社をAIに任せて観戦する: {STRING}
+STR_CONFIG_SETTING_AI_ONLY_HELPTEXT                             :オンにすると、新しい1人プレイのゲームで自分の会社を持たず、すべての会社をAIが経営する様子を観戦します。会社の数は、競争会社の数に1社を足した数です
 STR_PICKER_RANDOM                                               :ランダム
 STR_PICKER_STATION_RANDOM_TOOLTIP                               :選択したコレクションからランダムに駅を配置します
 STR_PICKER_WAYPOINT_RANDOM_TOOLTIP                              :選択したコレクションからランダムに中継駅を配置します

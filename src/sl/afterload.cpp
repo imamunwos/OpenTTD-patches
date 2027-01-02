@@ -5297,8 +5297,10 @@ bool AfterLoadGame()
 	/* If Load Scenario / New (Scenario) Game is used,
 	 *  a company does not exist yet. So create one here.
 	 * 1 exception: network-games. Those can have 0 companies
-	 *   But this exception is not true for non-dedicated network servers! */
-	if (!Company::IsValidID(GetDefaultLocalCompany()) && (!_networking || (_networking && _network_server && !_network_dedicated))) {
+	 *   But this exception is not true for non-dedicated network servers!
+	 * The other exception: single player games in which the player only watches AIs. */
+	if (_file_to_saveload.ftype.abstract == AbstractFileType::Scenario) _settings_game.difficulty.ai_only = false;
+	if (!IsAIOnlyGame() && !Company::IsValidID(GetDefaultLocalCompany()) && (!_networking || (_networking && _network_server && !_network_dedicated))) {
 		Company *c = DoStartupNewCompany(DSNC_DURING_LOAD);
 		c->settings = _settings_client.company;
 	}

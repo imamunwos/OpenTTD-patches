@@ -1859,7 +1859,7 @@ static std::optional<SettingsPresetPart> GetSettingsPresetPart(const SettingDesc
 	if (name.starts_with("network.") || name.starts_with("music.")) return std::nullopt;
 	if (name == "gui.refresh_rate") return std::nullopt;
 
-	if (name == "difficulty.max_no_competitors" || name == "difficulty.competitors_interval") return SettingsPresetPart::Ai;
+	if (name == "difficulty.max_no_competitors" || name == "difficulty.competitors_interval" || name == "difficulty.ai_only") return SettingsPresetPart::Ai;
 	if (name.starts_with("ai.") || name.starts_with("script.")) return SettingsPresetPart::Ai;
 	return SettingsPresetPart::Settings;
 }

@@ -67,6 +67,8 @@ inline bool IsInteractiveCompany(CompanyID company)
 int CompanyServiceInterval(const Company *c, VehicleType type);
 
 CompanyID GetDefaultLocalCompany();
+bool IsAIOnlyGame();
+uint GetMaxNumberOfAIs();
 
 /**
  * List of flags for DoStartupNewCompany.

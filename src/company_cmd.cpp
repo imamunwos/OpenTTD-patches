@@ -719,6 +719,24 @@ Company *DoStartupNewCompany(DoStartupNewCompanyFlag flags, CompanyID company)
 	return c;
 }
 
+/**
+ * Is this a single player game in which all companies are run by AIs, and the player only watches?
+ * @return \c true iff the player has no company.
+ */
+bool IsAIOnlyGame()
+{
+	return !_networking && _settings_game.difficulty.ai_only;
+}
+
+/**
+ * Get the number of AIs that should take part in the current game.
+ * @return The number of competitors, and the AI that has the company of the player when there is one.
+ */
+uint GetMaxNumberOfAIs()
+{
+	return _settings_game.difficulty.max_no_competitors + (IsAIOnlyGame() ? 1 : 0);
+}
+
 /** Start a new competitor company if possible. */
 TimeoutTimer<TimerGameTick> _new_competitor_timeout({ TimerGameTick::Priority::CompetitorTimeout, 0 }, []() {
 	if (_game_mode == GameMode::Menu || !AI::CanStartNew()) return;
@@ -731,7 +749,7 @@ TimeoutTimer<TimerGameTick> _new_competitor_timeout({ TimerGameTick::Priority::C
 		if (c->is_ai) n++;
 	}
 
-	if (n >= _settings_game.difficulty.max_no_competitors) return;
+	if (n >= GetMaxNumberOfAIs()) return;
 
 	/* Send a command to all clients to start up a new AI.
 	 * Works fine for Multiplayer and Singleplayer */
@@ -877,6 +895,11 @@ void OnTick_Companies(bool main_tick)
 			if (c->bankrupt_asked.Any()) HandleBankruptcyTakeover(c);
 		}
 		_cur_company_tick_index = (_cur_company_tick_index + 1) % MAX_COMPANIES;
+
+		/* The last company is gone: do not leave the player watching an empty world until the next competitor is due. */
+		if (_game_mode == GameMode::Normal && IsAIOnlyGame() && Company::GetNumItems() == 0) {
+			Command<Commands::CompanyControl>::Post(CompanyCtrlAction::NewAI, CompanyID::Invalid(), CompanyRemoveReason::None, ClientID::Invalid, {});
+		}
 	}
 	for (Company *c : Company::Iterate()) {
 		if (c->name_1 != 0) GenerateCompanyName(c);
@@ -894,9 +917,9 @@ void OnTick_Companies(bool main_tick)
 			}
 
 			size_t num_companies = Company::GetNumItems();
-			for (auto i = 0; i < _settings_game.difficulty.max_no_competitors; i++) {
+			for (uint i = 0; i < GetMaxNumberOfAIs(); i++) {
 				if (_networking && num_companies++ >= _settings_client.network.max_companies) break;
-				if (num_ais++ >= _settings_game.difficulty.max_no_competitors) break;
+				if (num_ais++ >= GetMaxNumberOfAIs()) break;
 				Command<Commands::CompanyControl>::Post(CompanyCtrlAction::NewAI, CompanyID::Invalid(), CompanyRemoveReason::None, ClientID::Invalid, {});
 			}
 			timeout = 10 * 60 * TICKS_PER_SECOND;
@@ -1076,8 +1099,8 @@ CommandCost CmdCompanyCtrl(DoCommandFlags flags, CompanyCtrlAction cca, CompanyI
 		case CompanyCtrlAction::Delete: { // Delete a company
 			if (reason >= CompanyRemoveReason::End) return CMD_ERROR;
 
-			/* We can't delete the last existing company in singleplayer mode. */
-			if (!_networking && Company::GetNumItems() == 1) return CMD_ERROR;
+			/* We can't delete the last existing company in singleplayer mode, unless the player only watches: a new AI takes its place. */
+			if (!_networking && Company::GetNumItems() == 1 && !IsAIOnlyGame()) return CMD_ERROR;
 
 			Company *c = Company::GetIfValid(company_id);
 			if (c == nullptr) return CMD_ERROR;
@@ -1603,6 +1626,7 @@ CompanyID GetDefaultLocalCompany()
 	if (_loaded_local_company < MAX_COMPANIES && Company::IsValidID(_loaded_local_company)) {
 		return _loaded_local_company;
 	}
+	if (IsAIOnlyGame()) return COMPANY_SPECTATOR;
 	for (CompanyID i = CompanyID::Begin(); i < MAX_COMPANIES; ++i) {
 		if (Company::IsValidID(i)) return i;
 	}

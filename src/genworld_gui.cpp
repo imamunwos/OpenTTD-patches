@@ -26,6 +26,7 @@
 #include "town.h"
 #include "core/geometry_func.hpp"
 #include "core/random_func.hpp"
+#include "settings_func.h"
 #include "settings_preset.h"
 #include "sl/saveload_func.h"
 #include "progress.h"
@@ -216,6 +217,14 @@ static constexpr std::initializer_list<NWidgetPart> _nested_generate_landscape_w
 				EndContainer(),
 			EndContainer(),
 
+			/* Who runs the first company. */
+			NWidget(NWID_SELECTION, Colours::Invalid, WID_GL_PLAY_MODE_SEL),
+				NWidget(NWID_HORIZONTAL), SetPIP(0, WidgetDimensions::unscaled.hsep_normal, 0),
+					NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_MAPGEN_PLAY_MODE, STR_CONFIG_SETTING_AI_ONLY_HELPTEXT), SetFill(0, 1),
+					NWidget(WWT_DROPDOWN, Colours::Orange, WID_GL_PLAY_MODE_PULLDOWN), SetToolTip(STR_CONFIG_SETTING_AI_ONLY_HELPTEXT), SetFill(1, 1),
+				EndContainer(),
+			EndContainer(),
+
 			/* AI, GS, and NewGRF settings */
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 				NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_GL_AI_BUTTON), SetMinimalTextLines(2, 0), SetStringTip(STR_MAPGEN_AI_SETTINGS, STR_MAPGEN_AI_SETTINGS_TOOLTIP), SetFill(1, 0),
@@ -358,6 +367,14 @@ static constexpr std::initializer_list<NWidgetPart> _nested_heightmap_load_widge
 				EndContainer(),
 			EndContainer(),
 
+			/* Who runs the first company. */
+			NWidget(NWID_SELECTION, Colours::Invalid, WID_GL_PLAY_MODE_SEL),
+				NWidget(NWID_HORIZONTAL), SetPIP(0, WidgetDimensions::unscaled.hsep_normal, 0),
+					NWidget(WWT_TEXT, Colours::Invalid), SetStringTip(STR_MAPGEN_PLAY_MODE, STR_CONFIG_SETTING_AI_ONLY_HELPTEXT), SetFill(0, 1),
+					NWidget(WWT_DROPDOWN, Colours::Orange, WID_GL_PLAY_MODE_PULLDOWN), SetToolTip(STR_CONFIG_SETTING_AI_ONLY_HELPTEXT), SetFill(1, 1),
+				EndContainer(),
+			EndContainer(),
+
 			/* AI, GS, and NewGRF settings */
 			NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 				NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_GL_AI_BUTTON), SetMinimalTextLines(2, 0), SetStringTip(STR_MAPGEN_AI_SETTINGS, STR_MAPGEN_AI_SETTINGS_TOOLTIP), SetFill(1, 0),
@@ -475,6 +492,8 @@ static const StringID _num_inds[]    = {STR_FUNDING_ONLY, STR_MINIMAL, STR_NUM_V
 static const StringID _variety[]     = {STR_VARIETY_NONE, STR_VARIETY_VERY_LOW, STR_VARIETY_LOW, STR_VARIETY_MEDIUM, STR_VARIETY_HIGH, STR_VARIETY_VERY_HIGH};
 static const StringID _average_height[] = {STR_CONFIG_SETTING_AVERAGE_HEIGHT_AUTO, STR_CONFIG_SETTING_AVERAGE_HEIGHT_LOWLANDS, STR_CONFIG_SETTING_AVERAGE_HEIGHT_NORMAL, STR_CONFIG_SETTING_AVERAGE_HEIGHT_PLATEAUS};
 
+static const StringID _play_mode[]    = {STR_MAPGEN_PLAY_MODE_OWN_COMPANY, STR_MAPGEN_PLAY_MODE_AI_ONLY}; ///< Indexed by difficulty.ai_only.
+
 static_assert(std::size(_num_inds) == to_underlying(IndustryDensity::End));
 
 struct GenerateLandscapeWindow : public Window {
@@ -505,6 +524,8 @@ struct GenerateLandscapeWindow : public Window {
 		/* Only for new games. Other heightmaps are left alone, as a preset would change the size of their map. */
 		const bool is_new_game = _game_mode == GameMode::Menu && (this->mode == GLWM_GENERATE || this->geo_water);
 		this->GetWidget<NWidgetStacked>(WID_GL_NEW_GAME_SEL)->SetDisplayedPlane(is_new_game ? 0 : SZSP_NONE);
+		/* There is no company in the scenario editor, and watching is always possible in multiplayer. */
+		this->GetWidget<NWidgetStacked>(WID_GL_PLAY_MODE_SEL)->SetDisplayedPlane(_game_mode == GameMode::Menu && !_is_network_server ? 0 : SZSP_NONE);
 		this->FinishInitNested(number);
 		this->GetWidget<NWidgetCore>(WID_GL_GENERATE_BUTTON)->disp_flags.Set(NWidgetDisplayFlag::Primary);
 
@@ -601,6 +622,7 @@ struct GenerateLandscapeWindow : public Window {
 			case WID_GL_WATER_NW: return GetString((_settings_newgame.game_creation.water_borders == BorderFlag::RandomBorders) ? STR_MAPGEN_BORDER_RANDOM : _settings_newgame.game_creation.water_borders.Test(BorderFlag::NorthWest) ? STR_MAPGEN_BORDER_WATER : STR_MAPGEN_BORDER_FREEFORM);
 			case WID_GL_WATER_SE: return GetString((_settings_newgame.game_creation.water_borders == BorderFlag::RandomBorders) ? STR_MAPGEN_BORDER_RANDOM : _settings_newgame.game_creation.water_borders.Test(BorderFlag::SouthEast) ? STR_MAPGEN_BORDER_WATER : STR_MAPGEN_BORDER_FREEFORM);
 			case WID_GL_WATER_SW: return GetString((_settings_newgame.game_creation.water_borders == BorderFlag::RandomBorders) ? STR_MAPGEN_BORDER_RANDOM : _settings_newgame.game_creation.water_borders.Test(BorderFlag::SouthWest) ? STR_MAPGEN_BORDER_WATER : STR_MAPGEN_BORDER_FREEFORM);
+			case WID_GL_PLAY_MODE_PULLDOWN:  return GetString(_play_mode[_settings_newgame.difficulty.ai_only ? 1 : 0]);
 			case WID_GL_HEIGHTMAP_ROTATION_PULLDOWN: return GetString(_rotation[_settings_newgame.game_creation.heightmap_rotation]);
 
 			case WID_GL_HEIGHTMAP_SIZE_TEXT:
@@ -774,6 +796,7 @@ struct GenerateLandscapeWindow : public Window {
 			case WID_GL_AVERAGE_HEIGHT_PULLDOWN: strs = _variety; break;
 			case WID_GL_VARIETY_PULLDOWN:    strs = _variety; break;
 			case WID_GL_HEIGHTMAP_ROTATION_PULLDOWN: strs = _rotation; break;
+			case WID_GL_PLAY_MODE_PULLDOWN:  strs = _play_mode; break;
 			case WID_GL_BORDERS_PULLDOWN:    strs = _borders; break;
 				break;
 
@@ -998,6 +1021,10 @@ struct GenerateLandscapeWindow : public Window {
 				break;
 
 			/* Map borders */
+			case WID_GL_PLAY_MODE_PULLDOWN:
+				ShowDropDownMenu(this, _play_mode, _settings_newgame.difficulty.ai_only ? 1 : 0, WID_GL_PLAY_MODE_PULLDOWN, 0, 0);
+				break;
+
 			case WID_GL_BORDERS_PULLDOWN:
 				/* When loading a heightmap, hide the first option "Random". */
 				ShowDropDownMenu(this, _borders, to_underlying(this->borders), WID_GL_BORDERS_PULLDOWN, 0, (1U << 3) | (mode == GLWM_HEIGHTMAP ? (1U << 0) : 0));
@@ -1114,6 +1141,8 @@ struct GenerateLandscapeWindow : public Window {
 				_settings_newgame.difficulty.terrain_type = static_cast<GenworldMaxHeight>(index);
 				break;
 			}
+
+			case WID_GL_PLAY_MODE_PULLDOWN: IConsoleSetSetting("difficulty.ai_only", index); break;
 
 			case WID_GL_BORDERS_PULLDOWN: {
 				switch (static_cast<BorderFlagPresets>(index)) {
