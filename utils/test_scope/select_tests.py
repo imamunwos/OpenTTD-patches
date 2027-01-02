@@ -38,7 +38,7 @@ AREAS = [
     ('AIとスクリプト', r'^src/(script|ai|game)/(?!.*_gui\.)|^bin/(ai|game)/|^utils/ai_test/'),
     (BASE, r'^src/(core|3rdparty|misc|timer)/|^src/(stdafx|safeguards|openttd|vehicle_base|vehicle_type|base_consist|base_station_base|tile_cmd|tile_type|tile_map|tile_map_extra|tilearea|tilearea_type|map|map_func|map_type|landscape|landscape_type|direction_func|direction_type|track_func|track_type|date|date_func|date_type)\.(cpp|h)$'),
     ('セーブと設定', r'^src/(sl|saveload|settingsgen|table/settings)/|^src/table/settings|^src/(settings|settings_(?!gui|preset_gui)\w+|gamelog\w*|legacy_\w+|load_check)\.(cpp|h)$|^bin/preset/'),
-    ('画面', r'^src/(widgets|lang|strgen|blitter|video|spriteloader|fontcache)/|_gui(_\w+)?\.(cpp|h|hpp)$|^src/table/(sprites|palette\w*|\w*colours|\w+_land|animcursors|autorail|opengl_shader|landscape_sprite|elrail_data|track_data)\.h$'
+    ('画面', r'^src/(widgets|lang|strgen|blitter|video|spriteloader|fontcache)/|_gui(_\w+)?\.(cpp|h|hpp)$|^src/gui\.h$|^src/table/(sprites|palette\w*|\w*colours|\w+_land|animcursors|autorail|opengl_shader|landscape_sprite|elrail_data|track_data)\.h$'
              r'|^src/os/\w+/(font|string)_|^src/(viewport|window|widget|palette|gfx|sprite|smallmap|zoom|view_rotation|dropdown|slider|textbuf|texteff|fontcache|level_links|picker|tilehighlight|transparency|strings|string|language|livery|screenshot|hotkeys|news|zoning|rain_overlay|weather|plans)\w*\.(cpp|h)$|^media/'),
     ('通信と命令', r'^src/network/|^src/(command\w*|misc_cmd|random_access\w*|derived_state_digest|debug_desync)\.(cpp|h)$'),
     ('マップの生成', r'^src/(genworld|geo_map|heightmap|tgp)\.(cpp|h)$|^bin/geodata/|^utils/geodata/'),

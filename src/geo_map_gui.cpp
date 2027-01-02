@@ -237,8 +237,9 @@ struct GeoMapWindow : public Window {
 	bool buffer_valid = false; ///< Whether the pixels are up to date.
 	uint64_t generation = 0; ///< Generation of the elevation tiles in the pixels.
 
-	GeoMapWindow() : Window(_geo_map_desc)
+	GeoMapWindow(Window *parent) : Window(_geo_map_desc)
 	{
+		this->parent = parent;
 		if (view_zoom == 0) {
 			/* Start with the Kanto region. */
 			settings.rows = 1U << Clamp<uint>(_settings_newgame.game_creation.map_x, MIN_MAP_SIZE_BITS, GEO_MAX_MAP_BITS);
@@ -985,10 +986,12 @@ struct GeoMapWindow : public Window {
 	}
 };
 
-/** Show the window to make a map of a real place. */
-void ShowGeoMapWindow()
+/**
+ * Show the window to make a map of a real place.
+ * @param parent The window with the settings of the new game.
+ */
+void ShowGeoMapWindow(Window *parent)
 {
 	CloseWindowByClass(WindowClass::GameOptions);
-	CloseWindowByClass(WindowClass::GenerateLandscape);
-	new GeoMapWindow();
+	new GeoMapWindow(parent);
 }

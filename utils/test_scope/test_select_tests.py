@@ -31,7 +31,7 @@ class Classify(unittest.TestCase):
             'src/script/api/script_layer.cpp': 'AIとスクリプト', 'bin/ai/NewFeatureAI/main.nut': 'AIとスクリプト',
             'src/core/bitmath_func.hpp': '土台', 'src/vehicle_base.h': '土台',
             'src/sl/station_sl.cpp': 'セーブと設定', 'src/settings_type.h': 'セーブと設定', 'bin/preset/03_japan.cfg': 'セーブと設定',
-            'src/town_gui.cpp': '画面', 'src/settings_gui.cpp': '画面', 'src/network/network_gui.cpp': '画面',
+            'src/gui.h': '画面', 'src/town_gui.cpp': '画面', 'src/settings_gui.cpp': '画面', 'src/network/network_gui.cpp': '画面',
             'src/script/script_gui.cpp': '画面', 'src/lang/japanese.txt': '画面', 'src/viewport.cpp': '画面',
             'src/network/network_server.cpp': '通信と命令', 'src/command.cpp': '通信と命令',
             'src/town_destination.cpp': '物流', 'src/linkgraph/mcf.cpp': '物流',

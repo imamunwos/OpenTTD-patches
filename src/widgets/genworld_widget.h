@@ -73,6 +73,10 @@ enum GenerateLandscapeWidgets : WidgetID {
 	WID_GL_GS_BUTTON,                   ///< 'Game Script Settings' button.
 	WID_GL_NEWGRF_BUTTON,               ///< 'NewGRF Settings' button.
 
+	WID_GL_NEW_GAME_SEL,                ///< NWID_SELECTION to hide the buttons that are only for new games.
+	WID_GL_SETTINGS_PRESET,             ///< 'Settings Presets' button.
+	WID_GL_GEO_MAP,                     ///< 'Map of a Real Place' button.
+
 	WID_GL_CLIMATE_SEL_LABEL,           ///< NWID_SELECTION for snow or desert coverage label
 	WID_GL_CLIMATE_SEL_SELECTOR,        ///< NWID_SELECTION for snow or desert coverage selector
 };
