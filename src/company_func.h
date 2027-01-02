@@ -69,6 +69,10 @@ int CompanyServiceInterval(const Company *c, VehicleType type);
 CompanyID GetDefaultLocalCompany();
 bool IsAIOnlyGame();
 uint GetMaxNumberOfAIs();
+bool CanLeaveCompanyToAI(CompanyID company);
+bool CanTakeCompanyFromAI(CompanyID company);
+void LeaveCompanyToAI(CompanyID company, std::optional<std::string_view> name, int version);
+void TakeCompanyFromAI(CompanyID company);
 
 /**
  * List of flags for DoStartupNewCompany.
