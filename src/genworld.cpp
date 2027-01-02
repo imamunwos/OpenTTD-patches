@@ -11,6 +11,7 @@
 #include "landscape.h"
 #include "company_func.h"
 #include "command_func.h"
+#include "ground_painter.h"
 #include "3rdparty/nlohmann/json.hpp"
 #include "strings_func.h"
 #include "genworld.h"
@@ -118,6 +119,7 @@ std::function<void()> _exec_with_generate_world;
 static void CleanupGeneration()
 {
 	_generating_world = false;
+	ResetGroundPainter();
 	_town_noise_no_update = false;
 
 	SetMouseCursorBusy(false);

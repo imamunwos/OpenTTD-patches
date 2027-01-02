@@ -11,6 +11,7 @@
 #include "company_func.h"
 #include "gfx_func.h"
 #include "console_func.h"
+#include "ground_painter.h"
 #include "console_gui.h"
 #include "elevated_rail.h"
 #include "viewport_func.h"
@@ -3596,6 +3597,7 @@ void UpdateWindows()
 	PerformanceAccumulator::Reset(PerformanceElement::ViewportDrawing);
 
 	ProcessPendingPerformanceMeasurements();
+	ProcessGroundUpdates();
 
 	TimerManager<TimerWindow>::Elapsed(delta_ms_duration);
 	CallWindowRealtimeTickEvent(delta_ms);

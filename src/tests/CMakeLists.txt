@@ -26,6 +26,7 @@ add_test_files(
     string_consumer.cpp
     string_func.cpp
     sprite_smoothing.cpp
+    ground_painter.cpp
     viewport_shading.cpp
     strings_func.cpp
     test_bitset.cpp

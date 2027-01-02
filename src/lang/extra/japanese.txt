@@ -2924,6 +2924,8 @@ STR_CONFIG_SETTING_WINDOW_TRANSPARENCY :ウィンドウの透け具合: {STRING}
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY_HELPTEXT :黒と金のウィンドウの背景に、後ろの地図をどれだけ透かすかを決めます。0%にすると透けません。動作が重いときや文字が読みにくいときは、0%にしてください（ウィンドウの角は四角くなります）。256色の描画方式では透けません
 STR_CONFIG_SETTING_VIEWPORT_SHADING :マップに影と深い色合いを付ける: {STRING}
 STR_CONFIG_SETTING_VIEWPORT_SHADING_HELPTEXT :建物や木、車両の影を地面に落とし、草地の色に変化を付け、マップ全体の明暗と色を強めて、立体的に表示します。32bppの描画方式が必要です
+STR_CONFIG_SETTING_PAINT_GROUND :地面と水辺をなめらかに描く: {STRING}
+STR_CONFIG_SETTING_PAINT_GROUND_HELPTEXT :草地、岸、海、川を、画像セットのマスごとの絵の代わりに、マス目のないなめらかな絵で描きます。建設中はマス目の線を表示します。「マップに影と深い色合いを付ける」が有効で、32bppの描画方式のときに働きます。おもちゃの国では働きません
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :画面を拡大したとき、画像セットに拡大用の絵が無い車両や建物などを、四角いドットのままではなく、なめらかな輪郭と陰影で表示します。32bppの描画方式が必要です
 

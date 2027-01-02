@@ -64,6 +64,7 @@
 #include "elevated_rail.h"
 #include "external_city.h"
 #include "clear_map.h"
+#include "ground_painter.h"
 #include "rain_overlay.h"
 #include "weather.h"
 #include "tree_map.h"
@@ -331,6 +332,23 @@ struct ViewportDrawer {
 };
 static ViewportDrawer _vd;
 
+/** What happens to the ground sprites which are added. */
+enum class GroundSpriteMode : uint8_t {
+	Draw,    ///< They are the ground.
+	Replace, ///< The ground is painted, so only draw what lies on it.
+	Skip,    ///< The ground is painted, and nothing else lies on it.
+	Overlay, ///< They lie on the ground.
+};
+static GroundSpriteMode _ground_sprite_mode = GroundSpriteMode::Draw;
+
+static bool _ground_grid_shown = false; ///< Whether the edges of the tiles are shown on the painted ground.
+
+/** Is the ground of the tile which is being drawn painted, so that it needs no sprite? */
+bool IsGroundPaintedHere()
+{
+	return _ground_sprite_mode == GroundSpriteMode::Replace || _ground_sprite_mode == GroundSpriteMode::Skip;
+}
+
 /** Height of the ground below the sprites being added, or nothing when these do not cast a shadow. */
 static std::optional<int> _shadow_ground;
 
@@ -357,6 +375,7 @@ struct ViewportDrawerDynamic {
 
 	StringSpriteToDrawVector string_sprites_to_draw;
 	TileSpriteToDrawVector tile_sprites_to_draw;
+	TileSpriteToDrawVector overlay_sprites_to_draw; ///< Ground sprites which are drawn on top of the painted ground.
 	std::vector<UndergroundGroundShape> underground_ground_shapes;
 	ParentSpriteToDrawVector parent_sprites_to_draw;
 	std::vector<ViewportProcessParentSpritesData> parent_sprite_sets;
@@ -751,6 +770,7 @@ void SetViewRotation(uint8_t rotation)
 	}
 
 	_view_rotation = rotation;
+	ClearPaintedGround();
 
 	/* Everything which is remembered in coordinates of the screen. */
 	for (Viewport *vp : _viewport_window_cache) UpdateViewportSizeZoom(vp);
@@ -1486,7 +1506,9 @@ static void AddTileSpriteToDraw(SpriteID image, PaletteID pal, int32_t x, int32_
 {
 	dbg_assert(image == SPR_UNDERGROUND_GROUND_SHAPE || (image & SPRITE_MASK) < MAX_SPRITES);
 
-	TileSpriteToDraw &ts = _vdd->tile_sprites_to_draw.emplace_back();
+	if (_ground_sprite_mode == GroundSpriteMode::Skip || (_ground_sprite_mode == GroundSpriteMode::Replace && IsGroundSpriteReplaced(image))) return;
+
+	TileSpriteToDraw &ts = (_ground_sprite_mode == GroundSpriteMode::Draw ? _vdd->tile_sprites_to_draw : _vdd->overlay_sprites_to_draw).emplace_back();
 	ts.image = image;
 	ts.pal = pal;
 	ts.sub = sub;
@@ -2588,7 +2610,7 @@ static void ViewportAddLandscape()
 
 				if (_settings_game.construction.map_edge_mode == MapEdgeMode::InfiniteWater && _cur_ti.tileh == SLOPE_FLAT && _cur_ti.z == 0 && min_visible_height <= 0) {
 					last_row = false;
-					AddTileSpriteToDraw(SPR_FLAT_WATER_TILE, PAL_NONE, _cur_ti.x, _cur_ti.y, _cur_ti.z);
+					if (!_vdd->shading.IsGroundPainted()) AddTileSpriteToDraw(SPR_FLAT_WATER_TILE, PAL_NONE, _cur_ti.x, _cur_ti.y, _cur_ti.z);
 					continue;
 				}
 			}
@@ -2603,6 +2625,13 @@ static void ViewportAddLandscape()
 				_vd.last_foundation_child[FoundationPart::Halftile] = NO_CHILD_STORE;
 
 				bool no_ground_tiles = min_visible_height > 0;
+				const bool painted = _vdd->shading.IsGroundPainted() && IsPaintedGround(GetPaintedGround(_cur_ti.tile));
+				if (painted && (cut || portal)) {
+					_vdd->shading.painted.AddHiddenTile(tilecoord.x, tilecoord.y);
+				} else if (painted) {
+					_ground_sprite_mode = IsGroundCompletelyPainted(_cur_ti.tile) ? GroundSpriteMode::Skip : GroundSpriteMode::Replace;
+					if (_ground_grid_shown && !no_ground_tiles) _vdd->shading.painted.AddGridTile(tilecoord.x, tilecoord.y);
+				}
 				if (cut) {
 					const Slope slope = _cur_ti.tileh;
 					const int height = _cur_ti.z / int(TILE_HEIGHT);
@@ -2658,8 +2687,10 @@ static void ViewportAddLandscape()
 								{corner(0, 0, Corner::N), corner(0, TILE_SIZE, Corner::E), corner(TILE_SIZE, TILE_SIZE, Corner::S), corner(TILE_SIZE, 0, Corner::W)});
 					}
 				}
+				if (_ground_sprite_mode != GroundSpriteMode::Draw) _ground_sprite_mode = GroundSpriteMode::Overlay;
 				if (!cut && _cur_ti.tile != INVALID_TILE) DrawElevatedRail(&_cur_ti);
 				SetShadowGround(std::nullopt);
+				if (_vdd->shading.IsGroundPainted() && !cut) _ground_sprite_mode = GroundSpriteMode::Overlay;
 				if (_cur_ti.tile != INVALID_TILE && !cut && IsElevatedRailSelectionTile(_cur_ti.tile)) {
 					/* The tools work on the deck, so that is where the selection belongs. */
 					TileInfo deck = _cur_ti;
@@ -2670,6 +2701,7 @@ static void ViewportAddLandscape()
 					DrawTileSelection(&_cur_ti);
 					DrawTileZoning(&_cur_ti);
 				}
+				_ground_sprite_mode = GroundSpriteMode::Draw;
 			}
 		}
 	}
@@ -3025,10 +3057,10 @@ static DrawPixelInfo GetScreenUnitDPI(DrawPixelInfo dpi)
 	return dpi;
 }
 
-static void ViewportDrawTileSprites(const ViewportDrawerDynamic *vdd)
+static void ViewportDrawTileSprites(const ViewportDrawerDynamic *vdd, const TileSpriteToDrawVector &sprites)
 {
 	const DrawPixelInfo screen_dpi = GetScreenUnitDPI(vdd->dpi);
-	for (const TileSpriteToDraw &ts : vdd->tile_sprites_to_draw) {
+	for (const TileSpriteToDraw &ts : sprites) {
 		if (ts.image == SPR_UNDERGROUND_GROUND_SHAPE) {
 			DrawUndergroundGroundShape(screen_dpi, vdd->dpi.zoom, vdd->underground_ground_shapes[ts.pal], ts.x, ts.y);
 			continue;
@@ -5109,7 +5141,7 @@ void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWid
 	} else {
 		/* Classic rendering. */
 		_vdd->shading.Clear();
-		if (IsViewportShadingEnabled() && (!_underground_rail_view || _elevated_rail_mode)) _vdd->shading.Start();
+		if (IsViewportShadingEnabled() && (!_underground_rail_view || _elevated_rail_mode)) _vdd->shading.Start(IsGroundPainterEnabled() && GetPaintedGroundReady());
 		ViewportAddLandscape();
 		if (!_underground_rail_view) DrawExternalFlightBeacons();
 		DrawPixelInfo vehicle_dpi = _vdd->dpi;
@@ -5121,9 +5153,11 @@ void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWid
 		}
 		ViewportAddVehicles(&vehicle_dpi, vp->update_vehicles);
 
-		for (const TileSpriteToDraw &ts : _vdd->tile_sprites_to_draw) {
-			if (ts.image == SPR_UNDERGROUND_GROUND_SHAPE) continue;
-			PrepareDrawSpriteViewportSpriteStore(_vdd->sprite_data, &_vdd->dpi, ts.image, ts.pal);
+		for (const TileSpriteToDrawVector *sprites : {&_vdd->tile_sprites_to_draw, &_vdd->overlay_sprites_to_draw}) {
+			for (const TileSpriteToDraw &ts : *sprites) {
+				if (ts.image == SPR_UNDERGROUND_GROUND_SHAPE) continue;
+				PrepareDrawSpriteViewportSpriteStore(_vdd->sprite_data, &_vdd->dpi, ts.image, ts.pal);
+			}
 		}
 		for (const ParentSpriteToDraw &ps : _vdd->parent_sprites_to_draw) {
 			if (ps.image != SPR_EMPTY_BOUNDING_BOX) PrepareDrawSpriteViewportSpriteStore(_vdd->sprite_data, &_vdd->dpi, ps.image, ps.pal);
@@ -5182,9 +5216,10 @@ static void ViewportDoDrawRenderJob(Viewport *vp, ViewportDrawerDynamic *vdd)
 	}
 
 	if (vdd->tile_sprites_to_draw.size() != 0) {
-		ViewportDrawTileSprites(vdd);
+		ViewportDrawTileSprites(vdd, vdd->tile_sprites_to_draw);
 	}
 	if (vdd->shading.IsActive()) vdd->shading.DrawGround(vdd->dpi);
+	if (!vdd->overlay_sprites_to_draw.empty()) ViewportDrawTileSprites(vdd, vdd->overlay_sprites_to_draw);
 
 	vdd->parent_sprite_sets.resize(1);
 	vdd->parent_sprite_sets[0].psts.reserve(vdd->parent_sprites_to_draw.size());
@@ -5628,6 +5663,7 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 	_vdd->bridge_to_map_y.clear();
 	_vdd->string_sprites_to_draw.clear();
 	_vdd->tile_sprites_to_draw.clear();
+	_vdd->overlay_sprites_to_draw.clear();
 	_vdd->underground_ground_shapes.clear();
 	_vdd->parent_sprites_to_draw.clear();
 	_vdd->parent_sprite_sets.clear();
@@ -6177,6 +6213,7 @@ static void MarkTileViewDirty(TileIndex tile, ViewportMarkDirtyFlags flags, int 
  */
 void MarkTileDirtyByTile(TileIndex tile, ViewportMarkDirtyFlags flags, int bridge_level_offset, int tile_height_override)
 {
+	QueueGroundUpdate(tile);
 	if (_view_rotation != 0 && (IsTileType(tile, TileType::House) || IsTileType(tile, TileType::Industry))) {
 		/* The contents of this tile may be shown on another tile of the building. */
 		const TileIndex shown = GetViewBuildingTile(tile);
@@ -6204,6 +6241,7 @@ static void MarkTileViewDirty(TileIndex tile, ViewportMarkDirtyFlags flags, int 
 
 void MarkTileGroundDirtyByTile(TileIndex tile, ViewportMarkDirtyFlags flags)
 {
+	QueueGroundUpdate(tile);
 	const auto [x, y] = GetTileViewOrigin(tile);
 	Point top = RemapViewCoords(x, y, GetTileMaxPixelZ(tile));
 	Point bot = RemapViewCoords(x + TILE_SIZE, y + TILE_SIZE, GetTilePixelZ(tile));
@@ -8540,6 +8578,10 @@ void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowC
 	}
 
 	SetCursor(icon, pal);
+
+	/* The edges of the tiles are only needed for building. */
+	const bool show_grid = (mode & HT_DRAG_MASK) != HT_NONE;
+	if (std::exchange(_ground_grid_shown, show_grid) != show_grid && IsGroundPainterEnabled()) MarkWholeScreenDirty();
 }
 
 /** Reset the cursor and mouse mode handling back to default (normal cursor, only clicking in windows). */

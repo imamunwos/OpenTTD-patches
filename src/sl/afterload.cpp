@@ -23,6 +23,7 @@
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../gfxinit.h"
+#include "../ground_painter.h"
 #include "../viewport_func.h"
 #include "../viewport_kdtree.h"
 #include "../industry.h"
@@ -304,6 +305,7 @@ static void InitializeWindowsAndCaches()
 	ClearAllCachedNames();
 	UpdateAllVirtCoords();
 	ResetViewportAfterLoadGame();
+	ResetGroundPainter();
 
 	for (Company *c : Company::Iterate()) {
 		/* For each company, verify (while loading a scenario) that the inauguration date is the current year and set it

@@ -270,14 +270,21 @@ static inline uint ScaleChannel(uint value, int factor)
 /** Adds the shadows and the texture of the grass to pixels of the ground. */
 class GroundFilter : public PixelFilter {
 	const ViewportShading &shading;
+	const bool lowest; ///< Whether to use the painted ground.
 	const GrassNoise &noise = GetGrassNoise();
 	ZoomLevel zoom;
 	int left; ///< Left edge in pixels of the map.
 	int top;  ///< Top edge in pixels of the map.
 
 public:
-	GroundFilter(const ViewportShading &shading, const DrawPixelInfo &dpi) :
-		shading(shading), zoom(dpi.zoom), left(UnScaleByZoomLower(dpi.left, dpi.zoom)), top(UnScaleByZoomLower(dpi.top, dpi.zoom)) {}
+	/**
+	 * Prepare to shade an area.
+	 * @param shading The shading of the area.
+	 * @param dpi The area.
+	 * @param lowest Whether this is the ground below all other sprites, which may have been painted.
+	 */
+	GroundFilter(const ViewportShading &shading, const DrawPixelInfo &dpi, bool lowest = false) :
+		shading(shading), lowest(lowest && shading.painted.IsPainted()), zoom(dpi.zoom), left(UnScaleByZoomLower(dpi.left, dpi.zoom)), top(UnScaleByZoomLower(dpi.top, dpi.zoom)) {}
 
 	/** Move the start of the rows. */
 	void Offset(int x, int y)
@@ -304,6 +311,7 @@ public:
 		const size_t noise_row = static_cast<size_t>(coarse(py * 2) & MASK) * GrassNoise::SIZE;
 		const size_t grain_row = static_cast<size_t>(py & MASK) * GrassNoise::SIZE;
 
+		const Colour *painted = this->lowest ? this->shading.painted.GetRow(y) : nullptr;
 		for (int x = 0; x < width; x++) {
 			const int px = this->left + x;
 			int shadow;
@@ -316,10 +324,23 @@ public:
 				shadow = row[px - this->shading.cell_left];
 			}
 
-			const Colour c = pixels[x];
+			Colour c = pixels[x];
+			bool done = false; // Whether the pixel has its final colour, apart from the shadow.
+			if (this->shading.paint_ground) {
+				const Colour paint = painted != nullptr ? painted[x] : Colour(0, 0, 0, 0);
+				if (paint.a > PaintedGround::ART) {
+					c = Colour(paint.r, paint.g, paint.b);
+					done = true;
+				} else if (const int grass = Clamp((c.g - std::max(c.r, c.b) - 4) * 16, 0, 256); grass > 0 && paint.a != PaintedGround::ART) {
+					/* Grass along roads and around houses, which is part of their sprites. */
+					const Colour g = GetGrassColour(px, py, this->zoom);
+					c = Colour((c.r * (256 - grass) + g.r * grass) >> 8, (c.g * (256 - grass) + g.g * grass) >> 8, (c.b * (256 - grass) + g.b * grass) >> 8);
+					done = true;
+				}
+			}
 			int red = 256, green = 256, blue = 256;
-			const int grass = Clamp((c.g - std::max(c.r, c.b)) * 10, 0, 256);
-			const int water = Clamp((std::min(c.b - c.g, c.g - c.r) - 8) * 12, 0, 256);
+			const int grass = done ? 0 : Clamp((c.g - std::max(c.r, c.b)) * 10, 0, 256);
+			const int water = done ? 0 : Clamp((std::min(c.b - c.g, c.g - c.r) - 8) * 12, 0, 256);
 			if (grass > 0) {
 				/* Sunlit grass is more yellow than most base sets draw it. */
 				const size_t i = noise_row + (coarse(px) & MASK);
@@ -389,6 +410,7 @@ void ViewportShading::Clear()
 	this->active = false;
 	this->shadows.clear();
 	this->raised.clear();
+	this->painted.Clear();
 }
 
 /**
@@ -444,7 +466,25 @@ void ViewportShading::DrawGround(const DrawPixelInfo &dpi)
 		}
 	}
 
-	BlitterFactory::GetCurrentBlitter()->FilterRect(dpi.dst_ptr, UnScaleByZoom(dpi.width, dpi.zoom), UnScaleByZoom(dpi.height, dpi.zoom), GroundFilter(*this, dpi));
+	if (this->paint_ground) this->painted.Paint(dpi);
+
+	Blitter *blitter = BlitterFactory::GetCurrentBlitter();
+	const int width = UnScaleByZoom(dpi.width, dpi.zoom), height = UnScaleByZoom(dpi.height, dpi.zoom);
+	blitter->FilterRect(dpi.dst_ptr, width, height, GroundFilter(*this, dpi, true));
+
+	/* The sun on the waves, in the colours which change all the time. */
+	if (!this->painted.IsPainted() || dpi.zoom > ZoomLevel::Out2x || blitter->UsePaletteAnimation() == Blitter::PaletteAnimation::None) return;
+	static constexpr uint8_t PC_GLITTER_WATER = 0xFA; ///< The first of five colours.
+	const int left = UnScaleByZoomLower(dpi.left, dpi.zoom), top = UnScaleByZoomLower(dpi.top, dpi.zoom);
+	for (int y = 0; y < height; y++) {
+		const Colour *row = this->painted.GetRow(y);
+		for (int x = 0; x < width; x++) {
+			if (row[x].a != PaintedGround::GLITTER) continue;
+			/* Neighbouring pixels glitter together. */
+			const int cell_x = ScaleByZoom(left + x, dpi.zoom) >> 5, cell_y = ScaleByZoom(top + y, dpi.zoom) >> 4;
+			blitter->SetPixel(dpi.dst_ptr, x, y, PixelColour(PC_GLITTER_WATER + ((cell_x * 7 + cell_y * 3) % 5 + 5) % 5));
+		}
+	}
 }
 
 /**

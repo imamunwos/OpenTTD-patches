@@ -950,7 +950,7 @@ static void DrawCanalWater(TileIndex tile)
 		image = GetCanalSprite(CanalFeature::LockWaterSlope, tile);
 		if (image == 0) image = SPR_FLAT_WATER_TILE;
 	}
-	DrawWaterSprite(image, 0, CanalFeature::LockWaterSlope, tile);
+	if (!IsGroundPaintedHere()) DrawWaterSprite(image, 0, CanalFeature::LockWaterSlope, tile);
 
 	DrawWaterEdges(true, 0, tile);
 }
@@ -1045,6 +1045,8 @@ static void DrawWaterDepot(const TileInfo *ti)
 
 static void DrawRiverWater(const TileInfo *ti)
 {
+	if (IsGroundPaintedHere()) return;
+
 	SpriteID image = SPR_FLAT_WATER_TILE;
 	uint     offset = 0;
 	uint     edges_offset = 0;
