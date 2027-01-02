@@ -2648,6 +2648,7 @@ static void ViewportAddLandscape()
 						DrawUndergroundGridTile(floor);
 					}
 					SetShadowGround(_cur_ti.z);
+					if (_vdd->shading.IsActive() && IsGroundPainterEnabled() && min_visible_height < 64 * ZOOM_BASE && IsPaintedTile(_cur_ti.tile)) _vdd->shading.painted.push_back(MakePaintedTile(_cur_ti.tile));
 					_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti, { min_visible_height, no_ground_tiles });
 					if (_vdd->shading.IsActive() && _vd.foundation[FoundationPart::Normal] != -1 && !IsHalftileSlope(_cur_ti.tileh)) {
 						/* The foundation has changed the height and slope of the tile. */

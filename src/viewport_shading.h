@@ -12,6 +12,7 @@
 
 #include "core/geometry_type.hpp"
 #include "gfx_type.h"
+#include "ground_painter.h"
 #include "zoom_type.h"
 
 #include <array>
@@ -51,6 +52,8 @@ public:
 	void Start() { this->active = true; }
 
 	void AddSprite(const DrawPixelInfo &dpi, SpriteID sprite, int x, int y, int drop);
+	std::vector<PaintedTile> painted;
+	PaintBuffer paint;
 	void AddRaisedGround(size_t parent, const std::array<Point, 4> &corners);
 
 	void DrawGround(const DrawPixelInfo &dpi);

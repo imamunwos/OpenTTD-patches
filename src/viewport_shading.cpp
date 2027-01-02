@@ -276,8 +276,9 @@ class GroundFilter : public PixelFilter {
 	int top;  ///< Top edge in pixels of the map.
 
 public:
-	GroundFilter(const ViewportShading &shading, const DrawPixelInfo &dpi) :
-		shading(shading), zoom(dpi.zoom), left(UnScaleByZoomLower(dpi.left, dpi.zoom)), top(UnScaleByZoomLower(dpi.top, dpi.zoom)) {}
+	bool paint = false;
+	GroundFilter(const ViewportShading &shading, const DrawPixelInfo &dpi, bool paint = false) :
+		paint(paint), shading(shading), zoom(dpi.zoom), left(UnScaleByZoomLower(dpi.left, dpi.zoom)), top(UnScaleByZoomLower(dpi.top, dpi.zoom)) {}
 
 	/** Move the start of the rows. */
 	void Offset(int x, int y)
@@ -316,10 +317,25 @@ public:
 				shadow = row[px - this->shading.cell_left];
 			}
 
-			const Colour c = pixels[x];
+			Colour c = pixels[x];
+			bool done = false;
+			if (IsGroundPainterEnabled()) {
+				if (this->paint) {
+					const Colour p = this->shading.paint.pixels[static_cast<size_t>(y) * this->shading.paint.width + x];
+					if (p.a != 0) { c = p; done = true; }
+				}
+				if (!done) {
+					const int grass = Clamp((c.g - std::max(c.r, c.b) - 4) * 16, 0, 256);
+					if (grass > 0) {
+						const Colour p = GetGrassColour(px, py, to_underlying(this->zoom));
+						c = Colour((c.r * (256 - grass) + p.r * grass) >> 8, (c.g * (256 - grass) + p.g * grass) >> 8, (c.b * (256 - grass) + p.b * grass) >> 8);
+						done = true;
+					}
+				}
+			}
 			int red = 256, green = 256, blue = 256;
-			const int grass = Clamp((c.g - std::max(c.r, c.b)) * 10, 0, 256);
-			const int water = Clamp((std::min(c.b - c.g, c.g - c.r) - 8) * 12, 0, 256);
+			const int grass = done ? 0 : Clamp((c.g - std::max(c.r, c.b)) * 10, 0, 256);
+			const int water = done ? 0 : Clamp((std::min(c.b - c.g, c.g - c.r) - 8) * 12, 0, 256);
 			if (grass > 0) {
 				/* Sunlit grass is more yellow than most base sets draw it. */
 				const size_t i = noise_row + (coarse(px) & MASK);
@@ -389,6 +405,7 @@ void ViewportShading::Clear()
 	this->active = false;
 	this->shadows.clear();
 	this->raised.clear();
+	this->painted.clear();
 }
 
 /**
@@ -444,7 +461,9 @@ void ViewportShading::DrawGround(const DrawPixelInfo &dpi)
 		}
 	}
 
-	BlitterFactory::GetCurrentBlitter()->FilterRect(dpi.dst_ptr, UnScaleByZoom(dpi.width, dpi.zoom), UnScaleByZoom(dpi.height, dpi.zoom), GroundFilter(*this, dpi));
+	const bool paint = IsGroundPainterEnabled();
+	if (paint) this->paint.Paint(dpi, this->painted);
+	BlitterFactory::GetCurrentBlitter()->FilterRect(dpi.dst_ptr, UnScaleByZoom(dpi.width, dpi.zoom), UnScaleByZoom(dpi.height, dpi.zoom), GroundFilter(*this, dpi, paint));
 }
 
 /**
