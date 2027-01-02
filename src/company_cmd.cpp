@@ -16,6 +16,7 @@
 #include "company_gui.h"
 #include "town.h"
 #include "news_func.h"
+#include "order_backup.h"
 #include "command_func.h"
 #include "command_serialisation.h"
 #include "network/network.h"
@@ -735,6 +736,88 @@ bool IsAIOnlyGame()
 uint GetMaxNumberOfAIs()
 {
 	return _settings_game.difficulty.max_no_competitors + (IsAIOnlyGame() ? 1 : 0);
+}
+
+/**
+ * Can the player let an AI run this company?
+ * @param company The company.
+ * @return \c true iff it is the company of the player in a single player game.
+ */
+bool CanLeaveCompanyToAI(CompanyID company)
+{
+	return !_networking && _game_mode == GameMode::Normal && company == _local_company && Company::IsValidHumanID(company);
+}
+
+/**
+ * Can the player stop the AI of this company, and run the company?
+ * @param company The company.
+ * @return \c true iff an AI runs the company and the player has no company of their own.
+ */
+bool CanTakeCompanyFromAI(CompanyID company)
+{
+	return IsAIOnlyGame() && _game_mode == GameMode::Normal && Company::IsValidAiID(company);
+}
+
+/** Update what shows who runs the companies. */
+static void OnCompanyControllerChanged()
+{
+	InvalidateWindowClassesData(WindowClass::Company);
+	InvalidateWindowData(WindowClass::CompanyLeague, 0, 0);
+	InvalidateWindowClassesData(WindowClass::GameOptions);
+	InvalidateWindowClassesData(WindowClass::ScriptSettings);
+	InvalidateWindowClassesData(WindowClass::ScriptList);
+}
+
+/**
+ * Let an AI run the company of the player, who only watches from now on.
+ * The AI starts from scratch: it does not know what is there already.
+ * @param company The company, for which #CanLeaveCompanyToAI must hold.
+ * @param name The name of the AI, or \c std::nullopt for a random one.
+ * @param version The version of the AI.
+ */
+void LeaveCompanyToAI(CompanyID company, std::optional<std::string_view> name, int version)
+{
+	if (!CanLeaveCompanyToAI(company)) return;
+
+	Company *c = Company::Get(company);
+
+	/* Use the parameters set for this slot when they belong to the same AI. */
+	const AIConfig *slot = AIConfig::GetConfig(company, AIConfig::ScriptSettingSource::ForceCurrentGame);
+	if (name.has_value() && slot->HasScript() && slot->GetName() == *name && slot->GetVersion() == version) {
+		c->ai_config = std::make_unique<AIConfig>(*slot);
+	} else {
+		c->ai_config = std::make_unique<AIConfig>();
+		if (name.has_value()) c->ai_config->Change(name, version, true);
+	}
+
+	/* Without this, loading a savegame would give the company back to the player. */
+	_settings_game.difficulty.ai_only = true;
+
+	OrderBackup::Reset();
+	SetLocalCompany(COMPANY_SPECTATOR);
+
+	c->is_ai = true;
+	AI::StartNew(company);
+
+	OnCompanyControllerChanged();
+}
+
+/**
+ * Stop the AI of a company, and let the player run the company.
+ * @param company The company, for which #CanTakeCompanyFromAI must hold.
+ */
+void TakeCompanyFromAI(CompanyID company)
+{
+	if (!CanTakeCompanyFromAI(company)) return;
+
+	AI::Stop(company);
+	Company::Get(company)->is_ai = false;
+	_settings_game.difficulty.ai_only = false;
+
+	OrderBackup::Reset();
+	SetLocalCompany(company);
+
+	OnCompanyControllerChanged();
 }
 
 /** Start a new competitor company if possible. */

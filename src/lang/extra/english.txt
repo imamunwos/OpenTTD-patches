@@ -2799,6 +2799,15 @@ STR_SETTINGS_PRESET_ERROR_CONNECT                               :Could not conne
 STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :The download did not finish.
 STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}Could not save the preset
 
+STR_COMPANY_VIEW_LEAVE_TO_AI                                    :{BLACK}Leave to an AI
+STR_COMPANY_VIEW_LEAVE_TO_AI_TOOLTIP                            :{BLACK}Choose an AI that runs this company from now on, and watch. You can take the company back later
+STR_COMPANY_VIEW_TAKE_FROM_AI                                   :{BLACK}Run it yourself
+STR_COMPANY_VIEW_TAKE_FROM_AI_TOOLTIP                           :{BLACK}Stop the AI of this company, and run the company yourself
+STR_COMPANY_VIEW_TAKE_FROM_AI_CAPTION                           :{WHITE}Run the company yourself
+STR_COMPANY_VIEW_TAKE_FROM_AI_QUERY                             :{YELLOW}The AI of {COMPANY} stops, and you run the company. What the AI was building stays unfinished. Continue?
+STR_COMPANY_LEAVE_TO_AI_CAPTION                                 :{WHITE}Leave your company to an AI
+STR_COMPANY_LEAVE_TO_AI_ACCEPT                                  :{BLACK}Leave the company to this AI
+STR_COMPANY_LEAVE_TO_AI_QUERY                                   :{YELLOW}Leave {COMPANY} to the AI and watch?{}{}Vehicles and lines stay as they are. The AI may change the name of the company, and remove or rebuild what is there
 STR_CHEAT_CHANGE_COMPANY_NONE                                   :{LTBLUE}Playing as company: {ORANGE}None (watching)
 STR_MAPGEN_PLAY_MODE                                            :{BLACK}Your company:
 STR_MAPGEN_PLAY_MODE_OWN_COMPANY                                :{BLACK}Play it yourself

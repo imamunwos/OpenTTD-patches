@@ -2317,6 +2317,15 @@ STR_SETTINGS_PRESET_ERROR_CONNECT                               :コンテンツ
 STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :ダウンロードが完了しませんでした。
 STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}プリセットを保存できませんでした
 
+STR_COMPANY_VIEW_LEAVE_TO_AI                                    :{BLACK}AIに任せる
+STR_COMPANY_VIEW_LEAVE_TO_AI_TOOLTIP                            :{BLACK}この会社を経営するAIを選び、自分は観戦します。あとで自分の経営に戻せます
+STR_COMPANY_VIEW_TAKE_FROM_AI                                   :{BLACK}自分で経営する
+STR_COMPANY_VIEW_TAKE_FROM_AI_TOOLTIP                           :{BLACK}この会社のAIを止めて、自分で経営します
+STR_COMPANY_VIEW_TAKE_FROM_AI_CAPTION                           :{WHITE}自分で経営する
+STR_COMPANY_VIEW_TAKE_FROM_AI_QUERY                             :{YELLOW}{COMPANY}のAIを止めて、自分で経営しますか？{}{}AIが建設中のものは、途中のまま残ります。
+STR_COMPANY_LEAVE_TO_AI_CAPTION                                 :{WHITE}会社をAIに任せる
+STR_COMPANY_LEAVE_TO_AI_ACCEPT                                  :{BLACK}このAIに任せる
+STR_COMPANY_LEAVE_TO_AI_QUERY                                   :{YELLOW}{COMPANY}をAIに任せて、観戦しますか？{}{}今ある輸送機器と路線はそのまま引き継がれます。AIは、会社の名前を変えたり、今あるものを撤去して作り直したりすることがあります。
 STR_CHEAT_CHANGE_COMPANY_NONE                                   :{LTBLUE}プレイする会社: {ORANGE}なし(観戦中)
 STR_MAPGEN_PLAY_MODE                                            :{BLACK}自分の会社:
 STR_MAPGEN_PLAY_MODE_OWN_COMPANY                                :{BLACK}自分で経営する
