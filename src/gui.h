@@ -36,6 +36,7 @@ Window *ShowBuildAirToolbar();
 /* tgp_gui.cpp */
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();
+void ReopenGenerateLandscape();
 
 /* misc_gui.cpp */
 void ShowLandInfo(TileIndex tile);

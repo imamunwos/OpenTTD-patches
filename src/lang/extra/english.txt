@@ -2767,7 +2767,7 @@ STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}Could no
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}Could not store the map...
 
 STR_INTRO_SETTINGS_PRESET                                       :{BLACK}Settings Presets
-STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}Apply prepared game options, AIs and NewGRFs at once
+STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}Apply prepared game options, AIs and NewGRFs to this new game at once
 STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}Settings Presets
 STR_SETTINGS_PRESET_LIST_TOOLTIP                                :{BLACK}Available presets. Double click to apply
 STR_SETTINGS_PRESET_CONTENT_TOOLTIP                             :{BLACK}AIs and NewGRFs used by the preset

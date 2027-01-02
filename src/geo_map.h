@@ -27,6 +27,8 @@
 #include <span>
 #include <vector>
 
+struct Window;
+
 /** A position in the Web Mercator projection, scaled to 0..1. */
 struct GeoPoint {
 	double x = 0; ///< West to east.
@@ -272,6 +274,6 @@ struct GeoMapFeatures {
 GeoMapFeatures LoadGeoMapFeatures(std::string_view heightmap);
 std::vector<uint32_t> EncodeGeoRuns(std::span<const uint8_t> values);
 
-void ShowGeoMapWindow();
+void ShowGeoMapWindow(Window *parent);
 
 #endif /* GEO_MAP_H */

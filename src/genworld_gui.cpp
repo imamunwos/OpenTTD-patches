@@ -26,6 +26,7 @@
 #include "town.h"
 #include "core/geometry_func.hpp"
 #include "core/random_func.hpp"
+#include "settings_preset.h"
 #include "sl/saveload_func.h"
 #include "progress.h"
 #include "error.h"
@@ -84,6 +85,14 @@ static constexpr std::initializer_list<NWidgetPart> _nested_generate_landscape_w
 	EndContainer(),
 	NWidget(WWT_PANEL, Colours::Brown),
 		NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_wide, 0), SetPadding(WidgetDimensions::unscaled.sparse),
+			/* Settings that replace those below. */
+			NWidget(NWID_SELECTION, Colours::Invalid, WID_GL_NEW_GAME_SEL),
+				NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+					NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_GL_SETTINGS_PRESET), SetStringTip(STR_INTRO_SETTINGS_PRESET, STR_INTRO_TOOLTIP_SETTINGS_PRESET), SetFill(1, 0),
+					NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_GL_GEO_MAP), SetStringTip(STR_INTRO_GEO_MAP, STR_INTRO_TOOLTIP_GEO_MAP), SetFill(1, 0),
+				EndContainer(),
+			EndContainer(),
+
 			/* Landscape selection. */
 			NWidget(NWID_HORIZONTAL), SetPIP(0, WidgetDimensions::unscaled.hsep_wide, 0), SetPIPRatio(1, 1, 1),
 				NWidget(WWT_IMGBTN_2, Colours::Orange, WID_GL_TEMPERATE), SetSpriteTip(SPR_SELECT_TEMPERATE, STR_INTRO_TOOLTIP_TEMPERATE),
@@ -229,6 +238,13 @@ static constexpr std::initializer_list<NWidgetPart> _nested_heightmap_load_widge
 	EndContainer(),
 	NWidget(WWT_PANEL, Colours::Brown),
 		NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_wide, 0), SetPadding(WidgetDimensions::unscaled.sparse),
+			/* Settings that replace those below. */
+			NWidget(NWID_SELECTION, Colours::Invalid, WID_GL_NEW_GAME_SEL),
+				NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+					NWidget(WWT_PUSHTXTBTN, Colours::Orange, WID_GL_SETTINGS_PRESET), SetStringTip(STR_INTRO_SETTINGS_PRESET, STR_INTRO_TOOLTIP_SETTINGS_PRESET), SetFill(1, 0),
+				EndContainer(),
+			EndContainer(),
+
 			/* Landscape selection. */
 			NWidget(NWID_HORIZONTAL), SetPIP(0, WidgetDimensions::unscaled.hsep_wide, 0), SetPIPRatio(1, 1, 1),
 				NWidget(WWT_IMGBTN_2, Colours::Orange, WID_GL_TEMPERATE), SetSpriteTip(SPR_SELECT_TEMPERATE, STR_INTRO_TOOLTIP_TEMPERATE),
@@ -480,27 +496,32 @@ struct GenerateLandscapeWindow : public Window {
 
 	GenerateLandscapeWindow(WindowDesc &desc, WindowNumber number = 0) : Window(desc)
 	{
-		this->InitNested(number);
+		this->mode = static_cast<GenerateLandscapeWindowMode>(number);
+		this->geo_map = this->mode == GLWM_HEIGHTMAP && GetGeoMapTownFile(_file_to_saveload.name).has_value();
+		const std::optional<GeoMapInfo> geo_info = this->geo_map ? GetGeoMapInfo(_file_to_saveload.name) : std::nullopt;
+		this->geo_water = geo_info.has_value();
+
+		this->CreateNestedTree();
+		/* Only for new games. Other heightmaps are left alone, as a preset would change the size of their map. */
+		const bool is_new_game = _game_mode == GameMode::Menu && (this->mode == GLWM_GENERATE || this->geo_water);
+		this->GetWidget<NWidgetStacked>(WID_GL_NEW_GAME_SEL)->SetDisplayedPlane(is_new_game ? 0 : SZSP_NONE);
+		this->FinishInitNested(number);
 		this->GetWidget<NWidgetCore>(WID_GL_GENERATE_BUTTON)->disp_flags.Set(NWidgetDisplayFlag::Primary);
 
 		this->LowerWidget(to_underlying(_settings_newgame.game_creation.landscape) + WID_GL_TEMPERATE);
 
-		this->mode = (GenerateLandscapeWindowMode)this->window_number;
-
 		SetDropDownColor();
 
 		/* Disable town and industry in SE */
-		this->geo_map = this->mode == GLWM_HEIGHTMAP && GetGeoMapTownFile(_file_to_saveload.name).has_value();
 		this->SetWidgetDisabledState(WID_GL_TOWN_PULLDOWN, _game_mode == GameMode::Editor || this->geo_map);
 		if (this->geo_map) {
 			/* The positions of the towns only match when the map has the same shape and orientation. */
 			this->SetWidgetsDisabledState(true, WID_GL_MAPSIZE_X_PULLDOWN, WID_GL_MAPSIZE_Y_PULLDOWN, WID_GL_HEIGHTMAP_ROTATION_PULLDOWN);
 			_settings_newgame.game_creation.heightmap_rotation = HM_CLOCKWISE;
-			if (auto info = GetGeoMapInfo(_file_to_saveload.name); info.has_value()) {
-				this->geo_water = true;
-				_settings_newgame.game_creation.map_x = FindFirstBit(info->rows);
-				_settings_newgame.game_creation.map_y = FindFirstBit(info->cols);
-				_settings_newgame.game_creation.heightmap_height = info->height_levels;
+			if (geo_info.has_value()) {
+				_settings_newgame.game_creation.map_x = FindFirstBit(geo_info->rows);
+				_settings_newgame.game_creation.map_y = FindFirstBit(geo_info->cols);
+				_settings_newgame.game_creation.heightmap_height = geo_info->height_levels;
 				this->SetWidgetsDisabledState(true, WID_GL_HEIGHTMAP_HEIGHT_TEXT, WID_GL_RIVER_PULLDOWN);
 			}
 		}
@@ -1021,6 +1042,14 @@ struct GenerateLandscapeWindow : public Window {
 			case WID_GL_NEWGRF_BUTTON: ///< NewGRF Settings
 				ShowNewGRFSettings(true, true, false, _grfconfig_newgame);
 				break;
+
+			case WID_GL_SETTINGS_PRESET: ///< Settings presets
+				ShowSettingsPresetWindow(this);
+				break;
+
+			case WID_GL_GEO_MAP: ///< Map of a real place
+				ShowGeoMapWindow(this);
+				break;
 		}
 	}
 
@@ -1252,6 +1281,14 @@ void ShowGenerateLandscape()
 void ShowHeightmapLoad()
 {
 	_ShowGenerateLandscape(GLWM_HEIGHTMAP);
+}
+
+/** Show the window for a new game again, after its settings were changed elsewhere. */
+void ReopenGenerateLandscape()
+{
+	/* Opening the window also corrects settings that do not match the chosen map. */
+	const Window *w = FindWindowByClass(WindowClass::GenerateLandscape);
+	_ShowGenerateLandscape(w != nullptr && static_cast<GenerateLandscapeWindowMode>(w->window_number) == GLWM_HEIGHTMAP ? GLWM_HEIGHTMAP : GLWM_GENERATE);
 }
 
 /** Start with a scenario editor. */

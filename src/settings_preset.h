@@ -24,6 +24,8 @@
 #include "network/core/tcp_content_type.h"
 #include "string_type.h"
 
+struct Window;
+
 /** The independently applicable parts of a preset. */
 enum class SettingsPresetPart : uint8_t {
 	Settings, ///< Game options.
@@ -59,6 +61,6 @@ std::string GetSettingsPresetFilename(std::string_view name);
 bool SaveSettingsPreset(const std::string &filename, std::string_view name, std::string_view description);
 StringList ApplySettingsPreset(const std::string &filename, SettingsPresetParts parts);
 
-void ShowSettingsPresetWindow();
+void ShowSettingsPresetWindow(Window *parent);
 
 #endif /* SETTINGS_PRESET_H */

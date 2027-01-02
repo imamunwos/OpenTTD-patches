@@ -15,6 +15,7 @@
 #include "error.h"
 #include "fileio_func.h"
 #include "gfx_func.h"
+#include "gui.h"
 #include "network/network.h"
 #include "network/network_content.h"
 #include "network/network_content_gui.h"
@@ -57,7 +58,6 @@ static void FinishSettingsPresetRequest()
 
 	/* These windows edit a copy of, or have references to the configuration we are about to replace. */
 	CloseWindowByClass(WindowClass::GameOptions);
-	CloseWindowByClass(WindowClass::GenerateLandscape);
 
 	/* Load the preset before making the backup, as the preset might be the backup. */
 	const std::string backup = GetSettingsPresetFilename("_before_apply");
@@ -77,7 +77,8 @@ static void FinishSettingsPresetRequest()
 		ReloadNewGRFData();
 	}
 
-	ShowSettingsPresetWindow();
+	/* Show what the new game will be like now. */
+	ReopenGenerateLandscape();
 
 	if (left_out.empty()) {
 		ShowErrorMessage(GetEncodedString(STR_SETTINGS_PRESET_APPLIED, _preset_request.name), {}, WarningLevel::Info);
@@ -462,8 +463,9 @@ struct SettingsPresetWindow : public Window {
 	Scrollbar *content_scrollbar = nullptr; ///< Scrollbar of the content.
 	std::string save_name; ///< Name of the preset for which we ask whether to overwrite it.
 
-	SettingsPresetWindow() : Window(_settings_preset_desc)
+	SettingsPresetWindow(Window *parent) : Window(_settings_preset_desc)
 	{
+		this->parent = parent;
 		this->CreateNestedTree();
 		this->list_scrollbar = this->GetScrollbar(WID_SPR_LIST_SCROLLBAR);
 		this->content_scrollbar = this->GetScrollbar(WID_SPR_CONTENT_SCROLLBAR);
@@ -660,9 +662,12 @@ struct SettingsPresetWindow : public Window {
 	}
 };
 
-/** Show the window to choose and apply a preset. */
-void ShowSettingsPresetWindow()
+/**
+ * Show the window to choose and apply a preset.
+ * @param parent The window with the settings of the new game.
+ */
+void ShowSettingsPresetWindow(Window *parent)
 {
 	CloseWindowByClass(WindowClass::GameOptions);
-	new SettingsPresetWindow();
+	new SettingsPresetWindow(parent);
 }

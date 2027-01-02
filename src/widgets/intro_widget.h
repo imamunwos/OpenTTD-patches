@@ -16,7 +16,6 @@ enum SelectGameIntroWidgets : WidgetID {
 	WID_SGI_LOAD_GAME,             ///< Load game button.
 	WID_SGI_PLAY_SCENARIO,         ///< Play scenario button.
 	WID_SGI_PLAY_HEIGHTMAP,        ///< Play heightmap button.
-	WID_SGI_GEO_MAP,               ///< Make a map of a real place button.
 	WID_SGI_EDIT_SCENARIO,         ///< Edit scenario button.
 	WID_SGI_PLAY_NETWORK,          ///< Play network button.
 	WID_SGI_BASESET_SELECTION,     ///< Baseset selection.
@@ -26,7 +25,6 @@ enum SelectGameIntroWidgets : WidgetID {
 	WID_SGI_OPTIONS,               ///< Options button.
 	WID_SGI_HIGHSCORE,             ///< Highscore button.
 	WID_SGI_HELP,                  ///< Help and manuals button.
-	WID_SGI_SETTINGS_PRESET,       ///< Settings presets button.
 	WID_SGI_CONTENT_DOWNLOAD,      ///< Content Download button.
 	WID_SGI_EXIT,                  ///< Exit button.
 

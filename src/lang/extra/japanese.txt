@@ -2220,7 +2220,7 @@ STR_INTRO_TOOLTIP_GAMESCRIPT_SETTINGS                           :{BLACK}ゲー�
 STR_INTRO_CAPTION_TRADITIONAL                                   :{WHITE}OpenTTD {REV}
 
 STR_INTRO_GEO_MAP                                               :{BLACK}実際の地図から作る
-STR_INTRO_TOOLTIP_GEO_MAP                                       :{BLACK}実際の場所を選び、その地形、高低差、町を反映したマップで新規ゲームを開始します
+STR_INTRO_TOOLTIP_GEO_MAP                                       :{BLACK}実際の場所を選び、その地形、高低差、町を反映したマップで新しいゲームを始めます
 STR_GEO_MAP_CAPTION                                             :{WHITE}実際の地図から作る
 STR_GEO_MAP_PLACE                                               :{BLACK}場所を選ぶ
 STR_GEO_MAP_PLACE_TOOLTIP                                       :{BLACK}地方や都道府県を選んで、枠をそこへ移します
@@ -2285,7 +2285,7 @@ STR_GEO_MAP_ERROR_DOWNLOAD                                      :{WHITE}標高�
 STR_GEO_MAP_ERROR_SAVE                                          :{WHITE}マップのファイルを保存できませんでした
 
 STR_INTRO_SETTINGS_PRESET                                       :{BLACK}設定プリセット
-STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}用意した基本設定、AI、NewGRFの設定をまとめて適用します
+STR_INTRO_TOOLTIP_SETTINGS_PRESET                               :{BLACK}用意した設定、AI、NewGRFを、この新しいゲームの設定にまとめて適用します
 STR_SETTINGS_PRESET_CAPTION                                     :{WHITE}設定プリセット
 STR_SETTINGS_PRESET_LIST_TOOLTIP                                :{BLACK}プリセットの一覧。ダブルクリックで適用します
 STR_SETTINGS_PRESET_CONTENT_TOOLTIP                             :{BLACK}このプリセットが使うAIとNewGRF
