@@ -13,6 +13,17 @@ function Used(feature)
 	Report("used", { feature = feature });
 }
 
+/** Carry out an action, and wait a little when a vehicle is in the way. Not for test mode. */
+function Insist(action)
+{
+	for (local i = 0; i < 10; ++i) {
+		if (DoneOrThere(action())) return true;
+		if (AIError.GetLastError() != AIError.ERR_VEHICLE_IN_THE_WAY) return false;
+		AIController.Sleep(15);
+	}
+	return false;
+}
+
 /** Tiles of the ends of a line, all given by the tile in the middle and the direction towards the other end. */
 class Terminal {
 	/**
@@ -20,7 +31,7 @@ class Terminal {
 	 * @param place "deck", "under" or "surface".
 	 */
 	static function Road(tile, dir, place, depth) {
-		local t = { rail = false, place = place, dir = dir, stop = tile, stub = Step(tile, dir + 2), junction = Step(tile, dir), depot = null, next = Step(tile, dir, 2) };
+		local t = { rail = false, plain = false, place = place, dir = dir, stop = tile, stub = Step(tile, dir + 2), junction = Step(tile, dir), depot = null, next = Step(tile, dir, 2) };
 		if (t.stub == AIMap.TILE_INVALID || t.next == AIMap.TILE_INVALID) return null;
 		t.depot = Step(t.junction, dir + 1);
 		if (t.depot == AIMap.TILE_INVALID) return null;
@@ -29,9 +40,24 @@ class Terminal {
 		return t;
 	}
 
+	/** Stop of an ordinary line on the ground: on a street that is there, or on free land. The depot stands beside the next tile. */
+	static function Street(tile, dir, side) {
+		local t = { rail = false, plain = true, place = "surface", dir = dir, stop = tile, stub = Step(tile, dir + 2), junction = Step(tile, dir), depot = null, next = Step(tile, dir, 2) };
+		if (t.stub == AIMap.TILE_INVALID || t.next == AIMap.TILE_INVALID) return null;
+		t.depot = Step(t.junction, dir + side);
+		if (t.depot == AIMap.TILE_INVALID || AIRoad.IsRoadTile(t.depot) || !AITile.IsBuildable(t.depot)) return null;
+		t.tiles <- [t.stub, t.stop, t.junction, t.depot];
+		foreach (at in [t.stub, t.stop, t.junction]) {
+			if (AITile.GetSlope(at) != AITile.SLOPE_FLAT || AITile.IsStationTile(at) || AIRail.IsLevelCrossingTile(at)) return null;
+			if (!AIRoad.IsRoadTile(at) && !AITile.IsBuildable(at)) return null;
+		}
+		t.level <- AITile.GetMinHeight(tile);
+		return t;
+	}
+
 	/** Rail: two platforms with a depot behind each of them, a signal for each of them, and a junction. */
-	static function Rail(tile, dir, place, depth, length) {
-		local t = { rail = true, place = place, dir = dir, stop = tile, length = length, rows = [[], []], depot = Step(tile, dir + 2), next = Step(tile, dir, length + 3) };
+	static function Rail(tile, dir, place, depth, length, plain = false) {
+		local t = { rail = true, plain = plain, place = place, dir = dir, stop = tile, length = length, rows = [[], []], depot = Step(tile, dir + 2), next = Step(tile, dir, length + 3) };
 		local side = dir + 1;
 		if (t.depot == AIMap.TILE_INVALID || t.next == AIMap.TILE_INVALID) return null;
 		t.depot2 <- Step(t.depot, side);
@@ -50,6 +76,45 @@ class Terminal {
 		return t;
 	}
 
+	/** Single pieces of track of a station on the ground: the tile before, the tile and the tile after. */
+	static function Tracks(t) {
+		local n = t.length, a = t.rows[0], b = t.rows[1];
+		return [[a[n - 1], a[n], a[n + 1]], [a[n], a[n + 1], a[n + 2]], [a[n + 1], a[n + 2], t.next],
+				[b[n - 1], b[n], b[n + 1]], [b[n], b[n + 1], b[n + 2]], [b[n + 1], b[n + 2], a[n + 2]], [b[n + 2], a[n + 2], t.next]];
+	}
+
+	/** What has to be removed again of a station on the ground. Roads stay: others may use them by then. */
+	static function GroundOf(t) {
+		if (!t.rail) return [["stop", t.stop], ["depot", t.depot]];
+		local result = [["platforms", t.rows[0][0], t.rows[1][t.length - 1]], ["depot", t.depot], ["depot", t.depot2]];
+		foreach (track in Terminal.Tracks(t)) result.append(["rail", track[0], track[1], track[2]]);
+		return result;
+	}
+
+	/** Build a station of an ordinary line on the ground, like Build. */
+	static function BuildPlain(t, cargo) {
+		local act = Terminal.testing[0] ? function (action) { return DoneOrThere(action()); } : Insist;
+		if (!t.rail) {
+			local kind = AIRoad.GetRoadVehicleTypeForCargo(cargo);
+			if (!act(function () : (t, kind) { return AIRoad.BuildRoad(t.stub, t.junction); })) return "street";
+			if (!act(function () : (t, kind) { return AIRoad.BuildDriveThroughRoadStation(t.stop, t.junction, kind, AIStation.STATION_NEW); })) return "stop";
+			if (!act(function () : (t, kind) { return AILayer.BuildRoad(t.stop, t.junction, t.next, t.level); })) return "junction";
+			if (!act(function () : (t, kind) { return AIRoad.BuildRoadDepot(t.depot, t.junction); })) return "depot";
+			if (!Terminal.testing[0] && !act(function () : (t, kind) { return AIRoad.BuildRoad(t.depot, t.junction); })) return "depot road";
+			return null;
+		}
+
+		local n = t.length, a = t.rows[0], b = t.rows[1];
+		local corner = min(a[0], min(b[0], min(a[n - 1], b[n - 1])));
+		if (!AIRail.BuildRailStation(corner, (t.dir & 1) == 0 ? AIRail.RAILTRACK_NE_SW : AIRail.RAILTRACK_NW_SE, 2, n, AIStation.STATION_NEW)) return "platforms";
+		if (!AIRail.BuildRailDepot(t.depot, a[0]) || !AIRail.BuildRailDepot(t.depot2, b[0])) return "depot";
+		foreach (track in Terminal.Tracks(t)) if (!AIRail.BuildRail(track[0], track[1], track[2])) return "track";
+		if (Terminal.testing[0]) return null;
+		/* The tile in front of a signal is the one that the trains come from. */
+		foreach (row in t.rows) if (!AIRail.BuildSignal(row[n], row[n - 1], AIRail.SIGNALTYPE_PBS)) return "signal";
+		return null;
+	}
+
 	static function SetLevel(t, depth) {
 		local top = 0;
 		local ground = 1000;
@@ -61,6 +126,13 @@ class Terminal {
 			case "deck": t.level <- top + depth; break;
 			case "under": t.level <- ground - depth; break;
 			default:
+				if (t.plain) {
+					/* Platforms and depots can stand on a slope, curves of the track not. */
+					foreach (tile in t.tiles) if (!AITile.IsBuildable(tile) || AIRoad.IsRoadTile(tile) || AITile.GetMaxHeight(tile) != top || AITile.IsSteepSlope(AITile.GetSlope(tile))) return false;
+					foreach (row in t.rows) for (local i = t.length; i < row.len(); ++i) if (AITile.GetSlope(row[i]) != AITile.SLOPE_FLAT) return false;
+					t.level <- top;
+					return true;
+				}
 				if (top != ground) return false;
 				foreach (tile in t.tiles) if (!AITile.IsBuildable(tile)) return false;
 				t.level <- ground;
@@ -70,6 +142,7 @@ class Terminal {
 
 	/** Build the terminal, or test it in test mode. Returns null, or the name of the step that failed. */
 	static function Build(t, cargo) {
+		if (t.plain) return Terminal.BuildPlain(t, cargo);
 		local z = t.level;
 		if (!t.rail) {
 			local kind = AIRoad.GetRoadVehicleTypeForCargo(cargo);
@@ -140,6 +213,7 @@ class Line {
 				Report("remove_failed", { what = "bridge", at = Where(b), error = AIError.GetLastErrorString() });
 			}
 		}
+		if ("ground" in line) foreach (g in line.ground) left += Line.DemolishGround(g);
 		foreach (p in line.tiles) {
 			local tile = p[0], level = p[1], surface = p[2];
 			for (local attempt = 0; attempt < 10; ++attempt) {
@@ -156,6 +230,34 @@ class Line {
 			}
 		}
 		return left;
+	}
+
+	/** Remove a part of an ordinary line on the ground. Returns the number of parts that are left, 0 or 1. */
+	static function DemolishGround(g) {
+		for (local attempt = 0; attempt < 20; ++attempt) {
+			if (!Line.IsGroundLeft(g)) return 0;
+			switch (g[0]) {
+				case "stop": AIRoad.RemoveRoadStation(g[1]); break;
+				case "depot": AITile.DemolishTile(g[1]); break;
+				case "platforms": AIRail.RemoveRailStationTileRectangle(g[1], g[2], false); break;
+				case "rail": AIRail.RemoveRail(g[1], g[2], g[3]); break;
+			}
+			/* Another company can have been quicker, if the line was not completed. */
+			if (!Line.IsGroundLeft(g) || AIError.GetLastError() == AIError.ERR_OWNED_BY_ANOTHER_COMPANY) return 0;
+			AIController.Sleep(20);
+		}
+		Report("remove_failed", { what = g[0], at = Where(g[g[0] == "rail" ? 2 : 1]), error = AIError.GetLastErrorString() });
+		return 1;
+	}
+
+	static function IsGroundLeft(g) {
+		switch (g[0]) {
+			case "stop": return AIRoad.IsDriveThroughRoadStationTile(g[1]) && AIStation.IsValidStation(AIStation.GetStationID(g[1]));
+			case "depot": return (AIRoad.IsRoadDepotTile(g[1]) || AIRail.IsRailDepotTile(g[1])) && AICompany.IsMine(AITile.GetOwner(g[1]));
+			case "platforms": return AIRail.IsRailStationTile(g[1]) && AIStation.IsValidStation(AIStation.GetStationID(g[1]));
+			case "rail": return AIRail.AreTilesConnected(g[1], g[2], g[3]);
+		}
+		return false;
 	}
 
 	static function IsLeft(p) {

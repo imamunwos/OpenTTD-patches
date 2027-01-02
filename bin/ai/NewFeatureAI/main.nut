@@ -6,6 +6,8 @@ require("line.nut");
 class NewFeatureAI extends AIController {
 	lines = null;
 	serial = 0;      // Number of plans tried so far; it chooses the next one.
+	plain_serial = 0; // The same for the plans of ordinary lines.
+	failures = 0;    // Number of plans in a row that came to nothing.
 	seen_failures = null;
 
 	constructor() {
@@ -14,10 +16,11 @@ class NewFeatureAI extends AIController {
 	}
 
 	function Start();
-	function Save() { return { lines = this.lines, serial = this.serial }; }
+	function Save() { return { lines = this.lines, serial = this.serial, plain_serial = this.plain_serial }; }
 	function Load(version, data) {
 		if ("lines" in data) this.lines = data.lines;
 		if ("serial" in data) this.serial = data.serial;
+		if ("plain_serial" in data) this.plain_serial = data.plain_serial;
 	}
 }
 
@@ -35,6 +38,18 @@ NewFeatureAI.PLANS <- [
 	{ name = "deck_metro",    rail = true,  from = "deck",    to = "under",   style = 0,  mail = false, bridge = false, tram = false, dig = true, towns = true },
 ];
 
+/** Ordinary lines, for the lines that do not show a feature. They run on the ground, and leave it at most where the way is blocked. */
+NewFeatureAI.PLAIN_PLANS <- [
+	{ name = "plain_bus",     rail = false, mail = false, towns = true },
+	{ name = "plain_freight", rail = true,  mail = false, towns = false },
+	{ name = "plain_train",   rail = true,  mail = false, towns = true },
+	{ name = "plain_truck",   rail = false, mail = false, towns = false },
+	{ name = "plain_mail",    rail = false, mail = true,  towns = true },
+];
+
+/** Percentage of the lines that show a feature, for each value of the setting "usage". */
+NewFeatureAI.FEATURE_SHARE <- [0, 0, 30, 70, 100];
+
 function NewFeatureAI::Start()
 {
 	/* The game refuses names that are taken, so try a few. */
@@ -43,7 +58,10 @@ function NewFeatureAI::Start()
 	}
 	AICompany.SetAutoRenewStatus(true);
 	Report("start", { company = AICompany.ResolveCompanyID(AICompany.COMPANY_SELF), lines = this.lines.len(), loaded = this.serial > 0 ? 1 : 0 });
-	if (this.serial == 0) this.serial = AICompany.ResolveCompanyID(AICompany.COMPANY_SELF) * 3;
+	if (this.serial == 0) {
+		this.serial = AICompany.ResolveCompanyID(AICompany.COMPANY_SELF) * 3;
+		this.plain_serial = AICompany.ResolveCompanyID(AICompany.COMPANY_SELF);
+	}
 
 	local next_plan = 0;
 	while (true) {
@@ -53,6 +71,7 @@ function NewFeatureAI::Start()
 		this.RenewLine();
 		if (this.lines.len() < this.GetSetting("max_lines") && AIDate.GetCurrentDate() >= next_plan) {
 			local ok = this.BuildNextLine();
+			this.failures = ok ? 0 : this.failures + 1;
 			next_plan = AIDate.GetCurrentDate() + (ok ? 20 : 5);
 		}
 		/* An uneven interval, so that a vehicle going back and forth is not always seen at the same place. */
@@ -68,9 +87,42 @@ function NewFeatureAI::Failed(plan, step, extra = {})
 	return false;
 }
 
+function NewFeatureAI::IsPlain(line)
+{
+	return "plain" in line && line.plain;
+}
+
+/** Should the next line show a feature? Keeps to the share of the setting. */
+function NewFeatureAI::WantsFeature()
+{
+	local share = this.FEATURE_SHARE[this.GetSetting("usage")];
+	if (share == 0 || share == 100) return share == 100;
+	local shown = 0;
+	foreach (line in this.lines) if (!this.IsPlain(line)) ++shown;
+	local wanted = (shown + 1) * 100 <= share * (this.lines.len() + 1);
+	/* Where one kind finds no place at all, try the other one from time to time. */
+	return this.failures % 10 == 9 ? !wanted : wanted;
+}
+
 function NewFeatureAI::ChoosePlan()
 {
 	local focus = this.GetSetting("focus");
+	if (!this.WantsFeature()) {
+		for (local i = 0; i < this.PLAIN_PLANS.len(); ++i) {
+			local plan = clone this.PLAIN_PLANS[this.plain_serial++ % this.PLAIN_PLANS.len()];
+			if (AIGameSettings.IsDisabledVehicleType(plan.rail ? AIVehicle.VT_RAIL : AIVehicle.VT_ROAD)) continue;
+			plan.plain <- true;
+			plan.layers <- this.GetSetting("usage") > 0;
+			plan.from <- "surface";
+			plan.to <- "surface";
+			plan.style <- focus == 1 ? 1 : focus == 2 ? -1 : 0;
+			plan.bridge <- false;
+			plan.tram <- false;
+			plan.dig <- false;
+			return plan;
+		}
+		return null;
+	}
 	for (local i = 0; i < this.PLANS.len(); ++i) {
 		local plan = this.PLANS[this.serial++ % this.PLANS.len()];
 		if (focus == 1 && plan.style < 0 || focus == 2 && plan.style > 0) continue;
@@ -206,8 +258,28 @@ function NewFeatureAI::IsServed(a, b, plan)
 	return false;
 }
 
-/** Up to some sites for a terminal near a place, best first. */
-function NewFeatureAI::FindSites(plan, place, center, other, cargo, producer)
+/** Tiles on the ground that go when one of our lines is removed, so that other lines must not depend on them. */
+function NewFeatureAI::OwnTiles()
+{
+	local result = {};
+	foreach (line in this.lines) {
+		foreach (p in line.tiles) if (p[2]) result[p[0]] <- true;
+		if (!this.IsPlain(line)) continue;
+		foreach (g in line.ground) if (g[0] == "depot") result[g[1]] <- true;
+	}
+	return result;
+}
+
+/** Sites for a terminal. An ordinary railway station that finds no room on the ground is built off it, where that is allowed. */
+function NewFeatureAI::FindSites(plan, place, center, other, cargo, producer, avoid)
+{
+	local sites = this.FindSitesAt(plan, place, center, other, cargo, producer, avoid);
+	if (sites.len() > 0 || avoid == null || !plan.rail || !plan.layers) return sites;
+	return this.FindSitesAt(plan, plan.style < 0 ? "under" : "deck", center, other, cargo, producer, null);
+}
+
+/** Up to some sites for a terminal near a place, best first. The tiles to avoid are given for ordinary stations on the ground. */
+function NewFeatureAI::FindSitesAt(plan, place, center, other, cargo, producer, avoid)
 {
 	local radius = AIStation.GetCoverageRadius(plan.rail ? AIStation.STATION_TRAIN :
 			(AIRoad.GetRoadVehicleTypeForCargo(cargo) == AIRoad.ROADVEHTYPE_BUS ? AIStation.STATION_BUS_STOP : AIStation.STATION_TRUCK_STOP));
@@ -235,6 +307,13 @@ function NewFeatureAI::FindSites(plan, place, center, other, cargo, producer)
 	local tests = 0;
 	foreach (tile, _ in tiles) {
 		foreach (dir in dirs) {
+			if (avoid != null) {
+				local t = this.PlainSite(plan, tile, dir, cargo, avoid);
+				++tests;
+				if (t == null) continue;
+				sites.append(t);
+				break;
+			}
 			local depth = 1 + AIBase.RandRange(2);
 			local t = plan.rail ? Terminal.Rail(tile, dir, place, depth, 4) : Terminal.Road(tile, dir, place, depth);
 			if (t == null) continue;
@@ -244,9 +323,22 @@ function NewFeatureAI::FindSites(plan, place, center, other, cargo, producer)
 				break;
 			}
 		}
-		if (sites.len() >= 3 || tests > 250) break;
+		if (sites.len() >= 3 || tests > (avoid != null ? 800 : 250)) break;
 	}
 	return sites;
+}
+
+/** A station on the ground at a tile, or null when there is no room for it. */
+function NewFeatureAI::PlainSite(plan, tile, dir, cargo, avoid)
+{
+	foreach (side in plan.rail ? [1] : [1, 3]) {
+		local t = plan.rail ? Terminal.Rail(tile, dir, "surface", 0, 4, true) : Terminal.Street(tile, dir, side);
+		if (t == null) continue;
+		local taken = false;
+		foreach (at in t.tiles) if (at in avoid) taken = true;
+		if (!taken && Terminal.Test(t, cargo)) return t;
+	}
+	return null;
 }
 
 function NewFeatureAI::Wait(cost)
@@ -273,9 +365,11 @@ function NewFeatureAI::BuildNextLine()
 	local wagon = plan.rail ? this.BestEngine(true, true, cargo) : null;
 	if (engine == null || (plan.rail && wagon == null)) return this.Failed(plan, "no vehicle");
 
-	local from = this.FindSites(plan, plan.from, places.a_tile, places.b_tile, cargo, true);
+	local plain = "plain" in plan;
+	local avoid = plain ? this.OwnTiles() : null;
+	local from = this.FindSites(plan, plan.from, places.a_tile, places.b_tile, cargo, true, avoid);
 	if (from.len() == 0) return this.Failed(plan, "no site", { place = plan.from });
-	local to = this.FindSites(plan, plan.to, places.b_tile, places.a_tile, cargo, false);
+	local to = this.FindSites(plan, plan.to, places.b_tile, places.a_tile, cargo, false, avoid);
 	if (to.len() == 0) return this.Failed(plan, "no site", { place = plan.to });
 
 	/* Find a way between the first pair of sites that has one. */
@@ -292,9 +386,11 @@ function NewFeatureAI::BuildNextLine()
 		}
 		if (overlap) continue;
 		local goal_tile = a.rail ? b.rows[0].top() : b.junction;
-		local finder = RouteFinder(plan.rail, plan.style, min(a.level, b.level) - 3, max(a.level, b.level) + 4, blocked);
+		local margin = plain ? 4 : 0;
+		local finder = RouteFinder(plan.rail, plan.style, min(a.level, b.level) - 3 - margin, max(a.level, b.level) + 4 + margin, blocked,
+				plain ? { layers = plan.layers, avoid = avoid } : null);
 		pieces = finder.Find({ tile = a.next, dir = a.dir, level = a.level, surface = a.place == "surface" },
-				{ tile = goal_tile, dir = (b.dir + 2) & 3, level = b.level, surface = b.place == "surface" }, 2500);
+				{ tile = goal_tile, dir = (b.dir + 2) & 3, level = b.level, surface = b.place == "surface" }, plain ? 6000 : 2500);
 	}
 	if (pieces == null) return this.Failed(plan, "no route", { from = Where(from[0].stop), to = Where(to[0].stop) });
 
@@ -316,15 +412,24 @@ function NewFeatureAI::BuildLine(plan, places, a, b, pieces, engine, wagon)
 {
 	local cargo = places.cargo;
 	local line = { plan = plan.name, name = places.name, rail = plan.rail, a = places.a, b = places.b, tiles = [], dug = [], bridges = [], vehicles = [], watch = {}, loaded = {}, order = {}, arrived = {}, delivered = false,
-			built = AIDate.GetCurrentDate(), income = 0, closing = 0, cargo = cargo, stations = [] };
+			built = AIDate.GetCurrentDate(), income = 0, closing = 0, cargo = cargo, stations = [], ground = [], plain = "plain" in plan };
 	local features = {};
 	local failed = null;
 	line.surface <- false;
-	foreach (p in pieces) if (p.surface) line.surface = true;
+	local grounded = 0;
+	foreach (p in pieces) if (p.surface) ++grounded;
+	line.surface = grounded > 0;
+	if (line.plain) {
+		/* The same holds where a station on the ground meets a deck. A line that never leaves the ground has no such place. */
+		local on_ground = grounded > 0 || a.plain || b.plain;
+		local off_ground = grounded < pieces.len() || !a.plain || !b.plain;
+		line.surface = on_ground && off_ground;
+	}
 
 	foreach (t in [a, b]) {
 		/* Note the tiles first: a terminal that fails half way has to be removed as well. */
-		foreach (tile in t.tiles) line.tiles.append([tile, t.level, t.place == "surface"]);
+		if (t.plain) line.ground.extend(Terminal.GroundOf(t));
+		else foreach (tile in t.tiles) line.tiles.append([tile, t.level, t.place == "surface"]);
 		failed = Terminal.Build(t, cargo);
 		if (failed != null) break;
 		if (t.place != "surface") {
@@ -335,8 +440,9 @@ function NewFeatureAI::BuildLine(plan, places, a, b, pieces, engine, wagon)
 	}
 	if (failed == null) {
 		foreach (p in JoinPieces(pieces)) {
-			local ok = BuildPiece(plan.rail, p);
-			foreach (tile in Line.TilesOf(p)) line.tiles.append(tile);
+			local ok = line.plain ? Insist(function () : (plan, p) { return BuildPiece(plan.rail, p); }) : BuildPiece(plan.rail, p);
+			if (!p.plain) foreach (tile in Line.TilesOf(p)) line.tiles.append(tile);
+			else if (plan.rail) line.ground.append(["rail", Step(p.tile, p.dir + 2), p.tile, Step(p.tile, p.exit)]);
 			if (!ok) {
 				failed = "piece " + p.type + " at " + Where(p.tile) + " level " + p.level;
 				break;
@@ -360,7 +466,7 @@ function NewFeatureAI::BuildLine(plan, places, a, b, pieces, engine, wagon)
 		return false;
 	}
 	foreach (feature, _ in features) Used(feature);
-	Report("built", { plan = plan.name, id = this.serial, tiles = pieces.len(), vehicles = line.vehicles.len(), from = Where(a.stop), to = Where(b.stop), level_from = a.level, level_to = b.level });
+	Report("built", { plan = plan.name, id = this.serial, tiles = pieces.len(), ground = grounded, vehicles = line.vehicles.len(), from = Where(a.stop), to = Where(b.stop), level_from = a.level, level_to = b.level });
 	line.id <- this.serial;
 	Report("route", { id = this.serial, route = RouteText(a, b, pieces) });
 	this.lines.append(line);
@@ -423,14 +529,13 @@ function NewFeatureAI::BuyVehicles(line, plan, a, b, engine, wagon, features)
 		/* Use the depot at the other end as well. */
 		if (i == count - 1 && i > 0) depot = b;
 		local surface = depot.place == "surface";
-		local cargo = plan.rail || AIEngine.GetCargoType(engine) == line.cargo ? AICargo.CT_INVALID : line.cargo;
-		local v = surface ? AIVehicle.BuildVehicleWithRefit(depot.depot, engine, line.cargo) : AILayer.BuildVehicle(depot.depot, depot.level, engine, cargo);
+		local v = this.BuyAt(depot, engine, plan.rail || AIEngine.GetCargoType(engine) == line.cargo ? AICargo.CT_INVALID : line.cargo);
 		if (!AIVehicle.IsValidVehicle(v)) {
 			Report("build_failed", { plan = plan.name, step = "vehicle", error = AIError.GetLastErrorString() });
 			continue;
 		}
 		if (plan.rail) this.AddWagons(line, depot, v, wagon);
-		local unload = plan.rail && !plan.towns ? AIOrder.OF_UNLOAD | AIOrder.OF_NO_LOAD : AIOrder.OF_NONE;
+		local unload = "towns" in plan && !plan.towns ? AIOrder.OF_UNLOAD | AIOrder.OF_NO_LOAD : AIOrder.OF_NONE;
 		local ok = AILayer.AppendStationOrder(v, line.stations[0], AIOrder.OF_NON_STOP_INTERMEDIATE) &&
 				AILayer.AppendStationOrder(v, line.stations[1], AIOrder.OF_NON_STOP_INTERMEDIATE | unload);
 		/* One vehicle also calls at the depot. */
@@ -444,11 +549,18 @@ function NewFeatureAI::BuyVehicles(line, plan, a, b, engine, wagon, features)
 	return line.vehicles.len() > 0;
 }
 
+/** Buy a vehicle in the depot of a terminal, refitted unless the cargo is CT_INVALID. */
+function NewFeatureAI::BuyAt(terminal, engine, cargo)
+{
+	if (terminal.place != "surface") return AILayer.BuildVehicle(terminal.depot, terminal.level, engine, cargo);
+	return cargo == AICargo.CT_INVALID ? AIVehicle.BuildVehicle(terminal.depot, engine) : AIVehicle.BuildVehicleWithRefit(terminal.depot, engine, cargo);
+}
+
 function NewFeatureAI::AddWagons(line, depot, train, wagon)
 {
 	for (local i = 0; i < 12; ++i) {
 		local cargo = AIEngine.GetCargoType(wagon) == line.cargo ? AICargo.CT_INVALID : line.cargo;
-		local w = AILayer.BuildVehicle(depot.depot, depot.level, wagon, cargo);
+		local w = this.BuyAt(depot, wagon, cargo);
 		if (!AIVehicle.IsValidVehicle(w)) {
 			Report("build_failed", { plan = line.plan, step = "wagon", error = AIError.GetLastErrorString() });
 			return;
@@ -589,7 +701,7 @@ function NewFeatureAI::RenewLine()
 		}
 		local remains = Line.Demolish(line);
 		Report("removed", { plan = line.plan, id = line.id, left = remains });
-		if (remains == 0) Used(line.rail ? "remove_rail" : "remove_road");
+		if (remains == 0 && !this.IsPlain(line)) Used(line.rail ? "remove_rail" : "remove_road");
 		this.lines.remove(i);
 		return;
 	}
