@@ -1684,11 +1684,11 @@ ERROR: IsEnd() is invalid as Begin() is never called
   IsHangarTile():       true
   IsAirportTile():      true
   GetAirportType():     253
-  GetCosts():           9900
+  GetCosts():           5175
   RemoveAirport():      true
   IsHangarTile():       false
   IsAirportTile():      false
-  GetCosts():           264
+  GetCosts():           33
   BuildAirport():       true
 
 --Bridge--

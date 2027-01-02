@@ -113,6 +113,32 @@ static uint CheckAirtypeDrawnTiles(const Station *st, AirType airtype)
 	return tiles;
 }
 
+TEST_CASE("Airport - construction cost uses the air type multiplier in eighths")
+{
+	AllocateMap(64, 64);
+	AirportSpec::ResetAirports();
+	const Money saved_price = _price[Price::BuildStationAirport];
+	_price[Price::BuildStationAirport] = 800;
+	auto cleanup = scope_guard([&] {
+		_price[Price::BuildStationAirport] = saved_price;
+		DeallocateMap();
+	});
+
+	const AirportTileLayout &layout = AirportSpec::Get(AT_SMALL)->layouts[0];
+	BitmapTileArea occupied;
+	occupied.Initialize(TileArea(TileXY(10, 10), layout.size_x, layout.size_y));
+	const CommandCost cost = AddAirportTileTableToBitmapTileArea(layout, &occupied, DiagDirection::NE, 8);
+	REQUIRE(cost.Succeeded());
+
+	uint tiles = 0;
+	for (TileIndex t : static_cast<const TileArea &>(occupied)) {
+		if (occupied.HasTile(t)) tiles++;
+	}
+	/* A multiplier of 8 is the base price per tile. */
+	CHECK(cost.GetCost() == Money(800) * tiles);
+	CHECK(AirportTileCost(Price::BuildStationAirport, 4, 3) == Money(1200));
+}
+
 TEST_CASE("Airport - spec construction validates complete directed runways")
 {
 	AllocateMap(64, 64);

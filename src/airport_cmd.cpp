@@ -297,7 +297,7 @@ CommandCost AddAirportTileTableToBitmapTileArea(const AirportTileLayout &atl, Bi
 		}
 	}
 	if (tile_count == 0) return CMD_ERROR;
-	cost.AddCost(_price[Price::BuildStationAirport] * tile_count * cost_multiplier);
+	cost.AddCost(AirportTileCost(Price::BuildStationAirport, cost_multiplier, tile_count));
 	return cost;
 }
 
@@ -661,7 +661,7 @@ CommandCost AddRunway(DoCommandFlags flags, TileIndex start_tile, TileIndex end_
 	}
 
 	CommandCost cost(ExpensesType::Construction);
-	cost.AddCost(_price[Price::BuildStationAirport] * length * GetAirTypeInfo(air_type)->cost_multiplier);
+	cost.AddCost(AirportTileCost(Price::BuildStationAirport, GetAirTypeInfo(air_type)->cost_multiplier, length));
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		UpdateNoiseForTowns(before, after);
@@ -746,7 +746,7 @@ CommandCost RemoveRunway(DoCommandFlags flags, TileIndex start_tile, TileIndex e
 	assert(ta.w == 1 || ta.h == 1);
 	const AirTypeInfo *ati = GetAirTypeInfo(GetAirType(start_tile));
 	CommandCost cost(ExpensesType::Construction);
-	cost.AddCost(_price[Price::ClearStationAirport] * ta.w * ta.h * ati->cost_multiplier);
+	cost.AddCost(AirportTileCost(Price::ClearStationAirport, ati->cost_multiplier, ta.w * ta.h));
 
 	Station *st = Station::GetByTile(start_tile);
 	assert(st != nullptr);
@@ -941,7 +941,7 @@ static CommandCost ChangeAirportTiles(DoCommandFlags flags, TileIndex start_tile
 			}
 			MarkTileDirtyByTile(start_tile);
 		}
-		return CommandCost(ExpensesType::Construction, _price[Price::BuildStationAirport] * ati->cost_multiplier);
+		return CommandCost(ExpensesType::Construction, AirportTileCost(Price::BuildStationAirport, ati->cost_multiplier));
 	}
 
 	TileArea ta(start_tile, end_tile);
@@ -1003,7 +1003,7 @@ static CommandCost ChangeAirportTiles(DoCommandFlags flags, TileIndex start_tile
 				MayHaveAirTracks(tile_iter) && GetReservedAirportTracks(tile_iter) != TRACK_BIT_NONE) {
 			return CommandCost(STR_ERROR_AIRPORT_PRESENT_AIRCRAFT);
 		}
-		cost.AddCost(_price[adding ? Price::BuildStationAirport : Price::ClearStationAirport] * ati->cost_multiplier);
+		cost.AddCost(AirportTileCost(adding ? Price::BuildStationAirport : Price::ClearStationAirport, ati->cost_multiplier));
 		changed_tiles.push_back(tile_iter);
 	}
 
@@ -1169,8 +1169,8 @@ CommandCost CmdChangeAirType(DoCommandFlags flags, TileIndex tile, AirType air_t
 	}
 
 	CommandCost cost(ExpensesType::Construction);
-	cost.AddCost((_price[Price::ClearStationAirport] * GetAirTypeInfo(st->airport.air_type)->cost_multiplier +
-	_price[Price::BuildStationAirport] * GetAirTypeInfo(air_type)->cost_multiplier) * tiles);
+	cost.AddCost(AirportTileCost(Price::ClearStationAirport, GetAirTypeInfo(st->airport.air_type)->cost_multiplier, tiles) +
+			AirportTileCost(Price::BuildStationAirport, GetAirTypeInfo(air_type)->cost_multiplier, tiles));
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RecountAirportInfrastructure(st->owner);
@@ -1629,7 +1629,7 @@ static CommandCost AddAirportTiles(DoCommandFlags flags, TileIndex start_tile, T
 		ret = CheckBuildableTile(tile, DiagDirections{}, z, false, true);
 		if (ret.Failed()) return CommandCost(STR_ERROR_AIRPORT_NOT_SAME_LEVEL);
 
-		cost.AddCost(_price[Price::BuildStationAirport] * ati->cost_multiplier);
+		cost.AddCost(AirportTileCost(Price::BuildStationAirport, ati->cost_multiplier));
 		tile_changed = true;
 
 		if (flags.Test(DoCommandFlag::Execute)) {
@@ -1898,7 +1898,7 @@ CommandCost RemoveAirport(TileIndex tile, DoCommandFlags flags)
 	}
 
 	const AirTypeInfo *ati = GetAirTypeInfo(st->airport.air_type);
-	cost.AddCost(_price[Price::ClearStationAirport] * ati->cost_multiplier * tiles);
+	cost.AddCost(AirportTileCost(Price::ClearStationAirport, ati->cost_multiplier, tiles));
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		/* Clear the persistent storage. */
