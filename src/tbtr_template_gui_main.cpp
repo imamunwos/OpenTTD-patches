@@ -1028,6 +1028,8 @@ public:
 
 void ShowTemplateReplaceWindow()
 {
+	if (!Company::IsValidID(_local_company)) return; // Someone who only watches has no templates to manage.
+
 	if (BringWindowToFrontById(WindowClass::TemplateReplacementGuiMain, 0) == nullptr) {
 		new TemplateReplaceWindow(_template_replace_desc);
 	}

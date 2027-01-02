@@ -82,6 +82,9 @@ static int32_t ClickMoneyCheat(int32_t new_value, int32_t change_direction)
  */
 static int32_t ClickChangeCompanyCheat(int32_t new_value, int32_t change_direction)
 {
+	/* A player who only watches is at neither end of the list of companies. */
+	if (_local_company == COMPANY_SPECTATOR) new_value = change_direction > 0 ? 0 : static_cast<int32_t>(Company::GetPoolSize()) - 1;
+
 	while ((uint)new_value < Company::GetPoolSize()) {
 		if (Company::IsValidID((CompanyID)new_value)) {
 			OrderBackup::Reset();
@@ -89,6 +92,12 @@ static int32_t ClickChangeCompanyCheat(int32_t new_value, int32_t change_directi
 			return _local_company.base();
 		}
 		new_value += change_direction;
+	}
+
+	/* Past the last company: go back to watching. */
+	if (IsAIOnlyGame() && _local_company != COMPANY_SPECTATOR) {
+		OrderBackup::Reset();
+		SetLocalCompany(COMPANY_SPECTATOR);
 	}
 
 	return _local_company.base();
@@ -402,6 +411,10 @@ struct CheatWindow : Window {
 
 						/* Draw coloured flag for change company cheat */
 						case STR_CHEAT_CHANGE_COMPANY.base(): {
+							if (!Company::IsValidID(_local_company)) {
+								str = GetString(STR_CHEAT_CHANGE_COMPANY_NONE);
+								break;
+							}
 							str = GetString(ce->str, val + 1);
 							uint offset = WidgetDimensions::scaled.hsep_indent + GetStringBoundingBox(str).width;
 							DrawCompanyIcon(_local_company, rtl ? text_right - offset - WidgetDimensions::scaled.hsep_indent : text_left + offset, y + icon_y_offset);

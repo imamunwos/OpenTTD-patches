@@ -76,6 +76,8 @@ enum GenerateLandscapeWidgets : WidgetID {
 	WID_GL_NEW_GAME_SEL,                ///< NWID_SELECTION to hide the buttons that are only for new games.
 	WID_GL_SETTINGS_PRESET,             ///< 'Settings Presets' button.
 	WID_GL_GEO_MAP,                     ///< 'Map of a Real Place' button.
+	WID_GL_PLAY_MODE_SEL,               ///< NWID_SELECTION to hide the way to play where there is no choice.
+	WID_GL_PLAY_MODE_PULLDOWN,          ///< Dropdown with who runs the first company.
 
 	WID_GL_CLIMATE_SEL_LABEL,           ///< NWID_SELECTION for snow or desert coverage label
 	WID_GL_CLIMATE_SEL_SELECTOR,        ///< NWID_SELECTION for snow or desert coverage selector

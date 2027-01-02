@@ -146,6 +146,7 @@ struct DifficultySettings {
 
 	uint8_t  max_no_competitors;                    ///< the number of competitors (AIs)
 	uint16_t competitors_interval;                  ///< the interval (in minutes) between adding competitors
+	bool     ai_only;                               ///< Single player: an AI gets the company of the player, who only watches.
 	uint8_t  number_towns;                          ///< the amount of towns
 	IndustryDensity industry_density;               ///< The industry density. @see IndustryDensity
 	uint32_t max_loan;                              ///< the maximum initial loan

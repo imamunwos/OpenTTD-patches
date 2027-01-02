@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "../error.h"
 #include "../company_base.h"
+#include "../company_func.h"
 #include "../window_func.h"
 #include "../network/network.h"
 #include "../settings_func.h"
@@ -150,6 +151,15 @@ struct AIConfigWindow : public Window {
 	}
 
 	/**
+	 * Is the first company of a new game run by the player?
+	 * @return \c false iff an AI runs that company as well.
+	 */
+	static bool IsFirstSlotHuman()
+	{
+		return _is_network_server || !_settings_newgame.difficulty.ai_only;
+	}
+
+	/**
 	 * Can the AI config in the given company slot be edited?
 	 * @param slot The slot to query.
 	 * @return True if and only if the given AI Config slot can be edited.
@@ -157,7 +167,7 @@ struct AIConfigWindow : public Window {
 	static bool IsEditable(CompanyID slot)
 	{
 		if (_game_mode != GameMode::Normal) {
-			return slot > 0 && slot < MAX_COMPANIES;
+			return (slot > 0 || !IsFirstSlotHuman()) && slot < MAX_COMPANIES;
 		}
 		return slot < MAX_COMPANIES && !Company::IsValidID(slot);
 	}
@@ -169,7 +179,7 @@ struct AIConfigWindow : public Window {
 	 */
 	std::string GetSlotText(CompanyID cid) const
 	{
-		if ((_game_mode != GameMode::Normal && cid == 0) || (_game_mode == GameMode::Normal && Company::IsValidHumanID(cid))) return GetString(STR_AI_CONFIG_HUMAN_PLAYER);
+		if ((_game_mode != GameMode::Normal && cid == 0 && IsFirstSlotHuman()) || (_game_mode == GameMode::Normal && Company::IsValidHumanID(cid))) return GetString(STR_AI_CONFIG_HUMAN_PLAYER);
 		if (const AIInfo *info = AIConfig::GetConfig(cid)->GetInfo(); info != nullptr) return info->GetName();
 		return GetString(STR_AI_CONFIG_RANDOM_AI);
 	}
@@ -195,6 +205,7 @@ struct AIConfigWindow : public Window {
 				Rect tr = r.Shrink(WidgetDimensions::scaled.matrix);
 				int max_slot = GetGameSettings().difficulty.max_no_competitors;
 				if (_game_mode == GameMode::Normal) {
+					max_slot = GetMaxNumberOfAIs();
 					for (const Company *c : Company::Iterate()) {
 						if (c->is_ai) max_slot--;
 					}
@@ -202,7 +213,7 @@ struct AIConfigWindow : public Window {
 						if (Company::IsValidID(cid)) max_slot++;
 					}
 				} else {
-					max_slot++; // Slot 0 is human
+					max_slot++; // Slot 0 is the company of the player, or of the AI that has it
 				}
 				for (int i = this->vscroll->GetPosition(); this->vscroll->IsVisible(i) && i < MAX_COMPANIES; i++) {
 					CompanyID cid = static_cast<CompanyID>(i);

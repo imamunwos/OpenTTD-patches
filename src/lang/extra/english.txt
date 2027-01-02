@@ -2799,6 +2799,13 @@ STR_SETTINGS_PRESET_ERROR_CONNECT                               :Could not conne
 STR_SETTINGS_PRESET_ERROR_DOWNLOAD                              :The download did not finish.
 STR_SETTINGS_PRESET_ERROR_SAVE                                  :{WHITE}Could not save the preset
 
+STR_CHEAT_CHANGE_COMPANY_NONE                                   :{LTBLUE}Playing as company: {ORANGE}None (watching)
+STR_MAPGEN_PLAY_MODE                                            :{BLACK}Your company:
+STR_MAPGEN_PLAY_MODE_OWN_COMPANY                                :{BLACK}Play it yourself
+STR_MAPGEN_PLAY_MODE_AI_ONLY                                    :{BLACK}Leave it to an AI and watch
+STR_CONFIG_SETTING_AI_ONLY                                      :Leave your company to an AI and watch: {STRING2}
+STR_CONFIG_SETTING_AI_ONLY_HELPTEXT                             :When enabled, a new single player game has no company for you. AIs run all companies, and you watch. The number of companies is the number of competitors plus one
+
 STR_PICKER_RANDOM                                               :Random
 STR_PICKER_STATION_RANDOM_TOOLTIP                               :Place random stations from the selected collection
 STR_PICKER_WAYPOINT_RANDOM_TOOLTIP                              :Place random waypoint from the selected collection

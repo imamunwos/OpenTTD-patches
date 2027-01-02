@@ -1121,7 +1121,7 @@ static void OnStartScenario()
 static void OnStartGame(bool dedicated_server)
 {
 	/* Update the local company for a loaded game. It is either always
-	 * a company or in the case of a dedicated server a spectator */
+	 * a company or, in the case of a dedicated server or a game with only AIs, a spectator */
 	if (_network_server && !dedicated_server) {
 		NetworkServerDoMove(ClientID::Server, GetDefaultLocalCompany());
 	} else {
@@ -1151,20 +1151,20 @@ static void MakeNewGameDone()
 		return;
 	}
 
-	/* Create a single company */
-	DoStartupNewCompany(DSNC_NONE);
+	/* Create a single company. When the player only watches, an AI gets it. */
+	const bool ai_only = IsAIOnlyGame();
+	DoStartupNewCompany(ai_only ? DSNC_AI : DSNC_NONE);
 
-	Company *c = Company::Get(CompanyID::Begin());
-	c->settings = _settings_client.company;
+	if (!ai_only) Company::Get(CompanyID::Begin())->settings = _settings_client.company;
 
 	/* Overwrite colour from settings if needed
 	 * Colours::End corresponds to Random colour */
 
-	if (_settings_client.gui.starting_colour != Colours::End) {
+	if (!ai_only && _settings_client.gui.starting_colour != Colours::End) {
 		Command<Commands::SetCompanyColour>::Post(LiveryScheme::Default, true, _settings_client.gui.starting_colour);
 	}
 
-	if (_settings_client.gui.starting_colour_secondary != Colours::End && _loaded_newgrf_features.used_liveries.Test(LiveryScheme::Default)) {
+	if (!ai_only && _settings_client.gui.starting_colour_secondary != Colours::End && _loaded_newgrf_features.used_liveries.Test(LiveryScheme::Default)) {
 		Command<Commands::SetCompanyColour>::Post(LiveryScheme::Default, false, _settings_client.gui.starting_colour_secondary);
 	}
 
