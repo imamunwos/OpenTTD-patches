@@ -738,6 +738,8 @@ add_files(
     viewport_func.h
     viewport_gui.cpp
     viewport_kdtree.h
+    viewport_shading.cpp
+    viewport_shading.h
     viewport_sprite_sorter.h
     viewport_type.h
     void_cmd.cpp

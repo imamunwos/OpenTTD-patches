@@ -15,6 +15,7 @@
 #include "spritecache.h"
 #include "timetable.h"
 #include "viewport_func.h"
+#include "viewport_shading.h"
 #include "news_func.h"
 #include "command_func.h"
 #include "company_func.h"
@@ -2186,6 +2187,11 @@ static void DoDrawVehicle(const Vehicle *v, bool inside_cut = false)
 	ViewportSortableSpriteSpecialFlags special_flags = (!IsValidDirection(v->direction) || IsDiagonalDirection(v->direction)) ? VSSF_NONE : VSSSF_SORT_SPECIAL | VSSSF_SORT_DIAG_VEH;
 
 	const Point pos = WorldToViewPoint(v->x_pos, v->y_pos);
+	if (v->IsGroundVehicle() || v->type == VehicleType::Ship) {
+		/* A vehicle on a bridge or deck is part of a much larger shadow. */
+		const int ground = GetSlopePixelZ(v->x_pos, v->y_pos);
+		if (v->z_pos - ground < static_cast<int>(TILE_HEIGHT)) SetShadowGround(v->z_pos);
+	}
 	StartSpriteCombine();
 	for (uint i = 0; i < v->sprite_seq.count; ++i) {
 		PaletteID pal2 = v->sprite_seq.seq[i].pal;
@@ -2193,6 +2199,7 @@ static void DoDrawVehicle(const Vehicle *v, bool inside_cut = false)
 		AddSortableSpriteToDraw(v->sprite_seq.seq[i].sprite, pal2, pos.x, pos.y, v->z_pos, v->bounds, shadowed, nullptr, special_flags);
 	}
 	EndSpriteCombine();
+	SetShadowGround(std::nullopt);
 }
 
 struct ViewportHashBound {
@@ -3376,6 +3383,12 @@ void Vehicle::UpdateViewport(bool dirty)
 	this->UpdateViewportAt(pt, dirty);
 }
 
+/** Get how far the shadow of a vehicle may reach beyond its sprites, in viewport coordinates. */
+static int GetVehicleShadowMargin(const Vehicle *v)
+{
+	return (v->IsGroundVehicle() || v->type == VehicleType::Ship) && IsViewportShadingEnabled() ? MAX_VEHICLE_SHADOW_LENGTH : 0;
+}
+
 /** Reuse the projected sprite origin when the visibility check already computed it. */
 void Vehicle::UpdateViewportAt(Point pt, bool dirty)
 {
@@ -3395,10 +3408,10 @@ void Vehicle::UpdateViewportAt(Point pt, bool dirty)
 			this->MarkAllViewportsDirty();
 		} else {
 			::MarkAllViewportsDirty(
-					std::min(old_coord.left,   this->coord.left),
+					std::min(old_coord.left,   this->coord.left) - GetVehicleShadowMargin(this),
 					std::min(old_coord.top,    this->coord.top),
 					std::max(old_coord.right,  this->coord.right),
-					std::max(old_coord.bottom, this->coord.bottom),
+					std::max(old_coord.bottom, this->coord.bottom) + GetVehicleShadowMargin(this) / 4,
 					VMDF_NOT_LANDSCAPE | (this->type != VehicleType::Effect ? VMDF_NONE : VMDF_NOT_MAP_MODE)
 			);
 		}
@@ -3478,7 +3491,7 @@ void Vehicle::UpdatePositionAndViewport()
  */
 void Vehicle::MarkAllViewportsDirty() const
 {
-	::MarkAllViewportsDirty(this->coord.left, this->coord.top, this->coord.right, this->coord.bottom, VMDF_NOT_LANDSCAPE | (this->type != VehicleType::Effect ? VMDF_NONE : VMDF_NOT_MAP_MODE));
+	::MarkAllViewportsDirty(this->coord.left - GetVehicleShadowMargin(this), this->coord.top, this->coord.right, this->coord.bottom + GetVehicleShadowMargin(this) / 4, VMDF_NOT_LANDSCAPE | (this->type != VehicleType::Effect ? VMDF_NONE : VMDF_NOT_MAP_MODE));
 }
 
 VehicleOrderID Vehicle::GetFirstWaitingLocation(bool require_wait_timetabled) const

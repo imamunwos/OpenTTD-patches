@@ -78,6 +78,7 @@
 #include "blueprint_gui.h"
 #include "landscape.h"
 #include "viewport_func.h"
+#include "viewport_shading.h"
 #include "roadveh_transport.h"
 #include "station_base.h"
 #include "station_map.h"
@@ -330,6 +331,19 @@ struct ViewportDrawer {
 };
 static ViewportDrawer _vd;
 
+/** Height of the ground below the sprites being added, or nothing when these do not cast a shadow. */
+static std::optional<int> _shadow_ground;
+
+/**
+ * Let the sprites which are added next cast shadows, or stop that.
+ * @param ground Height in world coordinates of the ground which the shadows fall on, or nothing for no shadows.
+ * @return The value before.
+ */
+std::optional<int> SetShadowGround(std::optional<int> ground)
+{
+	return std::exchange(_shadow_ground, ground);
+}
+
 struct ViewportProcessParentSpritesData {
 	DrawPixelInfo dpi;
 	ParentSpriteToSortVector psts;
@@ -361,6 +375,8 @@ struct ViewportDrawerDynamic {
 	const uint8_t *pal2trsp_remap_ptr = nullptr;
 
 	SpritePointerHolder sprite_data;
+
+	ViewportShading shading; ///< Shadows, ground texture and colour grading.
 
 	inline bool IsTransparencySet(TransparencyOption to)
 	{
@@ -1706,6 +1722,15 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 		pal = PALETTE_TO_TRANSPARENT;
 	}
 
+	/* The shadow may be visible even if the sprite is not. */
+	if (_shadow_ground.has_value() && _vdd->shading.IsActive() && !HasBit(image, PALETTE_MODIFIER_TRANSPARENT) && image != SPR_EMPTY_BOUNDING_BOX && sub == nullptr) {
+		const Point pos = RemapViewCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
+		int drop = z + bounds.offset.z - *_shadow_ground;
+		/* On a slope the ground is higher than the lowest corner. */
+		if (drop <= static_cast<int>(TILE_HEIGHT) && _cur_ti.tileh != SLOPE_FLAT) drop = 0;
+		_vdd->shading.AddSprite(_vdd->dpi, image & SPRITE_MASK, pos.x, pos.y, std::max(drop, 0) * ZOOM_BASE);
+	}
+
 	if (_vd.combine_sprites == SpriteCombineMode::Active) {
 		AddCombinedSprite(image, pal, x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z, sub);
 		return;
@@ -2473,13 +2498,17 @@ static void ViewportAddLandscape()
 	int left_column = DivTowardsNegativeInf(upper_left.y - upper_left.x, (int)TILE_SIZE) - 1;
 	int right_column = DivTowardsPositiveInf(upper_right.y - upper_right.x, (int)TILE_SIZE) + 1;
 
+	/* Shadows fall to the left and a little down. */
+	const int shadow_margin = _vdd->shading.IsActive() ? MAX_SHADOW_LENGTH : 0;
+	right_column += CeilDiv(shadow_margin, TILE_PIXELS / 2 * ZOOM_BASE);
+
 	int potential_bridge_height = ZOOM_BASE * TILE_HEIGHT * _settings_game.construction.max_bridge_height;
 
 	/* Rows overlap with neighbouring rows by a half tile.
 	 * The first row that could possibly be visible is the row above upper_left (if it is at height 0).
 	 * Due to integer-division not rounding down for negative numbers, we need another decrement.
 	 */
-	int row = DivTowardsNegativeInf(upper_left.y + upper_left.x, (int)TILE_SIZE) - 1;
+	int row = DivTowardsNegativeInf(upper_left.y + upper_left.x, (int)TILE_SIZE) - 1 - CeilDiv(shadow_margin / 4, TILE_PIXELS / 2 * ZOOM_BASE);
 	if (_underground_rail_view) row += std::min(0, _rail_slice_level);
 	bool last_row = false;
 	for (; !last_row; row++) {
@@ -2523,7 +2552,7 @@ static void ViewportAddLandscape()
 			}
 			int viewport_y = cut ? (tilecoord.y * int(TILE_PIXELS / 2) + tilecoord.x * int(TILE_PIXELS / 2) - _cur_ti.z) * ZOOM_BASE : GetViewportY(tilecoord);
 
-			if (viewport_y + MAX_TILE_EXTENT_BOTTOM + (cut ? int(TILE_HEIGHT * ZOOM_BASE) : 0) < _vdd->dpi.top) {
+			if (viewport_y + MAX_TILE_EXTENT_BOTTOM + (cut ? int(TILE_HEIGHT * ZOOM_BASE) : 0) + shadow_margin / 4 < _vdd->dpi.top) {
 				/* The tile in this column is not visible yet.
 				 * Tiles in other columns may be visible, but we need more rows in any case. */
 				last_row = false;
@@ -2618,9 +2647,19 @@ static void ViewportAddLandscape()
 						floor.tileh = SLOPE_FLAT;
 						DrawUndergroundGridTile(floor);
 					}
+					SetShadowGround(_cur_ti.z);
 					_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti, { min_visible_height, no_ground_tiles });
+					if (_vdd->shading.IsActive() && _vd.foundation[FoundationPart::Normal] != -1 && !IsHalftileSlope(_cur_ti.tileh)) {
+						/* The foundation has changed the height and slope of the tile. */
+						auto corner = [](int x, int y, Corner corner) {
+							return RemapViewCoords(_cur_ti.x + x, _cur_ti.y + y, _cur_ti.z + GetSlopePixelZInCorner(_cur_ti.tileh, corner));
+						};
+						_vdd->shading.AddRaisedGround(_vd.foundation[FoundationPart::Normal],
+								{corner(0, 0, Corner::N), corner(0, TILE_SIZE, Corner::E), corner(TILE_SIZE, TILE_SIZE, Corner::S), corner(TILE_SIZE, 0, Corner::W)});
+					}
 				}
 				if (!cut && _cur_ti.tile != INVALID_TILE) DrawElevatedRail(&_cur_ti);
+				SetShadowGround(std::nullopt);
 				if (_cur_ti.tile != INVALID_TILE && !cut && IsElevatedRailSelectionTile(_cur_ti.tile)) {
 					/* The tools work on the deck, so that is where the selection belongs. */
 					TileInfo deck = _cur_ti;
@@ -3129,6 +3168,7 @@ static void ViewportDrawParentSprites(const ViewportDrawerDynamic *vdd, const Dr
 			}
 			DrawSpriteViewport(vdd->sprite_data, dpi, cs->image, cs->pal, x, y, cs->sub);
 		}
+		if (vdd->shading.IsActive()) vdd->shading.DrawRaisedGround(*dpi, ps - vdd->parent_sprites_to_draw.data());
 	}
 }
 
@@ -5068,9 +5108,18 @@ void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWid
 		ViewportDoDrawPhase3(vp);
 	} else {
 		/* Classic rendering. */
+		_vdd->shading.Clear();
+		if (IsViewportShadingEnabled() && (!_underground_rail_view || _elevated_rail_mode)) _vdd->shading.Start();
 		ViewportAddLandscape();
 		if (!_underground_rail_view) DrawExternalFlightBeacons();
-		ViewportAddVehicles(&_vdd->dpi, vp->update_vehicles);
+		DrawPixelInfo vehicle_dpi = _vdd->dpi;
+		if (_vdd->shading.IsActive()) {
+			/* Vehicles outside of the area may cast a shadow into it. */
+			vehicle_dpi.width += MAX_VEHICLE_SHADOW_LENGTH;
+			vehicle_dpi.top -= MAX_VEHICLE_SHADOW_LENGTH / 4;
+			vehicle_dpi.height += MAX_VEHICLE_SHADOW_LENGTH / 4;
+		}
+		ViewportAddVehicles(&vehicle_dpi, vp->update_vehicles);
 
 		for (const TileSpriteToDraw &ts : _vdd->tile_sprites_to_draw) {
 			if (ts.image == SPR_UNDERGROUND_GROUND_SHAPE) continue;
@@ -5098,6 +5147,8 @@ void ViewportDoDraw(Viewport *vp, int left, int top, int right, int bottom, NWid
 static void ViewportDoDrawRenderSubJob(Viewport *vp, ViewportDrawerDynamic *vdd, uint data_index) {
 	ViewportDrawParentSprites(vdd, &vdd->parent_sprite_sets[data_index].dpi, &vdd->parent_sprite_sets[data_index].psts, &vdd->child_screen_sprites_to_draw);
 
+	if (vdd->shading.IsActive()) vdd->shading.Grade(vdd->parent_sprite_sets[data_index].dpi);
+
 	if (_draw_dirty_blocks && HasBit(_viewport_debug_flags, VDF_DIRTY_BLOCK_PER_SPLIT)) {
 		ViewportDrawDirtyBlocks(&vdd->parent_sprite_sets[data_index].dpi, true);
 	}
@@ -5124,9 +5175,16 @@ static void ViewportDoDrawRenderJob(Viewport *vp, ViewportDrawerDynamic *vdd)
 
 	DrawTextEffects(vdd, &vdd->dpi, vdd->IsTransparencySet(TransparencyOption::Loading));
 
+	/* Some artwork leaves gaps in the ground. What was drawn there before must not be shaded once more every time. */
+	if (vdd->shading.IsActive()) {
+		static constexpr PixelColour PC_SOIL{0x69};
+		BlitterFactory::GetCurrentBlitter()->DrawRect(vdd->dpi.dst_ptr, UnScaleByZoom(vdd->dpi.width, vdd->dpi.zoom), UnScaleByZoom(vdd->dpi.height, vdd->dpi.zoom), PC_SOIL);
+	}
+
 	if (vdd->tile_sprites_to_draw.size() != 0) {
 		ViewportDrawTileSprites(vdd);
 	}
+	if (vdd->shading.IsActive()) vdd->shading.DrawGround(vdd->dpi);
 
 	vdd->parent_sprite_sets.resize(1);
 	vdd->parent_sprite_sets[0].psts.reserve(vdd->parent_sprites_to_draw.size());
@@ -5576,6 +5634,7 @@ static void ViewportDoDrawPhase3(Viewport *vp)
 	_vdd->parent_sprite_subsprites.Clear();
 	_vdd->child_screen_sprites_to_draw.clear();
 	_vdd->sprite_data.Clear();
+	_vdd->shading.Clear();
 
 	_spare_viewport_drawers.emplace_back(std::move(_vdd));
 }
@@ -5586,7 +5645,9 @@ static void ViewportDoDrawPhase3(Viewport *vp)
  */
 void ViewportDrawChk(Viewport *vp, int left, int top, int right, int bottom, NWidgetDisplayFlags display_flags)
 {
-	if ((vp->zoom < ZoomLevel::DrawMap) && ((int64_t)ScaleByZoom(bottom - top, vp->zoom) * (int64_t)ScaleByZoom(right - left, vp->zoom) > (int64_t)(1000000 * ZOOM_BASE * ZOOM_BASE))) {
+	if ((vp->zoom < ZoomLevel::DrawMap) && ((int64_t)ScaleByZoom(bottom - top, vp->zoom) * (int64_t)ScaleByZoom(right - left, vp->zoom) > (int64_t)(1000000 * ZOOM_BASE * ZOOM_BASE) ||
+			/* Shading takes time for every pixel, so let several threads do it. */
+			((bottom - top) * (right - left) > 300000 && IsViewportShadingEnabled()))) {
 		if ((bottom - top) > (right - left)) {
 			int t = (top + bottom) >> 1;
 			ViewportDrawChk(vp, left, top, right, t, display_flags);
@@ -6131,11 +6192,12 @@ static void MarkTileViewDirty(TileIndex tile, ViewportMarkDirtyFlags flags, int 
 	Point pt = RemapViewCoords(origin.x, origin.y, tile_height_override * TILE_HEIGHT);
 	/* The height is the one of the northern corner on the map. The corner at the top of the view may be up to two levels higher or lower. */
 	const int slack = _view_rotation == 0 ? 0 : 2 * TILE_HEIGHT * ZOOM_BASE;
+	const int shadow = IsViewportShadingEnabled() ? MAX_SHADOW_LENGTH : 0;
 	MarkAllViewportsDirty(
-			pt.x - 31  * ZOOM_BASE,
+			pt.x - 31  * ZOOM_BASE - shadow,
 			pt.y - 122 * ZOOM_BASE - ZOOM_BASE * TILE_HEIGHT * bridge_level_offset - slack,
 			pt.x - 31  * ZOOM_BASE + 67  * ZOOM_BASE,
-			pt.y - 122 * ZOOM_BASE + 154 * ZOOM_BASE + slack,
+			pt.y - 122 * ZOOM_BASE + 154 * ZOOM_BASE + slack + shadow / 4,
 			flags
 	);
 }

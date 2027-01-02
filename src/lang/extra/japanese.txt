@@ -2913,6 +2913,8 @@ STR_CONFIG_SETTING_LARGE_TEXT :大きな文字: {STRING}
 STR_CONFIG_SETTING_LARGE_TEXT_HELPTEXT :平らなデザインのとき、ウィンドウの文字を約1.4倍の大きさで表示します。大きさを指定したフォントと、ゲーム内蔵の画像フォントには効きません
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY :ウィンドウの透け具合: {STRING}
 STR_CONFIG_SETTING_WINDOW_TRANSPARENCY_HELPTEXT :黒と金のウィンドウの背景に、後ろの地図をどれだけ透かすかを決めます。0%にすると透けません。動作が重いときや文字が読みにくいときは、0%にしてください（ウィンドウの角は四角くなります）。256色の描画方式では透けません
+STR_CONFIG_SETTING_VIEWPORT_SHADING :マップに影と深い色合いを付ける: {STRING}
+STR_CONFIG_SETTING_VIEWPORT_SHADING_HELPTEXT :建物や木、車両の影を地面に落とし、草地の色に変化を付け、マップ全体の明暗と色を強めて、立体的に表示します。32bppの描画方式が必要です
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES :拡大用の絵が無い画像をなめらかに表示: {STRING}
 STR_CONFIG_SETTING_SMOOTH_ENLARGED_SPRITES_HELPTEXT :画面を拡大したとき、画像セットに拡大用の絵が無い車両や建物などを、四角いドットのままではなく、なめらかな輪郭と陰影で表示します。32bppの描画方式が必要です
 

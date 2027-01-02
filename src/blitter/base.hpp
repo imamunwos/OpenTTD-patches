@@ -41,6 +41,20 @@ enum BlitterSpriteFlags : uint8_t {
 };
 DECLARE_ENUM_AS_BIT_SET(BlitterSpriteFlags);
 
+/** A change to the colours of pixels which have been drawn already. */
+class PixelFilter {
+public:
+	virtual ~PixelFilter() = default;
+
+	/**
+	 * Change a row of pixels.
+	 * @param pixels The first pixel of the row.
+	 * @param y Number of the row, counted from the top of the filtered area.
+	 * @param width Number of pixels.
+	 */
+	virtual void FilterRow(Colour *pixels, int y, int width) const = 0;
+};
+
 /**
  * How all blitters should look like. Extend this class to make your own.
  */
@@ -109,6 +123,16 @@ public:
 	 * @param pal the palette to use.
 	 */
 	virtual void DrawColourMappingRect(void *dst, int width, int height, PaletteID pal) = 0;
+
+	/**
+	 * Change the colours in an area of the screen. Only blitters with a depth of 32 bits support this, others do nothing.
+	 * Pixels with an animated palette colour stay animated, so only the change of their brightness is kept.
+	 * @param dst The destination pointer (video-buffer).
+	 * @param width The width of the area.
+	 * @param height The height of the area.
+	 * @param filter The change to make.
+	 */
+	virtual void FilterRect([[maybe_unused]] void *dst, [[maybe_unused]] int width, [[maybe_unused]] int height, [[maybe_unused]] const PixelFilter &filter) {}
 
 	/**
 	 * Darken a rectangle of the screen by scaling the colour brightness.

@@ -15,6 +15,7 @@
 #include "spritecache.h"
 #include "station_map.h"
 #include "viewport_func.h"
+#include "viewport_shading.h"
 #include "command_func.h"
 #include "landscape.h"
 #include "void_map.h"
@@ -420,6 +421,14 @@ uint GetFoundationSpriteBlock(TileIndex tile)
  */
 void DrawFoundation(TileInfo *ti, Foundation f)
 {
+	/** A foundation is part of the ground, so it casts no shadow itself. What follows stands on top of it. */
+	struct ShadowPause {
+		const TileInfo *ti;
+		const bool active = SetShadowGround(std::nullopt).has_value();
+		~ShadowPause() { if (this->active) SetShadowGround(this->ti->z); }
+	};
+	const ShadowPause shadow_pause{ti};
+
 	if (!IsFoundation(f)) return;
 	f = ToView(f);
 

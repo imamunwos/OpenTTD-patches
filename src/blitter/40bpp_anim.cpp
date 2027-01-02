@@ -24,6 +24,44 @@
 static FBlitter_40bppAnim iFBlitter_40bppAnim;
 
 
+void Blitter_40bppAnim::FilterRect(void *dst, int width, int height, const PixelFilter &filter)
+{
+	if (_screen_disable_anim) {
+		/* This means our output is not to the screen, so we can't be doing any animation stuff. */
+		Blitter_32bppOptimized::FilterRect(dst, width, height, filter);
+		return;
+	}
+
+	Colour *pixels = static_cast<Colour *>(dst);
+	uint8_t *anim = VideoDriverBase::GetInstance()->GetAnimBuffer() + (static_cast<uint32_t *>(dst) - static_cast<uint32_t *>(_screen.dst_ptr));
+	std::vector<std::pair<uint8_t, uint8_t>> brightness(width); // As stored, and of the shown colour.
+	for (int y = 0; y < height; y++) {
+		bool animated = false;
+		for (int x = 0; x < width; x++) {
+			if (anim[x] == 0) continue;
+			/* The pixel only holds the brightness of the palette colour; get the colour which is shown. */
+			const uint8_t stored = GetColourBrightness(pixels[x]);
+			pixels[x] = AdjustBrightness(LookupColourInPalette(anim[x]), stored == 0 ? DEFAULT_BRIGHTNESS : stored);
+			if (anim[x] >= PALETTE_ANIM_START) {
+				animated = true;
+				brightness[x] = {stored == 0 ? DEFAULT_BRIGHTNESS : stored, GetColourBrightness(pixels[x])};
+			} else {
+				anim[x] = 0;
+			}
+		}
+		filter.FilterRow(pixels, y, width);
+		if (animated) {
+			for (int x = 0; x < width; x++) {
+				if (anim[x] == 0) continue;
+				const uint changed = brightness[x].first * GetColourBrightness(pixels[x]) / std::max<uint>(brightness[x].second, 1);
+				pixels[x] = Colour(static_cast<uint8_t>(Clamp<uint>(changed, 1, 255)), 0, 0);
+			}
+		}
+		pixels += _screen.pitch;
+		anim += _screen.pitch;
+	}
+}
+
 void Blitter_40bppAnim::SetPixel(void *video, int x, int y, PixelColour colour)
 {
 	if (_screen_disable_anim) {
