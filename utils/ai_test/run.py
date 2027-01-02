@@ -53,7 +53,7 @@ def scripts_without_bom():
 
 def config(args, seed):
     """openttd.cfg の内容。"""
-    ai = f'focus={args.focus},max_lines={args.lines},renew_years={args.renew}'
+    ai = f'usage={args.usage},focus={args.focus},max_lines={args.lines},renew_years={args.renew}'
     others = [name for name in (args.rival or [])]
     names = [f'NewFeatureAI = {ai}'] * args.ais + [f'"{name}" =' for name in others]
     return f'''[misc]
@@ -163,7 +163,7 @@ def summary(args, results):
     features = sum((result['features'] for result in results), collections.Counter())
     events = collections.Counter(event['event'] for result in results for event in result['events'])
     out = ['# AI 対戦テストの結果', '',
-           f'- 地図 {len(results)} 枚、1枚あたり AI {args.ais} 社、{args.years} 年' + ('(半分でセーブして読み直し)' if args.reload else ''),
+           f'- 地図 {len(results)} 枚、1枚あたり AI {args.ais} 社、{args.years} 年、新機能を使う度合い {args.usage}' + ('(半分でセーブして読み直し)' if args.reload else ''),
            f"- 完成した路線 {events['built']}、運べた路線 {events['running']}、撤去した路線 {events['removed']}", '',
            '| 地図の種 | 判定 | 完成 | 運べた | 撤去 | 問題 | 秒 |', '|---|---|---|---|---|---|---|']
     for result in results:
@@ -210,6 +210,7 @@ def main():
     parser.add_argument('--passengers', type=int, default=23, help='旅客と郵便の行先分配法の番号(0 無効、23 行き先の町を決める)')
     parser.add_argument('--freight', type=int, default=24, help='貨物の行先分配法の番号(0 無効、24 取引先を優先、25 取引先だけに送る)')
     parser.add_argument('--focus', type=int, default=0, choices=[0, 1, 2], help='0 すべて、1 高架中心、2 地下中心')
+    parser.add_argument('--usage', type=int, default=4, choices=range(5), help='新機能を使う度合い。0 使わない、1 必要なときだけ、2 ときどき、3 よく使う、4 いつも使う')
     parser.add_argument('--lines', type=int, default=8, help='1社が同時に持つ路線の数')
     parser.add_argument('--renew', type=int, default=3, help='撤去して作り直すまでの年数')
     parser.add_argument('--breakdowns', action='store_true', help='車両の故障を起こす')
